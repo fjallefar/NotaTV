@@ -739,10 +739,14 @@ bool pz_jf_plain(const char *in) {
 }
 
 bool pz_jf_probe(const char *url, PzServer *out, char *err, size_t en) {
+    /* url may point into *out (the login screen passes j->s.url with &j->s): copy it before
+     * the memset wipes it - otherwise every address became "https://" and no server answered */
+    char in[sizeof out->url];
+    snprintf(in, sizeof in, "%s", url);
     memset(out, 0, sizeof *out);
     out->account = -1;
     out->enabled = true;
-    normalize(url, out->url, sizeof out->url);
+    normalize(in, out->url, sizeof out->url);
     /* Jellyfin says so in ProductName; Emby answers the same request under /emby */
     for (int k = 0; k < 2; k++) {
         out->kind = k == 0 ? PZ_JELLYFIN : PZ_EMBY;

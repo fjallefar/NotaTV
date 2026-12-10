@@ -1,6 +1,6 @@
 {
   "id": "peezy",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "api": 2,
   "name": "Peezy",
   "desc": "Plex, Jellyfin and Emby in one app",
@@ -12,10 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Jellyfin and Emby servers outside the local network work",
+    "summary": "Adding a Jellyfin or Emby server works again",
     "points": [
-      "An address given as a domain name now connects over https, so a remote server is found without typing the scheme",
-      "A warning when a server is reached over an unencrypted (http) connection"
+      "The address you type is used - before, every address was lost and no server answered"
     ]
   }
 }

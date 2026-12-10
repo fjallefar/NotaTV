@@ -483,11 +483,8 @@ msgstr "Kvalitet: %s"
 msgid "Warning: this connection is not encrypted"
 msgstr "Advarsel: forbindelsen er ikke krypteret"
 
-msgid "Jellyfin and Emby servers outside the local network work"
-msgstr "Jellyfin- og Emby-servere uden for det lokale netværk virker"
+msgid "Adding a Jellyfin or Emby server works again"
+msgstr "Det virker igen at tilføje en Jellyfin- eller Emby-server"
 
-msgid "An address given as a domain name now connects over https, so a remote server is found without typing the scheme"
-msgstr "En adresse givet som domænenavn forbinder nu over https, så en fjernserver findes uden at skrive skemaet foran"
-
-msgid "A warning when a server is reached over an unencrypted (http) connection"
-msgstr "En advarsel, når en server nås over en ukrypteret (http) forbindelse"
+msgid "The address you type is used - before, every address was lost and no server answered"
+msgstr "Adressen, du skriver, bruges nu - før gik hver adresse tabt, og ingen server svarede"
