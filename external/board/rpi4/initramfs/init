@@ -90,9 +90,15 @@ rescue() {
 		n=$(cat /boot/notatv-heal 2>/dev/null | tr -cd 0-9); n=${n:-0}
 		if [ "$n" -lt 2 ] && [ -s "/boot/${OSET}Image" ] && [ -n "$SYS" ]; then
 			# the other set: with its system (A/B), or the old system partition it belongs to (before A/B)
-			mode=legacy
-			{ [ -s "/boot/${OSET}notatv-initrd.img" ] && sys_ok $OSYS; } && mode=ab
-			if [ $mode = ab ] || [ -z "$(ls /data/system/$OSYS.ok 2>/dev/null)" ]; then
+			# (a set with an initramfs was written by an A/B update: its kernel does not belong to the old system, and
+			# without a finished system file it is one that failed its trial - never a way out)
+			mode=
+			if [ -e "/boot/${OSET}notatv-initrd.img" ]; then
+				[ -s "/boot/${OSET}notatv-initrd.img" ] && sys_ok $OSYS && mode=ab
+			else
+				mode=legacy
+			fi
+			if [ -n "$mode" ]; then
 				echo $((n + 1)) > /boot/notatv-heal
 				slot_text "$OSET" $mode > /boot/notatv-slot.txt.new && mv -f /boot/notatv-slot.txt.new /boot/notatv-slot.txt
 				sync; umount /boot

@@ -675,6 +675,12 @@ ab_install() {
 	[ -z "$NEWSET" ] && kfree=$((kfree + $(du -sk "$BOOT"/*.dtb 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')))
 	[ "$kfree" -gt $((kneed + 1024)) ] || { umount_boot; die "Not enough free space for the update"; }
 	(umask 077; mkdir -p $SYSD) || { umount_boot; die "The update could not be installed - nothing was changed"; }
+	# "Undo last update" may still point at this slot (e.g. the old system in the root set): it is overwritten now, so
+	# there is nothing to go back to until the new version is made permanent
+	if [ -f $ABPREV ]; then
+		IFS='|' read -r pset rest < $ABPREV
+		[ "$pset" = "$NEWSET" ] && rm -f $ABPREV
+	fi
 	rm -f "$SYSD/$NEW.ok"; rm -rf "$SYSD/dev-$NEW"
 	mv -f $DL/$AB_SYS $SYSD/$NEW.sqfs || { umount_boot; die "The update could not be installed - nothing was changed"; }
 	sync
@@ -766,6 +772,9 @@ ab_rollback() {
 	[ "$pset" != "$(active_slot)" ] && [ -s "$BOOT/${pset}Image" ] || { umount_boot; die "No earlier version saved"; }
 	if [ "$pmode" = ab ]; then
 		{ [ -s "$BOOT/$pset$INITRD" ] && sys_ok "$(set_sys "$pset")"; } || { umount_boot; die "No earlier version saved"; }
+	elif [ -e "$BOOT/$pset$INITRD" ]; then
+		# the old system's kernel set never has an initramfs: an A/B update has been written over it since
+		umount_boot; rm -f $ABPREV; die "No earlier version saved"
 	fi
 	cur="$(active_slot)|$(slot_mode)|$(current)"
 	set_slot "$pset" "$pmode" || { umount_boot; die "The update could not be installed - nothing was changed"; }

@@ -148,7 +148,39 @@ ok "prev = b 1.0.37" '[ "$(cat $T/box/data/system/prev)" = "nota-b/|ab|1.0.37" ]
 ( CURV=1.0.38; load; FSYS=a; FTRY=; ab_rollback > "$B/out" 2>&1 )
 ok "Undo goes back to b" '[ "$(tail -1 $T/box/out)" = OK ] && [ "$(slotline notatv-slot.txt)" = "os_prefix=nota-b/ initramfs notatv-initrd.img followkernel " ]'
 
-echo "=== 9. what must be refused"
+echo "=== 9. the update after the first A/B one fails its trial: Undo must not pick the kernel that failed"
+mkrel 1.0.37; mkbox
+( CURV=1.0.36; load; FSYS=; FTRY=; slot_migrate; ab_install >/dev/null 2>&1; kernel_reboot )
+( CURV=1.0.37; load; FSYS=b; FTRY=1; ab_boot; wait )
+ok "prev = the old system in the root set" '[ "$(cat $T/box/data/system/prev)" = "|legacy|1.0.36" ]'
+mkrel 1.0.38
+( CURV=1.0.37; load; FSYS=b; FTRY=; ab_install >/dev/null 2>&1 )
+ok "prev is gone once the root set is overwritten" '[ ! -e $T/box/data/system/prev ]'
+( CURV=1.0.37; load; FSYS=b; FTRY=; kernel_reboot; ab_boot )
+ok "the failed trial is dropped" 'grep -q "did not start - back on 1.0.37" $T/box/log && [ ! -e $T/box/data/system/a.ok ]'
+( CURV=1.0.37; load; FSYS=b; FTRY=; out=$(rollback 2>&1); echo "$out" > "$B/out" )
+ok "Undo says there is nothing to go back to" 'grep -q "No earlier version saved" $T/box/out'
+ok "the slot in use is still nota-b/" '[ "$(slotline notatv-slot.txt)" = "os_prefix=nota-b/ initramfs notatv-initrd.img followkernel " ]'
+echo "|legacy|1.0.36" > $T/box/data/system/prev # as an updater before this fix left it
+( CURV=1.0.37; load; FSYS=b; FTRY=; out=$(rollback 2>&1); echo "$out" > "$B/out" )
+ok "also on a box an older updater left like that" 'grep -q "No earlier version saved" $T/box/out && grep -q "^os_prefix=nota-b/" $T/box/boot/notatv-slot.txt'
+
+# the initramfs's own way out (rescue in init): the real function with a fake /boot and /data
+rescue_to() { # -> the slot file it chose, or "old system"
+	(
+		sed -n '/^slot_text() {/,/^}/p; /^sys_ok() {/,/^}/p; /^rescue() {/,/^}/p' "$R/external/board/rpi4/initramfs/init" |
+			sed -e "s|/boot|$T/box/boot|g" -e "s|/data|$T/box/data|g" > "$T/init-fns.sh"
+		. "$T/init-fns.sh"
+		say() { :; }; sleep() { :; }; sync() { :; }; umount() { :; }; mount() { :; }; part() { echo x; }
+		reboot() { slotline notatv-slot.txt; exit 0; }; old_system() { echo "old system"; exit 0; }
+		DISK=x; TRY=; SYS=b; OSYS=a; OSET=; rescue "test"
+	)
+}
+ok "the initramfs does not start the failed kernel either" '[ "$(rescue_to)" = "old system" ]'
+mkbox; rm -f $T/box/boot/notatv-initrd.img
+ok "the initramfs still goes back to an untouched old system" 'rescue_to | grep -q "root of the boot partition # written"'
+
+echo "=== 10. what must be refused"
 mkrel 1.0.37; mkbox
 ( CURV=1.0.36; load; FSYS=; FTRY=; slot_migrate; ab_install >/dev/null 2>&1; out=$(ab_install 2>&1); echo "$out" > "$B/out" )
 ok "a second update while one waits for its trial" 'grep -q "Restart the box to finish the previous update" $T/box/out'
