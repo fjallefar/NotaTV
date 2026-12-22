@@ -6,7 +6,7 @@ set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$1
 mkdir -p "$OUT/data"
-SCRIPT=$(printf '%s' "$2" | sed "s#s:\([A-Za-z0-9_-]*\)#s:$OUT/\1.bmp#g")
+SCRIPT=$(printf '%s' "$2" | sed "s#\(^\|;\)s:\([A-Za-z0-9_-]*\)#\1s:$OUT/\2.bmp#g")
 make -s -C "$ROOT/src/apps" >/dev/null
 cd "$ROOT/src/shell"
 SDL_VIDEO_DRIVER=offscreen TVSHELL_ASSETS=$PWD/assets TVSHELL_DATA=$OUT/data \

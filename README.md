@@ -26,10 +26,9 @@ Cheers!
 NotaTV is its own Linux distribution (Buildroot) with its own user interface, written in C with SDL3 and drawn straight to the screen via KMS/DRM. It turns a Raspberry Pi 4 or Pi 5 into a TV box. It has no Android, no Kodi and no closed-source apps.
 
 <p align="center">
-  <img src=".github/media/home-v4-3-karrusel.webp" alt="Carousel design with Weather selected" width="800">
-  <br><em>Design reference for the NotaTV 1.0.43 interface</em>
+  <a href=".github/media/demo.mp4"><img src=".github/media/hero.webp" alt="NotaTV on a TV in a living room, and then the home screen up close" width="880"></a>
   <br>
-  <a href=".github/media/demo.mp4"><b>▶ Watch the 30-second demo</b></a>
+  <a href=".github/media/demo.mp4"><b>▶ Watch the video</b></a> (45 seconds, no sound)
 </p>
 
 ## What it does
@@ -57,26 +56,22 @@ Platform: **Raspberry Pi 4 and Pi 5** (one image for both; the Pi 5 support is n
 
 ## Screenshots & Demo
 
-The four images below are design references for the new interface. The live tiles depend on installed apps, sign-in and available data. Radio uses a station logo or a tuning dial.
+<a href=".github/media/demo.mp4"><b>▶ Watch the video</b></a>
 
-| Grid | Carousel |
+The home screen is a list or a grid, and you choose which under *Settings → Home screen*. The app in focus fills the screen: with what you can continue, or with the weather, the electricity price or the car.
+
+| List | Grid |
 |:-:|:-:|
-| ![Seven apps across in three rows](.github/media/home-v4-1-gitter-levende.webp) | ![Weather and the next three hours](.github/media/home-v4-3-karrusel.webp) |
-| ![Picture settings](.github/media/settings-v1-a-billede.webp) | ![Layout chooser](.github/media/settings-v1-b-forside.webp) |
-
-### Previous interface
-
-
-<a href=".github/media/demo.mp4"><b>▶ Watch the 30-second demo</b></a> (home screen, Weather, Electricity price, Radio, DRTV and the control center)
+| ![The home screen as a list, with Plex in focus](.github/media/home.webp) | ![The home screen as a grid, with Plex in focus](.github/media/grid.webp) |
 
 | | |
 |:-:|:-:|
-| ![Home screen](.github/media/home.webp)<br>**Home screen** | ![Control center](.github/media/control-center.webp)<br>**Control center** |
+| ![Films in Plex](.github/media/plex.webp)<br>**Plex** | ![Control center](.github/media/control-center.webp)<br>**Control center** |
 | ![Weather](.github/media/weather.webp)<br>**Weather** | ![Electricity price](.github/media/electricity.webp)<br>**Electricity price** |
-| ![Radio](.github/media/radio.webp)<br>**Radio** | ![DRTV](.github/media/drtv.webp)<br>**DRTV** |
-| ![App Store](.github/media/appstore.webp)<br>**App Store** | |
+| ![Tesla](.github/media/tesla.webp)<br>**Tesla** | ![App Store](.github/media/appstore.webp)<br>**App Store** |
+| ![Settings](.github/media/settings.webp)<br>**Settings** | |
 
-Taken straight from the user interface (1080p) with `scripts/readme-media.sh`.
+The screens are taken straight from the user interface with `scripts/readme-media.sh`. The living room is made in Blender. The films, the series and the cars are invented.
 
 ## Installation
 

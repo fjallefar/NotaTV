@@ -46,17 +46,20 @@ The TV's own remote works over HDMI-CEC. Everything can be done with **the arrow
 - In Live TV, ↑/↓ or CH± changes channel, and → opens the menu.
 - Game streaming is the exception: the arrows, OK and Back go to the game, so 🔴 Red opens the menu (a controller quits with Select + Start + LB + RB).
 
-**Home screen** · Your apps are a list on the left. Use ↑ and ↓ to move through it. With more than seven apps the list goes round. The app in focus fills the screen with its picture and tells you something at the bottom right: what you can continue, the electricity price for the next 24 hours, the car's battery or the weather for the next hours. When there is no data, you see what the app does. The background follows after a short pause. The pictures on Cameras and Immich are illustrations. Nobody sees your camera feed or photo library on the home screen.
+**Home screen** · Choose between two layouts under *Settings → Home screen → Layout*. Both show the same thing: the app in focus fills the screen with its picture and tells you something, like what you can continue, the electricity price for the next 24 hours, the car's battery or the weather for the next hours. When there is no data, you see what the app does. The pictures on Cameras and Immich are illustrations. Nobody sees your camera feed or photo library on the home screen.
 
-Press OK to open the app. When it has something you can continue, press → for the button and OK to start it. Use ← and → there to go through the other titles. The car, the electricity price and the weather are also in the line by the clock.
+- **List:** the apps are down the left side. ↑ and ↓ move through them, and with more than seven apps the list goes round. → goes to the *Continue* button, and ← opens the control center.
+- **Grid:** six apps in a row. The arrows move between them. ↑ from the top row goes to the *Continue* button, and ↑ again opens the control center.
 
-Use *Edit home screen* in the control center to rearrange apps. Press OK to pick up the highlighted app, move it with ↑ and ↓ and press OK to put it down. Back exits editing.
+Press OK to open the app. On the *Continue* button, OK starts the title, and ← and → go through the others. The car, the electricity price and the weather are also in the line by the clock.
 
-**Control center:** ← from the list of apps, 🔴 Red on the home screen or the Power key. It shows the time, the box's name and address, a **sleep timer** (OK steps through off, 15, 30, 60, 90 and 120 minutes; a message one minute before, then the box goes to sleep), shortcuts to Bluetooth, Picture, Network, *Edit home screen* and All settings, and Sleep, Restart and Power off.
+Use *Edit home screen* in the control center to rearrange apps. Press OK to pick up the highlighted app, move it with the arrows and press OK to put it down. Back exits editing.
+
+**Control center:** ← from the list of apps (↑ at the top of the grid), 🔴 Red on the home screen or the Power key. It shows the time, the box's name and address, a **sleep timer** (OK steps through off, 15, 30, 60, 90 and 120 minutes; a message one minute before, then the box goes to sleep), shortcuts to Bluetooth, Picture, Network, *Edit home screen* and All settings, and Sleep, Restart and Power off.
 
 **Sleep** (from 1.0.26): the Raspberry Pi cannot suspend, so sleep stops what is playing and turns the TV off over HDMI-CEC; the box itself stays on. A key on the remote, *Turn on* on the phone page or switching the TV to the box's input wakes it again. Turning the TV off with its own remote puts the box to sleep (*Settings → Remotes and devices → Sleep when the TV turns off*), and *Automatic sleep* (*Settings → System*) does it after a few hours without a key press.
 
-**Settings** uses a yellow bar for focus and a vertical line for the current section. Press → to enter the list and Back to return to the menu. The help below the list follows the selection. Settings has ten sections, the everyday ones first: Home screen, Network, Picture, Sound, Language and subtitles, Remotes and devices (HDMI-CEC and Bluetooth), Cast and sharing, Apps, System and Advanced (overclock, HDR metadata, beta updates, troubleshooting log, developer mode).
+**Settings** has its sections on the left and the settings on the right. An orange bar shows where you are, and the section you are in keeps its orange name. Press → to enter the list and Back to return to the menu. The help below the list follows the selection. Settings has ten sections, the everyday ones first: Home screen, Network, Picture, Sound, Language and subtitles, Remotes and devices (HDMI-CEC and Bluetooth), Cast and sharing, Apps, System and Advanced (overclock, HDR metadata, beta updates, troubleshooting log, developer mode).
 
 ### Phone page
 

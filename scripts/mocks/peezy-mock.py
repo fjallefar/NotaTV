@@ -4,7 +4,8 @@
     scripts/mocks/peezy-mock.py <video.mp4>     # Plex :32499 (token PLEXTOKEN), Jellyfin :18097, Emby :18098 (/emby)
 
 Every server has two movie libraries' worth of titles and one show with two seasons; posters, backdrops and
-episode stills are drawn with PIL. Jellyfin/Emby: any username, password "pw". Streams are the given file
+episode stills are drawn with PIL, or taken from MOCK_ART=<folder> (<title in lower case, dashes>.jpg, <title>-poster.jpg).
+MOCK_STARTED="1:0.4,s:0.6" = titles already begun (the index in MOVIES, s = an episode of the show). Jellyfin/Emby: any username, password "pw". Streams are the given file
 (HTTP ranges supported). Requests are logged to stderr as "REQ <server> <path>".
 """
 import io
@@ -26,6 +27,25 @@ MOVIES = [("Blue Harbor", 2019, 6.9), ("Night Train", 2021, 7.8), ("The Long Fie
           ("Iron Garden", 2018, 6.6), ("Salt and Glass", 2022, 7.9), ("North of Here", 2017, 7.0)]
 SHOW = "Harbor Lights"
 EPS = {1: 8, 2: 6}
+ABOUT = ["A harbor master finds a boat nobody has reported missing, and a logbook with next week's date in it.",
+         "The last sleeper train of the winter leaves with one passenger too many. By morning everyone has a reason to lie about it.",
+         "Two sisters take over the family farm for one summer. The harvest is late, the bank is not, and the old tractor has its own opinion.",
+         "A retired pilot promises to fly one last delivery across the desert, and finds out halfway what is in the crate.",
+         "In a city folded from paper, a lamplighter is the only one who notices that the moon has stopped moving.",
+         "A radio operator on a lonely island answers a call for help that was sent forty years ago.",
+         "Behind the old foundry a gardener grows roses between the rails. Then the factory whistle blows again.",
+         "A glassblower and a fisherman have shared a workshop wall for twenty years without a word. A storm takes the wall.",
+         "Three friends drive north to return a borrowed tent. They have had it for eleven years."]
+SHOW_ABOUT = "A small harbor town, a new constable, and neighbours who all saw something that night."
+EP_NAMES = ["Low Tide", "The Yellow House", "Lanterns", "What the Ferry Brought", "Fog Bell", "An Open Door", "The Long Pier", "Homecoming"]
+EP_ABOUT = ["The new constable arrives on the last ferry, and the first door to be knocked on stays closed.",
+            "Someone has been living in the yellow house all winter. The owner says it has been empty for years.",
+            "The whole town is out for the lantern festival. One light is missing on the way home.",
+            "A crate without a name is left on the quay, and by noon three people have claimed it.",
+            "Fog closes the harbor for two days. Nobody can leave, and that suits somebody well.",
+            "An old case turns out to have a new witness, who only wants to talk about the weather.",
+            "The storm takes half the pier and uncovers what was under it.",
+            "The ferry is running again. Not everyone who bought a ticket comes on board."]
 COLORS = [(40, 90, 160), (150, 60, 50), (60, 130, 80), (130, 100, 40), (90, 60, 140), (40, 120, 130)]
 STATE = {"played": set(), "pos": {}, "sel": {}, "plexsubs": {}, "jfsubs": {}}
 SRT = "1\n00:00:01,000 --> 00:00:04,000\nHej fra peezy-mock\n"
@@ -61,7 +81,38 @@ def font(size):
     return ImageFont.load_default()
 
 
-def picture(text, w, h, seed):
+ART = os.environ.get("MOCK_ART", "")
+
+
+def art_file(key):
+    """the picture for "art/101", "poster/900" ... in MOCK_ART, None = draw one"""
+    if not ART:
+        return None
+    kind, _, k = key.rpartition("/")
+    kind = kind.rsplit("/", 1)[-1]
+    if k.isdigit() and 100 <= int(k) < 100 + len(MOVIES):
+        t = MOVIES[int(k) - 100][0]
+    elif k[:1] == "m" and k[1:].isdigit():
+        t = MOVIES[int(k[1:])][0]
+    else:
+        t = SHOW
+    base = os.path.join(ART, t.lower().replace(" ", "-"))
+    for f in ([base + "-poster.jpg"] if kind == "poster" else []) + [base + ".jpg"]:
+        if os.path.exists(f):
+            return f
+    return None
+
+
+def picture(text, w, h, seed, key=""):
+    f = art_file(key)
+    if f:
+        im = Image.open(f).convert("RGB")
+        k = max(w / im.width, h / im.height)
+        im = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        x, y = int((im.width - w) * .7), (im.height - h) // 2
+        b = io.BytesIO()
+        im.crop((x, y, x + w, y + h)).save(b, "JPEG", quality=88)
+        return b.getvalue()
     c = COLORS[seed % len(COLORS)]
     im = Image.new("RGB", (w, h), c)
     d = ImageDraw.Draw(im)
@@ -81,6 +132,15 @@ def movie_id(i):
 
 def ep_id(s, e):
     return "%d%02d" % (s, e) + "0"
+
+
+# titles already begun
+STARTED = []
+for x in filter(None, os.environ.get("MOCK_STARTED", "").split(",")):
+    who, _, part = x.partition(":")
+    if who != "s":
+        STARTED.append(int(who))
+    STATE["pos"][ep_id(1, 3) if who == "s" else movie_id(int(who))] = int(float(part) * 60000 * 61)
 
 
 # ---------------- Plex ----------------
@@ -109,8 +169,7 @@ def plex_movie(i):
     t, y, r = MOVIES[i]
     k = movie_id(i)
     return {"ratingKey": k, "key": "/library/metadata/" + k, "type": "movie", "title": t, "year": y,
-            "summary": "%s is a made-up film for testing Peezy. It has a summary long enough to wrap onto a few lines "
-                       "on the spotlight, so the layout can be checked." % t,
+            "summary": ABOUT[i],
             "contentRating": "PG-13", "audienceRating": r, "duration": 60000 * 61, "addedAt": 1700000000 + i * 1000,
             "thumb": "/img/poster/" + k, "art": "/img/art/" + k, "viewOffset": STATE["pos"].get(k, 0),
             "viewCount": 1 if k in STATE["played"] else 0, "lastViewedAt": 1750000000 + i if k in STATE["pos"] else 0,
@@ -122,7 +181,7 @@ def plex_movie(i):
 def plex_show():
     leaves = sum(EPS.values())
     seen = len([1 for s in EPS for e in range(1, EPS[s] + 1) if ep_id(s, e) in STATE["played"]])
-    return {"ratingKey": "900", "type": "show", "title": SHOW, "year": 2020, "summary": "A made-up show about a harbor.",
+    return {"ratingKey": "900", "type": "show", "title": SHOW, "year": 2020, "summary": SHOW_ABOUT,
             "contentRating": "TV-14", "audienceRating": 8.4, "childCount": len(EPS), "leafCount": leaves,
             "viewedLeafCount": seen, "thumb": "/img/poster/900", "art": "/img/art/900", "addedAt": 1700500000,
             "Guid": [{"id": "tmdb://7000"}]}
@@ -135,9 +194,9 @@ def plex_season(s):
 
 def plex_ep(s, e):
     k = ep_id(s, e)
-    return {"ratingKey": k, "type": "episode", "title": "Episode %d" % e, "index": e, "parentIndex": s,
+    return {"ratingKey": k, "type": "episode", "title": EP_NAMES[e - 1], "index": e, "parentIndex": s,
             "grandparentTitle": SHOW, "grandparentRatingKey": "900", "parentRatingKey": "90%d" % s,
-            "summary": "Season %d, episode %d of %s." % (s, e, SHOW), "duration": 60000 * 61,
+            "summary": EP_ABOUT[e - 1], "duration": 60000 * 61,
             "thumb": "/img/still/" + k, "grandparentThumb": "/img/poster/900", "grandparentArt": "/img/art/900",
             "viewOffset": STATE["pos"].get(k, 0), "viewCount": 1 if k in STATE["played"] else 0,
             "lastViewedAt": 1760000000 if k in STATE["pos"] else 0,
@@ -195,6 +254,8 @@ def plex(h, path, q):
              "Metadata": [plex_movie(i) for i in range(len(MOVIES))]},
             {"hubIdentifier": "home.television.recent", "title": "Recently Added in TV Shows", "type": "show",
              "Metadata": [plex_show()]}]})
+    if path == "/library/onDeck":
+        return mc({"Metadata": [x for x in [plex_movie(i) for i in STARTED] + [plex_ep(1, 3)] if x["viewOffset"]]})
     if path == "/library/sections":
         return mc({"Directory": [{"key": "1", "title": "Movies", "type": "movie"}, {"key": "2", "title": "TV Shows", "type": "show"},
                                  {"key": "3", "title": "Big Library", "type": "movie"}]})
@@ -331,7 +392,7 @@ def jf_movie(i, srv):
 
 
 def jf_series():
-    return {"Id": "s1", "Type": "Series", "Name": SHOW, "ProductionYear": 2020, "Overview": "A made-up show.",
+    return {"Id": "s1", "Type": "Series", "Name": SHOW, "ProductionYear": 2020, "Overview": SHOW_ABOUT,
             "ImageTags": {"Primary": "x"}, "BackdropImageTags": ["x"], "ChildCount": len(EPS),
             "ProviderIds": {"Tmdb": "7000"}, "UserData": {"UnplayedItemCount": 14}}
 
@@ -343,8 +404,8 @@ def jf_season(s):
 
 def jf_ep(s, e):
     k = "e%d_%d" % (s, e)
-    return {"Id": k, "Type": "Episode", "Name": "Episode %d" % e, "IndexNumber": e, "ParentIndexNumber": s,
-            "SeriesName": SHOW, "SeriesId": "s1", "SeasonId": "se%d" % s, "Overview": "Episode %d." % e,
+    return {"Id": k, "Type": "Episode", "Name": EP_NAMES[e - 1], "IndexNumber": e, "ParentIndexNumber": s,
+            "SeriesName": SHOW, "SeriesId": "s1", "SeasonId": "se%d" % s, "Overview": EP_ABOUT[e - 1],
             "RunTimeTicks": 61 * 60 * 10 ** 7, "ImageTags": {"Primary": "x"}, "ParentBackdropItemId": "s1",
             "UserData": {"PlaybackPositionTicks": STATE["pos"].get(k, 0), "Played": k in STATE["played"]}}
 
@@ -545,7 +606,7 @@ class H(BaseHTTPRequestHandler):
             if path.startswith("/photo/:/transcode"):
                 inner = q.get("url", [""])[0]
                 w, hgt = int(q.get("width", ["400"])[0]), int(q.get("height", ["600"])[0])
-                return self.send(200, picture(inner.split("/")[-1], w, hgt, len(inner)), "image/jpeg")
+                return self.send(200, picture(inner.split("/")[-1], w, hgt, len(inner), inner), "image/jpeg")
             if path.startswith("/library/parts/") and self.command == "GET":
                 return self.stream()
             if q.get("X-Plex-Token", [self.headers.get("X-Plex-Token", "")])[0] != "PLEXTOKEN":
@@ -558,7 +619,7 @@ class H(BaseHTTPRequestHandler):
                 hgt = int(q.get("maxHeight", ["0"])[0] or 0) or (w * 9 // 16 if m.group(2) != "Primary" else w * 3 // 2)
                 if m.group(2) == "Logo":
                     return self.send(404, b"")
-                return self.send(200, picture(m.group(1), w, hgt, len(m.group(1))), "image/jpeg")
+                return self.send(200, picture(m.group(1), w, hgt, len(m.group(1)), ("poster/" if m.group(2) == "Primary" else "art/") + m.group(1)), "image/jpeg")
             if re.match(r"/Videos/\w+/stream", path) and "Subtitles" not in path:
                 return self.stream()
             r = jf(self, path, q, kind)

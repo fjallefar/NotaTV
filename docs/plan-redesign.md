@@ -1,4 +1,22 @@
-# Plan: redesign "Light in the living room"
+# Plan: redesign
+
+## The look now (decided 2026-12-22, after 1.0.44)
+
+The owner likes the look of the 1.0.44 home screen, but it felt unfinished: pictures behind some screens only, icons that
+changed with the content in some apps and not in others, and apps that did not follow the new look. So:
+
+- **One look everywhere:** the home screen's colours and type are the system's. See "The look" in
+  [DEVELOPMENT.md](../DEVELOPMENT.md).
+- **One rule for pictures:** an app's small picture never changes. Its photo is behind the app everywhere. Only the big
+  picture on the home screen shows content (what you can continue).
+- **The grid is back**, as a choice next to the list (*Settings → Home screen → Layout*). Both show the same.
+- **Settings has more air:** smaller text, more rows on the screen, no boxes.
+- [ ] Try it on a Raspberry Pi 4: speed, the photo behind Settings and apps, text size from the sofa.
+- [ ] Content on the home screen from TV 2, Peezy, Twitch, Seerr, Flimmer and Immich (the last one only if you turn it on).
+
+Everything below is older and kept for the history. Where it disagrees with this section, this section counts.
+
+## Before that: "Light in the living room"
 
 NotaTV 1.0.43 shipped on the stable channel on 2026-12-22. The design below records what shipped.
 The preferred layout for the next revision is **07 · Sidelys**. Concepts 01–09 had appeal, while
@@ -36,7 +54,7 @@ The local reference for 07 is `/home/Claude/notatv-design/10-bud/07-sidelys.png`
         cancels it immediately, even during the delay. Release the player and keep normal watch history.
       - Check memory use and playback on Raspberry Pi 4. Explore saving the frame and playback
         position so the app can close. Verify whether resuming from that position is precise enough.
-- [ ] Scale down the entire Settings interface slightly, including titles, menu labels, rows, spacing,
+- [x] Scale down the entire Settings interface slightly, including titles, menu labels, rows, spacing,
       previews and the selection bar.
 - [x] Fix the top overlays for TeslaMate, electricity prices and weather. They no longer line up or match
       visually. Use the same baseline, type size, icon size and spacing, both together and individually.
@@ -47,7 +65,7 @@ The local reference for 07 is `/home/Claude/notatv-design/10-bud/07-sidelys.png`
 
 ## Design references for 1.0.43
 
-The source references are [grid](../.github/media/home-v4-1-gitter-levende.webp), [carousel](../.github/media/home-v4-3-karrusel.webp), [Picture](../.github/media/settings-v1-a-billede.webp) and [Home screen settings](../.github/media/settings-v1-b-forside.webp).
+The source references are [grid](https://github.com/fjallefar/NotaTV/blob/54a1eea/.github/media/home-v4-1-gitter-levende.webp), [carousel](https://github.com/fjallefar/NotaTV/blob/54a1eea/.github/media/home-v4-3-karrusel.webp), [Picture](https://github.com/fjallefar/NotaTV/blob/54a1eea/.github/media/settings-v1-a-billede.webp) and [Home screen settings](https://github.com/fjallefar/NotaTV/blob/54a1eea/.github/media/settings-v1-b-forside.webp).
 
 ## Original design decisions
 - **The idea:** light shows where you are. Everything is calm and dimmed, and only the selected thing is lit.

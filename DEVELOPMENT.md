@@ -62,12 +62,14 @@ error or undefined behaviour. On GitHub it only runs by hand (Actions > Test, `.
 
 **The look**
 
-- See the [1.0.43 design references](docs/plan-redesign.md#design-references-for-1043) and [open UI feedback](docs/plan-redesign.md#todo). Layout uses a 1920 × 1080 canvas. Settings labels start at 80 and 632 px. App pages keep their 96 px content margin.
-- Use the bundled Inter faces. Warm text sits on petrol. Reserve lamp yellow for the active control. Use `ui_focus_under` and `ui_focus_over` on artwork and `draw_selection` with `C_INK` for text lists. Move the selection with `slide_to`.
-- Use `draw_panel` for overlays, `choice_open` for choices and `app_toast` for short messages. Keep the player colours in sync in ASS byte order.
-- The home screen has its own fonts (`F_SANS`, `F_SANS_SEMI`, `F_SERIF`) and colours (`HOME_TEXT`, `HOME_FOCUS`, `HOME_DARK`). They are not for app pages.
-- Use `app_set_panel` for what an app tells on the home screen and `app_set_preview` for its small picture. Without artwork from the app, home shows its photo `src/shell/assets/home/bg-<id>.jpg` (1920 × 1080, dark on the left) and `thumb-<id>.jpg` in the list. The App Store still uses `scripts/gen-icons.py`.
-- Keep animation short and reuse cached shadows and layers. Track existing app colour literals with `python3 scripts/ui-colors.py`. Enable it alongside the translation check in the release workflows after the app migration.
+- One look everywhere: a dark aubergine background, warm text, and orange only on the thing in focus. The colours are in `gfx.c` (`C_BG`, `C_SURFACE`, `C_TEXT`, `C_FOCUS` ...). Apps get them from the system, so a change reaches all apps without building them again. Layout uses a 1920 × 1080 canvas.
+- Type: Albert Sans for everything (`F_REG`, `F_SEMI`, `F_BOLD`), and Source Serif 4 for titles (`F_SERIF`, in apps `F_TITLE`). Inter is only there for letters the two do not have.
+- One rule for pictures: every app has one photo and one small picture, and they never change. They are `src/shell/assets/home/bg-<id>.jpg` (1920 × 1080, dark on the left) and `thumb-<id>.jpg`. The small picture is the app's sign in the list, the grid, the App Store and the setup guide. The photo is behind the app on the home screen and, dimmed, behind the app's own pages (`draw_background`). On the home screen, what you can continue replaces the photo.
+- Use `ui_focus_under` and `ui_focus_over` on artwork and `draw_selection` with `C_INK` for text lists. Move the selection with `slide_to`. Use `bg_fade()` for a picture that fades into the background, never a typed-in near-black.
+- Use `draw_panel` for overlays, `choice_open` for choices and `app_toast` for short messages. Keep the player (`notatv-osd.lua`, colours in ASS byte order), the start-up picture (`splash.c`) and the phone page in sync.
+- Use `app_set_panel` for what an app tells on the home screen.
+- Keep animation short and reuse cached shadows and layers. Track existing app colour literals with `python3 scripts/ui-colors.py`.
+- README pictures and video: `scripts/readme-media.sh`, and `scripts/readme-room.py` for the living room in Blender.
 
 ## Project layout
 
@@ -92,7 +94,7 @@ src/shell/                      the user interface (C11 + SDL3)
   bt.c dlna.c mirror.c netdisc.c moon.c   Bluetooth, DLNA, AirPlay mirroring, server discovery, game streaming
   i18n.c subs.c tz.c quick.c   translations, OpenSubtitles, time zones, the control center
   update_notice.c usage_ping.c   update reminder, anonymous daily version ping
-  assets/        fonts (Inter), app icons and language files
+  assets/        fonts, home screen photos, app icons and language files
 src/apps/                       the apps, one package per folder, downloaded from the App Store into /data/notatv/apps-pkg
 src/moon/                       tvmoon: game streaming client (Moonlight protocol)
 server/stats/                   Cloudflare Worker + D1 for the anonymous usage count and problem reports, with a dashboard (see its README)
