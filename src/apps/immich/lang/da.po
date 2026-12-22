@@ -75,14 +75,11 @@ msgstr "Dine billeder og videoer fra din egen Immich-server"
 msgid "You need your Immich server's address and an API key (Immich → Account settings → API keys). Both can be typed from your phone."
 msgstr "Du skal bruge din Immich-servers adresse og en API-nøgle (Immich → Kontoindstillinger → API-nøgler). Begge kan skrives fra din telefon."
 
-msgid "On this day, recent photos, albums and people"
-msgstr "På denne dag, seneste billeder, album og personer"
-
-msgid "Slideshow with the Play key"
-msgstr "Lysbilledshow med Play-knappen"
-
-msgid "Immich on NotaTV"
-msgstr "Immich på NotaTV"
-
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
+
+msgid "Big libraries"
+msgstr "Store biblioteker"
+
+msgid "Recent and people show all pictures instead of the first 250, albums up to 20,000"
+msgstr "Seneste og personer viser alle billeder i stedet for de første 250, album op til 20.000"

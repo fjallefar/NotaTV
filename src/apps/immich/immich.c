@@ -18,7 +18,8 @@ extern const NotaApp nota_app;
 #define TILE 264
 #define GAP 28
 #define PITCH (TILE + 70)
-#define MAXN 2000
+#define MAXN 20000
+#define PAGE 250
 
 typedef struct { char id[40]; bool video; char label[64]; } Asset;
 typedef struct { char id[40], name[96], thumb[40]; int count; bool person; } Coll;
@@ -38,6 +39,8 @@ typedef struct {
     bool on_chips;
     float scroll;
     bool loading, failed;
+    int next;       /* the next page of the list (0 = no more) */
+    double more_at; /* after a failed page: not before this */
     unsigned gen;
     int btn;           /* login screen */
 } Im;
@@ -106,15 +109,19 @@ typedef struct {
     int nc;
     bool failed;
     long status;
+    int page, next; /* Recent and People come in pages: the one asked for (0 = the first), and the one after it (0 = no more) */
 } Job;
 
 static void search_assets(Job *j, const char *person) {
     char body[256];
-    if (person) snprintf(body, sizeof body, "{\"size\":250,\"order\":\"desc\",\"personIds\":[\"%s\"]}", person);
-    else snprintf(body, sizeof body, "{\"size\":250,\"order\":\"desc\"}");
+    int page = j->page ? j->page : 1;
+    if (person) snprintf(body, sizeof body, "{\"size\":%d,\"page\":%d,\"order\":\"desc\",\"personIds\":[\"%s\"]}", PAGE, page, person);
+    else snprintf(body, sizeof body, "{\"size\":%d,\"page\":%d,\"order\":\"desc\"}", PAGE, page);
     cJSON *r = im_call(j->base, j->key, "POST", "/api/search/metadata", body, &j->status);
-    const cJSON *it;
-    cJSON_ArrayForEach(it, cJSON_GetObjectItem(cJSON_GetObjectItem(r, "assets"), "items")) add_asset(&j->a, &j->na, it, NULL);
+    const cJSON *it, *as = cJSON_GetObjectItem(r, "assets"), *np = cJSON_GetObjectItem(as, "nextPage");
+    cJSON_ArrayForEach(it, cJSON_GetObjectItem(as, "items")) add_asset(&j->a, &j->na, it, NULL);
+    if (cJSON_IsString(np) || cJSON_IsNumber(np)) j->next = cJSON_IsString(np) ? atoi(np->valuestring) : np->valueint;
+    if (j->next <= page || !j->na) j->next = 0;
     j->failed = !r;
     cJSON_Delete(r);
 }
@@ -200,7 +207,18 @@ static void job_done(void *arg) {
                 cfg_set("im_key", j->key);
                 load(v);
             }
+        } else if (j->page > 1) { /* more of the list that is shown */
+            if (j->failed) v->more_at = app_time() + 15;
+            else {
+                int n = j->na < MAXN - v->na ? j->na : MAXN - v->na;
+                v->a = xrealloc(v->a, sizeof *v->a * (size_t)(v->na + n + 1));
+                memcpy(v->a + v->na, j->a, sizeof *v->a * (size_t)n);
+                v->na += n;
+                v->next = v->na < MAXN ? j->next : 0;
+            }
         } else {
+            v->next = j->next;
+            v->more_at = 0;
             free(v->a);
             free(v->c);
             v->a = j->a; v->na = j->na;
@@ -216,8 +234,9 @@ static void job_done(void *arg) {
     free(j);
 }
 
-static void submit(Im *v, int kind, const char *base, const char *key, const char *id) {
+static void submit(Im *v, int kind, const char *base, const char *key, const char *id, int page) {
     Job *j = xcalloc(1, sizeof *j);
+    j->page = page;
     j->gen = ++load_gen;
     j->kind = kind;
     snprintf(j->base, sizeof j->base, "%s", base);
@@ -227,15 +246,21 @@ static void submit(Im *v, int kind, const char *base, const char *key, const cha
     job_submit_q(JQ_SLOW, job_work, job_done, j);
 }
 
+static const int tab_kinds[] = {K_MEMORIES, K_RECENT, K_ALBUMS, K_PEOPLE};
 static void load(Im *v) {
     if (!signed_in()) return;
     v->failed = false;
-    if (!v->top) { submit(v, v->kind, im_url(), im_key(), v->coll_id); return; }
-    static const int kinds[] = {K_MEMORIES, K_RECENT, K_ALBUMS, K_PEOPLE};
+    v->next = 0;
+    if (!v->top) { submit(v, v->kind, im_url(), im_key(), v->coll_id, 0); return; }
     free(v->a); v->a = NULL; v->na = 0;
     free(v->c); v->c = NULL; v->nc = 0;
     v->sel = 0; v->scroll = 0;
-    submit(v, kinds[v->tab], im_url(), im_key(), NULL);
+    submit(v, tab_kinds[v->tab], im_url(), im_key(), NULL, 0);
+}
+/* the next page, before the end of the shown ones is reached */
+static void load_more(Im *v) {
+    if (!v->next || v->loading || v->sel + 6 * COLS < v->na || app_time() < v->more_at || !signed_in()) return;
+    submit(v, v->top ? tab_kinds[v->tab] : v->kind, im_url(), im_key(), v->top ? NULL : v->coll_id, v->next);
 }
 
 /* ---------- sign in: address, then key ---------- */
@@ -246,7 +271,7 @@ static void key_done(void *ud, const char *text) {
     if (!text || !*text || v != live) return;
     char *k = str_dup(text);
     str_trim(k);
-    submit(v, K_LOGIN, pending_url, k, NULL);
+    submit(v, K_LOGIN, pending_url, k, NULL, 0);
     explicit_bzero(k, strlen(k));
     free(k);
 }
@@ -393,6 +418,7 @@ static void im_update(Screen *s, float dt) {
     int row = v->sel / COLS;
     float target = row > 1 ? (row - 1) * PITCH : 0;
     v->scroll = anim_to(v->scroll, target, dt, 12);
+    load_more(v);
 }
 
 static void draw_login(Im *v) {

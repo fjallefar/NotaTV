@@ -1,6 +1,6 @@
 {
   "id": "immich",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 2,
   "name": "Immich",
   "desc": "Your photos and videos from your own Immich server",
@@ -12,10 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Immich on NotaTV",
+    "summary": "Big libraries",
     "points": [
-      "On this day, recent photos, albums and people",
-      "Slideshow with the Play key"
+      "Recent and people show all pictures instead of the first 250, albums up to 20,000"
     ]
   }
 }
