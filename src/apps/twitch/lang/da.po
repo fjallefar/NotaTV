@@ -156,8 +156,8 @@ msgstr "Kvalitet: %s"
 msgid "Menu and search"
 msgstr "Menu og søg"
 
-msgid "Easier to read"
-msgstr "Lettere at læse"
+msgid "You stay signed in"
+msgstr "Du forbliver logget ind"
 
-msgid "Messages on empty screens are centered under their heading"
-msgstr "Beskeder på tomme skærme står centreret under overskriften"
+msgid "A short network failure no longer signs you out"
+msgstr "Et kort netværksudfald logger dig ikke længere ud"

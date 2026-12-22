@@ -122,9 +122,14 @@ static void refreshed(void *ud, cJSON *json, long status) {
         orig->json = NULL;
         tw_submit(orig);
     } else {
-        cfg_set("tw_token", ""); /* expired: sign in again */
-        cfg_set("tw_refresh", "");
-        if (orig->done && orig->token == tw_gen) orig->done(orig->ud, NULL, 401);
+        /* only Twitch saying no (400/401) ends the sign-in. Without a network, or with an error at Twitch, the tokens
+           stay and the next request tries again */
+        bool no = status == 400 || status == 401;
+        if (no) {
+            cfg_set("tw_token", ""); /* expired: sign in again */
+            cfg_set("tw_refresh", "");
+        }
+        if (orig->done && orig->token == tw_gen) orig->done(orig->ud, NULL, no ? 401 : status);
         treq_free(orig);
     }
     free(at);
@@ -810,7 +815,8 @@ static bool tw_input(Screen *s, const InputEvent *ev) {
     case A_MENU: side_open(&v->side); return true;
     case A_SEARCH: keyboard_open(T("Search Twitch"), "", false, search_done, v); return true;
     case A_CHAR: {
-        char init[8] = {(char)ev->ch, 0};
+        char init[8];
+        ch_text(ev->ch, init);
         keyboard_open(T("Search Twitch"), init, false, search_done, v);
         return true;
     }
