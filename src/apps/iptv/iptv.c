@@ -280,6 +280,7 @@ static void parse_m3u(const char *path, ParseOut *o) {
         str_trim(line);
         if (first) {
             first = false;
+            if (!strncmp(line, "\xEF\xBB\xBF", 3)) memmove(line, line + 3, strlen(line + 3) + 1); /* files saved on Windows start with a byte order mark */
             if (strncmp(line, "#EXTM3U", 7) == 0) {
                 char *u = attr(line, "url-tvg");
                 if (!u) u = attr(line, "x-tvg-url");
@@ -638,6 +639,7 @@ static void iptv_load(bool force) {
 #define EPG_MAX_TOTAL 200000      /* total programmes: parsing stops adding at this point */
 #define EPG_PAST (3 * 3600)       /* drop programmes that ended more than 3 h ago */
 #define EPG_AHEAD (24 * 3600)     /* ... or start more than 24 h ahead (as before) */
+#define EPG_REFRESH (6 * 3600)    /* the guide is made again after 6 h: the TV may be on for weeks */
 
 typedef struct { char *id; int idx; } IdMap;
 static int idmap_cmp(const void *a, const void *b) { return strcmp(((const IdMap *)a)->id, ((const IdMap *)b)->id); }
@@ -882,7 +884,9 @@ static bool epg_cache_load(EpgJob *j, const char *cpath, const struct stat *xs) 
     FILE *f = fopen(cpath, "rb");
     if (!f) return false;
     EpgCacheHdr h;
-    bool ok = fread(&h, sizeof h, 1, f) == 1 && h.magic == EPG_CACHE_MAGIC && h.n_ch == (uint32_t)j->n_ch &&
+    struct stat cs; /* it only holds the next 24 hours from when it was made: older than 6 hours = parse epg.xml again */
+    bool ok = fstat(fileno(f), &cs) == 0 && time(NULL) - cs.st_mtime < EPG_REFRESH && cs.st_mtime <= time(NULL) &&
+              fread(&h, sizeof h, 1, f) == 1 && h.magic == EPG_CACHE_MAGIC && h.n_ch == (uint32_t)j->n_ch &&
               h.mtime == (int64_t)xs->st_mtime && h.size == (int64_t)xs->st_size && h.names == j->names_hash;
     for (int i = 0; ok && i < j->n_ch; i++) {
         uint32_t n;
@@ -944,7 +948,7 @@ static void epg_work(void *arg) {
     snprintf(path, sizeof path, "%s/epg.xml", data_dir());
     snprintf(cpath, sizeof cpath, "%s/epg.cache", data_dir());
     struct stat st;
-    if (stat(path, &st) != 0 || time(NULL) - st.st_mtime > 6 * 3600) {
+    if (stat(path, &st) != 0 || time(NULL) - st.st_mtime > EPG_REFRESH) {
         if (!http_download_ua(j->url, path, 600, IPTV_UA) && stat(path, &st) != 0) return;
     }
     j->downloaded = true;
@@ -998,9 +1002,11 @@ static void epg_work(void *arg) {
     epg_cache_save(j, cpath, &st);
 }
 
+static double epg_next; /* app_time when the guide is made again */
 static void epg_done(void *arg) {
     EpgJob *j = arg;
     D.epg_loading = false;
+    epg_next = app_time() + (j->ok ? EPG_REFRESH : 1800);
     if (!j->downloaded) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: could not be downloaded"));
     else if (j->oom) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: out of memory")); /* j->ok stays false: the old guide is kept */
     else if (j->total == 0) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: no channels matched"));
@@ -1080,6 +1086,10 @@ static void epg_start(void) {
     D.epg_loading = true;
     snprintf(D.epg_msg, sizeof D.epg_msg, T("Loading program guide…"));
     job_submit_q(JQ_SLOW, epg_work, epg_done, j);
+}
+/* while the app is open or a channel plays */
+static void epg_tick(void) {
+    if (epg_next > 0 && app_time() > epg_next && !D.epg_loading && !D.loading) { epg_next = app_time() + 1800; epg_start(); }
 }
 
 /* ---------- EPG via Xtream (get_short_epg): only for the channels you look at ---------- */
@@ -1314,6 +1324,7 @@ static void iptv_after_load(void) {
 static void iptv_update(Screen *s, float dt) {
     Iptv *v = s->st;
     sepg_drain(-1);
+    epg_tick();
     if (v->cfg_seen != app_cfg_gen()) { /* new playlist from the phone */
         v->cfg_seen = app_cfg_gen();
         iptv_load(true);
@@ -1775,6 +1786,7 @@ static void on_preview(void *ud, int idx) {
 
 static void on_tick(void *ud) {
     PlayCtx *pc = ud;
+    epg_tick();
     if (!pc_index(pc, pc->shown)) { sepg_drain(-1); return; }
     if (sepg_drain(pc->list[pc->shown])) osd_channel(pc, pc->shown, "update");
 }

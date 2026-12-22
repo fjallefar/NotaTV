@@ -1,6 +1,6 @@
 {
   "id": "iptv",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "api": 2,
   "name": "Live TV",
   "desc": "Watch live TV and channels from your IPTV provider",
@@ -11,9 +11,10 @@
   "order": 10,
   "default": true,
   "changes": {
-    "summary": "Correct text on the home screen",
+    "summary": "The guide stays up to date",
     "points": [
-      "The home screen no longer tells you to press down for a row that is gone"
+      "The programme guide is fetched again every 6 hours while the box is on",
+      "Playlists saved with a byte order mark (e.g. from Windows) work"
     ]
   }
 }

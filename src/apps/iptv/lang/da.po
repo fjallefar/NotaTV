@@ -372,8 +372,11 @@ msgstr "Åbn"
 msgid "Menu"
 msgstr "Menu"
 
-msgid "Correct text on the home screen"
-msgstr "Rigtig tekst på forsiden"
+msgid "The guide stays up to date"
+msgstr "Programguiden holdes ajour"
 
-msgid "The home screen no longer tells you to press down for a row that is gone"
-msgstr "Forsiden beder dig ikke længere trykke ned til en række, der er væk"
+msgid "The programme guide is fetched again every 6 hours while the box is on"
+msgstr "Programguiden hentes igen hver 6. time, mens boksen er tændt"
+
+msgid "Playlists saved with a byte order mark (e.g. from Windows) work"
+msgstr "Afspilningslister gemt med et usynligt starttegn (f.eks. fra Windows) virker"
