@@ -579,6 +579,11 @@ void confirm_open(const char *title, const char *msg, const char *yes, const cha
     app_push(s);
 }
 
+void confirm_dismiss(ConfirmDone cb) {
+    Screen *s = app_top();
+    if (s && s->input == confirm_input && ((Confirm *)s->st)->cb == cb) app_pop();
+}
+
 /* ================= What's new: a short summary and a few points, then two buttons ================= */
 #define NOTES_MAX 8
 typedef struct {

@@ -141,7 +141,12 @@ static void answer(bool yes) {
     dbus_message_unref(pending_req);
     pending_req = NULL;
 }
-static void confirm_cb(void *ud, bool yes) { (void)ud; answer(yes); app_toast(yes ? T("Paired") : T("Pairing declined")); }
+static void confirm_cb(void *ud, bool yes) {
+    (void)ud;
+    if (!pending_req) { app_toast(T("Pairing cancelled")); return; } /* the phone gave up while the question was open */
+    answer(yes);
+    app_toast(yes ? T("Paired") : T("Pairing declined"));
+}
 
 static DBusHandlerResult agent_msg(DBusConnection *c, DBusMessage *m, void *ud) {
     (void)c; (void)ud;
@@ -181,7 +186,7 @@ static DBusHandlerResult agent_msg(DBusConnection *c, DBusMessage *m, void *ud) 
     }
     if (!strcmp(mem, "RequestConfirmation") &&
         dbus_message_get_args(m, NULL, DBUS_TYPE_OBJECT_PATH, &dev, DBUS_TYPE_UINT32, &pk, DBUS_TYPE_INVALID)) {
-        if (pending_req) answer(false);
+        if (pending_req) { answer(false); confirm_dismiss(confirm_cb); }
         pending_req = dbus_message_ref(m);
         char name[128], msg[300];
         device_name(dev, name, sizeof name);
@@ -190,7 +195,7 @@ static DBusHandlerResult agent_msg(DBusConnection *c, DBusMessage *m, void *ud) 
         return DBUS_HANDLER_RESULT_HANDLED;
     }
     if (!strcmp(mem, "RequestAuthorization") && dbus_message_get_args(m, NULL, DBUS_TYPE_OBJECT_PATH, &dev, DBUS_TYPE_INVALID)) {
-        if (pending_req) answer(false);
+        if (pending_req) { answer(false); confirm_dismiss(confirm_cb); }
         pending_req = dbus_message_ref(m);
         char name[128], msg[300];
         device_name(dev, name, sizeof name);
@@ -205,6 +210,7 @@ static DBusHandlerResult agent_msg(DBusConnection *c, DBusMessage *m, void *ud) 
                                     : dbus_message_new_error(m, "org.bluez.Error.Rejected", T("Not in pairing mode"));
     } else if (!strcmp(mem, "Cancel")) {
         if (pending_req) { dbus_message_unref(pending_req); pending_req = NULL; }
+        confirm_dismiss(confirm_cb); /* the question on the TV goes with it */
         pad_code[0] = 0;
         app_toast(T("Pairing cancelled"));
         r = dbus_message_new_method_return(m);
