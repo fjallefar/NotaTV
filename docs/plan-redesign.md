@@ -39,7 +39,7 @@ repo, on the development machine: `/home/Claude/notatv-design/settings-v1-a-bill
 |---|---|
 | Background | `#02252B` |
 | Lit bar | `#FECA63`, dark petrol text, about 100 high, corners about 20, a soft and short glow |
-| Text | warm off-white; dimmed towards petrol for the menu, help and "Off" |
+| Text | warm off-white, about `#FCEED6`; the menu, help and "Off" dimmed, about `#CCD8D2` |
 | Menu | text from x = 80, 78 between the lines, the upright line at x = 44 |
 | List | text from x = 632 to 1844, 102 between the rows; the lit bar goes about 34 further out on each side |
 | Type | title about 90, rows about 40, menu about 38, help about 34 |
@@ -51,19 +51,16 @@ repo, on the development machine: `/home/Claude/notatv-design/settings-v1-a-bill
 - Also design what the pictures do not show: focus in the menu, long lists that scroll, locked rows, long texts in both
   languages, and a value that is still loading.
 
-**Suggested changes, not confirmed by the owner yet**
-- No sunset in the top right corner: plain petrol.
-- "Carousel" is lit from within instead of with a yellow outline.
-- The lit bar a little softer, so a full-width bar is not harsh in a dark room.
-- The layout drawings follow the final home screen. All sections in the menu are equally dimmed ("Billede" is too faint in one picture).
+The faint sunset in the top right corner and the yellow outline around the chosen layout belong to the look: they tie Settings to
+the home screen. One slip in the pictures not to copy: "Billede" is fainter than the other sections in one of them.
 
-## Home screen: newest pictures, waiting for the owner
-`home-v5-a-vejr.png` and `home-v5-b-plex.png` in the same folder, made because the first ones felt like XBMC:
-- Plain petrol, no wallpaper behind the menu. A picture is only shown when it is the user's own content, in its own clean frame.
-- Weather and electricity price are drawn (a curve, bars), not photographed. Radio is an FM scale, never a loudspeaker.
-- The selected app is lit from within like a lampshade, with no outline.
+## Home screen: the approved look
+The pictures are in the same folder: `home-v4-1-gitter-levende.png` (grid) and `home-v4-3-karrusel.png` (carousel). The
+background picture that follows the app in focus is part of what the owner likes.
 
-If approved, this replaces "Dynamic background" and "it gets its real colours" under Decided, and the grid is redrawn the same way.
+**Tried and rejected by the owner, do not go back to it:** `home-v5-a-vejr.png` and `home-v5-b-plex.png`, with a plain petrol
+background, drawn curves instead of pictures and the whole selected app filled with yellow. Also rejected: the cartoonish first
+picture, icons that look like an icon pack, and a loudspeaker as the sign for Radio.
 
 ## To decide
 - The sign for an app with nothing to show, and for App Store and Settings (or something useful, like "3 updates").
