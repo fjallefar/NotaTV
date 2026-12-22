@@ -172,21 +172,6 @@ msgstr "Alle Synology-kameraer fjernes fra NotaTV, og login glemmes."
 msgid "Disconnect"
 msgstr "Afbryd"
 
-msgid "Synology, Reolink and a network search"
-msgstr "Synology, Reolink og søgning på netværket"
-
-msgid "Search the network: finds Synology Surveillance Station, Reolink and other cameras"
-msgstr "Søg på netværket: finder Synology Surveillance Station, Reolink og andre kameraer"
-
-
-msgid "Reolink: IP, username and password - the best stream the box plays well is picked by itself"
-msgstr "Reolink: IP, brugernavn og adgangskode - den bedste stream, boksen afspiller godt, vælges af sig selv"
-
-msgid "Home Assistant cameras live in full quality (the camera's own stream instead of MJPEG)"
-msgstr "Kameraer fra Home Assistant live i fuld kvalitet (kameraets egen stream i stedet for MJPEG)"
-
-msgid "Fixed: Live TV's channel name no longer shows at the bottom of a camera"
-msgstr "Rettet: Live TV's kanalnavn vises ikke længere i bunden af et kamera"
 
 
 msgid "Add %d"
@@ -267,14 +252,14 @@ msgstr "Omdøb"
 msgid "Choose Add camera above to search the network, or to add cameras from Home Assistant, Synology Surveillance Station, Reolink or others - several at once."
 msgstr "Vælg Tilføj kamera ovenfor for at søge på netværket eller tilføje kameraer fra Home Assistant, Synology Surveillance Station, Reolink eller andre - flere på én gang."
 
-msgid "Choose which cameras to show - also from Home Assistant - and add several at once"
-msgstr "Vælg selv hvilke kameraer der vises - også fra Home Assistant - og tilføj flere på én gang"
+msgid "Sign in again with a new 2-step code"
+msgstr "Log ind igen med en ny 2-trins-kode"
 
-msgid "Synology Surveillance Station: sign in once (also with a 2-step code)"
-msgstr "Synology Surveillance Station: log ind én gang (også med engangskode)"
+msgid "Synology login and doorbell fixed"
+msgstr "Synology-login og dørklokke rettet"
 
-msgid "OK on a camera gives its options: watch, rename or remove"
-msgstr "OK på et kamera giver dets muligheder: se, omdøb eller fjern"
+msgid "Synology: a refused login is not tried again at once, so the NAS no longer blocks the box"
+msgstr "Synology: et afvist login prøves ikke igen med det samme, så NAS'en ikke længere spærrer boksen"
 
-msgid "A camera grows smoothly from its tile to full screen"
-msgstr "Et kamera vokser blødt fra sin flise til fuld skærm"
+msgid "Doorbell: a very short press is noticed too"
+msgstr "Dørklokke: et meget kort tryk opdages også"

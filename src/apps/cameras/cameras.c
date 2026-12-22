@@ -39,6 +39,7 @@ typedef struct {
     CamKind kind;
     char shown[600], next[600]; /* still shown, and the one loading (no blank flash between them) */
     double next_at;
+    int fails;                /* stills in a row that did not come: asked for less and less often */
     bool fetching;            /* others: a still is being fetched for it right now */
 } Cam;
 
@@ -195,6 +196,7 @@ static void list_done(void *arg) {
                     memcpy(j->c[i].shown, v->c[k].shown, sizeof j->c[i].shown);
                     memcpy(j->c[i].next, v->c[k].next, sizeof j->c[i].next);
                     j->c[i].next_at = v->c[k].next_at;
+                    j->c[i].fails = v->c[k].fails;
                     j->c[i].fetching = v->c[k].fetching;
                 }
         memcpy(v->c, j->c, sizeof j->c[0] * j->n);
@@ -264,6 +266,16 @@ static bool ffmpeg_frame(const char *src, const char *out, bool quick) {
     free(run_capture_argv(argv));
     return access(out, R_OK) == 0;
 }
+static const char *setup_err(int e);
+/* tells once per visit why there are no pictures from the Synology */
+static bool syno_told;
+static void syno_tell(void) {
+    int e = syno_problem();
+    if (e == SETUP_OK) { syno_told = false; return; }
+    if (syno_told) return;
+    syno_told = true;
+    app_toast("Synology: %s", e == SETUP_OTP ? T("Sign in again with a new 2-step code") : setup_err(e));
+}
 static void snap_done(void *arg);
 static int snap_thread(void *arg) {
     SnapJob *j = arg;
@@ -283,9 +295,12 @@ static void snap_done(void *arg) {
             Cam *c = &v->c[i];
             c->fetching = false;
             /* the next one 1 s after this one is in (counted from now, so a slow camera is not asked again while
-               it is still answering) */
-            c->next_at = app_time() + SNAP_EVERY;
-            if (access(j->out, R_OK) == 0 && !c->next[0]) {
+               it is still answering); a camera that gives none: 2, 4, 8 ... at most 30 s */
+            bool got = access(j->out, R_OK) == 0;
+            c->fails = got ? 0 : c->fails < 5 ? c->fails + 1 : 5;
+            c->next_at = app_time() + (c->fails < 5 ? SNAP_EVERY * (1 << c->fails) : 30);
+            if (!got && c->kind == K_SYNO) syno_tell();
+            if (got && !c->next[0]) {
                 snprintf(c->next, sizeof c->next, "%s", j->out);
                 used = true;
             }
@@ -831,6 +846,7 @@ static void syno_list_done(void *arg) {
 }
 static void syno_pick_start(void) {
     syno_load();
+    syno_retry();
     SynoListJob *j = xcalloc(1, sizeof *j);
     j->acc = g_syno;
     j->gen = busy_gen;
@@ -1258,9 +1274,10 @@ static void bell_overlay(void) {
 }
 
 /* the access token of the bell camera comes with the states; fetched again when it rings */
-typedef struct { char bell[96], cam[96], state[16], token[96]; } BellJob;
+typedef struct { char bell[96], cam[96], state[16], token[96], changed[40], was[40]; bool was_off, rang; } BellJob;
 static bool bell_polling;
-static char bell_last[16];
+static char bell_last[16], bell_changed[40], bell_id[96]; /* the last answer: the state, when it changed, and for which sensor */
+static double bell_last_at;
 static void bell_work(void *arg) {
     BellJob *j = arg;
     const HomeAssistantIface *h = ha();
@@ -1272,8 +1289,12 @@ static void bell_work(void *arg) {
     free(r);
     const char *st = cJSON_GetStringValue(cJSON_GetObjectItem(o, "state"));
     if (st) snprintf(j->state, sizeof j->state, "%s", st);
+    const char *ch = cJSON_GetStringValue(cJSON_GetObjectItem(o, "last_changed"));
+    if (ch) snprintf(j->changed, sizeof j->changed, "%s", ch);
     cJSON_Delete(o);
-    if (!strcmp(j->state, "on")) { /* (st belonged to o, which is freed now) */
+    /* off both times, but changed in between: a short press (many bells are only on for a second) */
+    j->rang = j->was_off && (!strcmp(j->state, "on") || (!strcmp(j->state, "off") && j->was[0] && j->changed[0] && strcmp(j->was, j->changed)));
+    if (j->rang) { /* (st belonged to o, which is freed now) */
         snprintf(path, sizeof path, "/api/states/%s", j->cam);
         r = h->call("GET", path, NULL, NULL);
         o = r ? cJSON_Parse(r) : NULL;
@@ -1286,9 +1307,13 @@ static void bell_work(void *arg) {
 static void bell_done(void *arg) {
     BellJob *j = arg;
     bell_polling = false;
-    bool rang = !strcmp(j->state, "on") && bell_last[0] && strcmp(bell_last, "on");
-    if (j->state[0]) snprintf(bell_last, sizeof bell_last, "%s", j->state);
-    if (rang) {
+    if (j->state[0]) {
+        snprintf(bell_last, sizeof bell_last, "%s", j->state);
+        snprintf(bell_changed, sizeof bell_changed, "%s", j->changed);
+        snprintf(bell_id, sizeof bell_id, "%s", j->bell);
+        bell_last_at = app_time();
+    }
+    if (j->rang) {
         SDL_Log("cameras: dørklokken ringede");
         n_cam = 1; /* the bell camera with its fresh token, for bell_overlay */
         snprintf(cam_opts[0].id, sizeof cam_opts[0].id, "%s", j->cam);
@@ -1310,6 +1335,11 @@ static void cam_tick(void) {
     BellJob *j = xcalloc(1, sizeof *j);
     snprintf(j->bell, sizeof j->bell, "%s", bell);
     snprintf(j->cam, sizeof j->cam, "%s", cfg_get("cam_bell_cam", ""));
+    if (!strcmp(bell_id, bell)) {
+        j->was_off = bell_last[0] && strcmp(bell_last, "on");
+        /* the time is only compared with a fresh "off": after a break (Home Assistant restarted) every state is new */
+        if (!strcmp(bell_last, "off") && app_time() - bell_last_at < 10) snprintf(j->was, sizeof j->was, "%s", bell_changed);
+    }
     job_submit_q(JQ_SLOW, bell_work, bell_done, j);
 }
 
@@ -1410,7 +1440,7 @@ static bool cams_input(Screen *s, const InputEvent *ev) {
     }
 }
 
-static void cams_enter(Screen *s) { live = s->st; load_list(live); }
+static void cams_enter(Screen *s) { live = s->st; syno_told = false; load_list(live); }
 static void cams_resume(Screen *s) { live = s->st; }
 static void cams_destroy(Screen *s) {
     Cams *v = s->st;

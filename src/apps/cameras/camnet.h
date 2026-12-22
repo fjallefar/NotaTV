@@ -49,6 +49,8 @@ int syno_list(const SynoAcc *a, SynoCam *out, int max); /* -1 = failed */
 char *syno_live_url(const SynoAcc *a, const char *id);  /* RTSP with a key valid for a while; free it */
 bool syno_snapshot(const SynoAcc *a, const char *id, const char *path);
 void syno_forget(void);
+int syno_problem(void); /* SETUP_*: the login was refused, so nothing is asked for a while (SETUP_OK = no problem) */
+void syno_retry(void);  /* the user asks: do not wait any longer */
 
 /* ---------- Home Assistant ---------- */
 char *ha_hls_url(const char *base, const char *token, const char *entity); /* NULL = no HLS (use MJPEG) */

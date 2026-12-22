@@ -1,6 +1,6 @@
 {
   "id": "cameras",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "api": 2,
   "name": "Cameras",
   "desc": "Live pictures from your cameras and who is at the door",
@@ -24,16 +24,10 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Synology, Reolink and a network search",
+    "summary": "Synology login and doorbell fixed",
     "points": [
-      "Search the network: finds Synology Surveillance Station, Reolink and other cameras",
-      "Choose which cameras to show - also from Home Assistant - and add several at once",
-      "Synology Surveillance Station: sign in once (also with a 2-step code)",
-      "Reolink: IP, username and password - the best stream the box plays well is picked by itself",
-      "Home Assistant cameras live in full quality (the camera's own stream instead of MJPEG)",
-      "OK on a camera gives its options: watch, rename or remove",
-      "A camera grows smoothly from its tile to full screen",
-      "Fixed: Live TV's channel name no longer shows at the bottom of a camera"
+      "Synology: a refused login is not tried again at once, so the NAS no longer blocks the box",
+      "Doorbell: a very short press is noticed too"
     ]
   }
 }
