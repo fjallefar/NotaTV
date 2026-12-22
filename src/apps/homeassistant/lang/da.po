@@ -99,14 +99,14 @@ msgstr "Ulåst"
 msgid "You need the address of your Home Assistant and a long-lived access token (your profile → Security). Both can be typed from your phone."
 msgstr "Du skal bruge adressen på din Home Assistant og et langtids-adgangstoken (din profil → Sikkerhed). Begge kan skrives fra din telefon."
 
-msgid "Home Assistant on NotaTV"
-msgstr "Home Assistant på NotaTV"
-
-msgid "Lights, switches, climate and scenes by room"
-msgstr "Lys, kontakter, klima og scener pr. rum"
-
-msgid "Messages from your automations on the TV"
-msgstr "Beskeder fra dine automatiseringer på tv'et"
-
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
+
+msgid "Works with a slow Home Assistant"
+msgstr "Virker med en langsom Home Assistant"
+
+msgid "The rooms also appear when Home Assistant takes several seconds to answer"
+msgstr "Rummene vises også, når Home Assistant er flere sekunder om at svare"
+
+msgid "Rooms that could not be fetched are asked for again"
+msgstr "Rum, der ikke kunne hentes, spørges der om igen"

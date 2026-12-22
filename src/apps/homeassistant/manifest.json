@@ -1,6 +1,6 @@
 {
   "id": "homeassistant",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "api": 2,
   "name": "Home Assistant",
   "desc": "Lights, heat and scenes in your home - and its messages on the TV",
@@ -12,10 +12,10 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Home Assistant on NotaTV",
+    "summary": "Works with a slow Home Assistant",
     "points": [
-      "Lights, switches, climate and scenes by room",
-      "Messages from your automations on the TV"
+      "The rooms also appear when Home Assistant takes several seconds to answer",
+      "Rooms that could not be fetched are asked for again"
     ]
   }
 }

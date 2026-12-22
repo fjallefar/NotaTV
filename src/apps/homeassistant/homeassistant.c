@@ -44,6 +44,7 @@ typedef struct {
     bool on_chips;
     float scroll;
     bool loading, failed, areas_done;
+    int area_tries;
     double next_poll;
     int vis[MAXE], nvis;
 } Ha;
@@ -128,7 +129,7 @@ static int ent_cmp(const void *a, const void *b) {
 typedef struct {
     unsigned gen;
     char base[512], token[400];
-    bool login, areas;
+    bool login, areas, areas_ok;
     Ent *e;
     int ne;
     Area a[MAXA];
@@ -151,7 +152,7 @@ static void job_work(void *arg) {
     j->failed = !arr;
     const cJSON *it;
     cJSON_ArrayForEach(it, arr) {
-        if (j->ne >= MAXE) break;
+        if (j->ne >= 20000) break;
         Ent e;
         if (!parse_ent(it, &e)) continue;
         j->e = xrealloc(j->e, sizeof *j->e * (j->ne + 1));
@@ -159,11 +160,13 @@ static void job_work(void *arg) {
     }
     cJSON_Delete(arr);
     if (j->ne > 1) qsort(j->e, j->ne, sizeof *j->e, ent_cmp);
+    if (j->ne > MAXE) j->ne = MAXE; /* after sorting: the ones that matter most are kept, not the first ones sent */
     if (!j->areas || j->failed) return;
     /* areas with their entities - also those that belong to the area through their device */
     const char *tpl = "{\"template\":\"{% for a in areas() %}{{ area_name(a) }}\\t{{ (area_entities(a) + "
                       "(area_devices(a) | map('device_entities') | sum(start=[]))) | unique | join(',') }}\\n{% endfor %}\"}";
     char *t = rest(j->base, j->token, "POST", "/api/template", tpl, NULL);
+    j->areas_ok = t != NULL;
     for (char *line = t ? strtok(t, "\n") : NULL; line && j->na < MAXA; line = strtok(NULL, "\n")) {
         char *tab = strchr(line, '\t');
         if (!tab) continue;
@@ -184,6 +187,9 @@ static void job_work(void *arg) {
 
 static Ha *live;
 static unsigned load_gen;
+static bool polling; /* the states are on their way: no new poll before they are here (a big or slow Home Assistant
+                        takes longer than the time between two polls, and a new one would throw the answer away) */
+static void drop_jobs(void) { load_gen++; polling = false; }
 static void rebuild_visible(Ha *v);
 
 static void free_areas(Area *a, int n) { for (int i = 0; i < n; i++) free(a[i].ids); }
@@ -191,8 +197,10 @@ static void free_areas(Area *a, int n) { for (int i = 0; i < n; i++) free(a[i].i
 static void job_done(void *arg) {
     Job *j = arg;
     Ha *v = live;
+    if (j->gen == load_gen && !j->login) polling = false;
     if (v && j->gen == load_gen) {
         v->loading = false;
+        if (v->next_poll > 0 && v->next_poll < app_time() + 1) v->next_poll = app_time() + 1; /* a slow one gets a rest */
         if (j->login) {
             if (j->failed) app_toast(j->status == 401 ? T("The access token was not accepted") : T("Cannot reach Home Assistant"));
             else {
@@ -205,7 +213,8 @@ static void job_done(void *arg) {
             if (!j->failed) {
                 free(v->e);
                 v->e = j->e; v->ne = j->ne; j->e = NULL;
-                if (j->areas) {
+                if (j->areas && !j->areas_ok) v->areas_done = ++v->area_tries >= 5; /* asked again with the next states */
+                else if (j->areas) {
                     free_areas(v->a, v->na);
                     memcpy(v->a, j->a, sizeof j->a);
                     v->na = j->na;
@@ -224,7 +233,9 @@ static void job_done(void *arg) {
 
 static void poll_states(Ha *v) {
     Job *j = xcalloc(1, sizeof *j);
-    j->gen = ++load_gen;
+    drop_jobs();
+    polling = true;
+    j->gen = load_gen;
     snprintf(j->base, sizeof j->base, "%s", ha_url());
     snprintf(j->token, sizeof j->token, "%s", ha_token());
     j->areas = !v->areas_done;
@@ -341,7 +352,8 @@ static void token_done(void *ud, const char *text) {
     Ha *v = ud;
     if (!text || !*text || v != live) return;
     Job *j = xcalloc(1, sizeof *j);
-    j->gen = ++load_gen;
+    drop_jobs();
+    j->gen = load_gen;
     j->login = true;
     snprintf(j->base, sizeof j->base, "%s", pending_url);
     snprintf(j->token, sizeof j->token, "%s", text);
@@ -439,7 +451,7 @@ static void ha_draw(Screen *s) {
 
 static void ha_update(Screen *s, float dt) {
     Ha *v = s->st;
-    if (live == v && signed_in() && app_time() >= v->next_poll) poll_states(v);
+    if (live == v && signed_in() && !polling && app_time() >= v->next_poll) poll_states(v);
     int row = v->sel / COLS;
     float target = row > 2 ? (row - 2) * PITCH : 0;
     v->scroll = anim_to(v->scroll, target, dt, 12);
@@ -481,7 +493,7 @@ static void ha_enter(Screen *s) { live = s->st; live->next_poll = 0; }
 static void ha_resume(Screen *s) { live = s->st; live->next_poll = 0; }
 static void ha_destroy(Screen *s) {
     Ha *v = s->st;
-    if (live == v) { live = NULL; load_gen++; }
+    if (live == v) { live = NULL; drop_jobs(); }
     free(v->e);
     free_areas(v->a, v->na);
     free(v);
@@ -555,10 +567,10 @@ static void ha_forget(void) {
     cfg_set("ha_token", "");
     pending_url[0] = 0;
     seen_changed[0] = 0;
-    load_gen++;
+    drop_jobs();
     if (live) {
         free(live->e); live->e = NULL; live->ne = 0; live->nvis = 0;
-        free_areas(live->a, live->na); live->na = 0; live->areas_done = false;
+        free_areas(live->a, live->na); live->na = 0; live->areas_done = false; live->area_tries = 0;
     }
 }
 static void act_logout(void) { app_ask_signout("Home Assistant", ha_forget); }
