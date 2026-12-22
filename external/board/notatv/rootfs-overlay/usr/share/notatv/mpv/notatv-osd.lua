@@ -94,7 +94,7 @@ local CHAT_W, CHAT_PAD, CHAT_FS = 400, 20, 25
 local CHAT_RATIO = CHAT_W / W
 local CHAT_X = W - CHAT_W
 local CHAT_TOP, CHAT_BOT = 24, H - 24
--- approximate character width in Inter (in em), so lines wrap at the panel's edge instead of by character count
+-- approximate character width in the interface font (in em), so lines wrap at the panel's edge instead of by character count
 local function char_em(ch)
     if #ch > 1 then return 0.62 end -- æøå, emoji etc.
     if ch:match("[iljI.,:;'!|]") then return 0.28 end
@@ -107,7 +107,7 @@ end
 local function text_px(s, size)
     local w = 0
     for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do w = w + char_em(ch) end
-    return w * size * 0.86 -- calibrated against a screenshot (Inter is narrower than the table)
+    return w * size * 0.86 -- calibrated against a screenshot
 end
 local function wrap_px(s, maxw, size, maxlines)
     local out, line = {}, ""
@@ -234,10 +234,11 @@ local function rect(x, y, w, h, color, alpha)
         color, alpha, x, y, x + w, y, x + w, y + h, x, y + h)
 end
 
+-- bold = "title": the serif of the home screen's titles
 local function text(x, y, size, bold, color, s, align)
     color = hc(color or "FFFFFF")
-    return string.format("{\\an%d\\pos(%d,%d)\\fnInter\\fs%d\\b%d\\bord0\\shad0\\1c&H%s&}%s",
-        align or 7, x, y, size, bold and 1 or 0, color or "FFFFFF", esc(s))
+    return string.format("{\\an%d\\pos(%d,%d)\\fn%s\\fs%d\\b%d\\bord0\\shad0\\1c&H%s&}%s",
+        align or 7, x, y, bold == "title" and "Source Serif 4" or "Albert Sans", size, bold == true and 1 or 0, color or "FFFFFF", esc(s))
 end
 
 -- overlay-add works in real OSD pixels, everything else is drawn in W x H: scale images when mpv draws at
@@ -267,8 +268,8 @@ local zap_start, zap_until = 0, 0
 local scroll_t, scroll_d = 0, 0
 local anim_timer
 -- ASS colours use BBGGRR. Leave mpv subtitle and HDR conversion settings alone.
-local FOCUS, INK, SURFACE, PAPER = "63CAFE", "262002", "362F03", "D6EEFC"
-local ACCENT, RED, GREY = "BBC266", "3539E5", "D2D8CC"
+local FOCUS, INK, SURFACE, PAPER = "6694FF", "120D1A", "1D1321", "EAF3FD"
+local ACCENT, RED, GREY = "A0BEEC", "3539E5", "BEC2D4"
 local ZAP_HOLD, SLIDE, SCROLL = 2.5, 0.22, 0.16
 
 local function load_chan()
@@ -446,9 +447,9 @@ local function render_zap(parts, now)
         local col = center and INK or "FFFFFF"
         local dist = math.abs(k - 4)
         local a = center and "00" or ({"00", "30", "60", "90"})[dist + 1] or "A0"
-        table.insert(parts, string.format("{\\an4\\pos(%d,%d)%s\\fnInter\\fs26\\b1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}%s",
+        table.insert(parts, string.format("{\\an4\\pos(%d,%d)%s\\fnAlbert Sans\\fs26\\b1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}%s",
             px + 40, y + rh / 2, clip, hc(center and INK or GREY), a, esc(tostring(e.num))))
-        table.insert(parts, string.format("{\\an4\\pos(%d,%d)%s\\fnInter\\fs30\\b%d\\bord0\\shad0\\1c&H%s&\\1a&H%s&}%s",
+        table.insert(parts, string.format("{\\an4\\pos(%d,%d)%s\\fnAlbert Sans\\fs30\\b%d\\bord0\\shad0\\1c&H%s&\\1a&H%s&}%s",
             px + 120, y + rh / 2, clip, center and 1 or 0, hc(col), a, esc(cut(e.name, 24))))
     end
     -- positionslinje
@@ -521,7 +522,7 @@ function render()
             tx = 120 + meta.poster_w + 70
         end
         table.insert(parts, text(tx, 160, 30, true, "BBBBBB", T("PAUSE")))
-        table.insert(parts, text(tx, 205, 64, true, PAPER, title))
+        table.insert(parts, text(tx, 205, 64, "title", PAPER, title))
         if meta.subtitle and meta.subtitle ~= "" then
             table.insert(parts, text(tx, 290, 34, false, "D0D0D0", meta.subtitle))
         end
@@ -538,7 +539,7 @@ function render()
     -- bottom bar: title, subtitle, progress
     local by = H - 262
     if not paused then
-        table.insert(parts, text(96, by, 52, true, PAPER, fit_px(title, video_w() - 192, 52)))
+        table.insert(parts, text(96, by, 52, "title", PAPER, fit_px(title, video_w() - 192, 52)))
         if meta.subtitle and meta.subtitle ~= "" then
             table.insert(parts, text(96, by + 66, 30, false, "D8D8D8", fit_px(meta.subtitle, video_w() - 192, 30)))
         end
@@ -750,7 +751,7 @@ function render_menu(parts)
         local y = top + (i - first) * 76
         local f = i == menu.sel
         if f then table.insert(parts, rrect(x, y, w, 64, 14, FOCUS, "00")) end
-        local col = it.off and (f and "483B30" or "B8BB9E") or (f and INK or PAPER)
+        local col = it.off and (f and "4A4660" or "9694AA") or (f and INK or PAPER)
         local mark = (menu.level == 1 and it.on) and "✓ " or "   "
         table.insert(parts, text(x + 30, y + 14, 30, f, col, mark .. it.label))
         if menu.level == 0 and it.value and it.value ~= "" then
@@ -1019,7 +1020,7 @@ local function chat_draw()
         for li, l in ipairs(b.lines) do
             local ly = b.y + (li - 1) * 32
             if li == 1 and l:sub(1, #b.m.name + 1) == b.m.name .. ":" then
-                table.insert(parts, string.format("{\\an7\\pos(%d,%d)\\fnInter\\fs25\\bord0\\shad0\\b1\\1c&H%s&}%s{\\b0\\1c&H%s&}%s",
+                table.insert(parts, string.format("{\\an7\\pos(%d,%d)\\fnAlbert Sans\\fs25\\bord0\\shad0\\b1\\1c&H%s&}%s{\\b0\\1c&H%s&}%s",
                     CHAT_X + CHAT_PAD, ly, hc(b.m.color), esc(b.m.name), hc("FFFFFF"), esc(l:sub(#b.m.name + 1))))
             else
                 table.insert(parts, text(CHAT_X + CHAT_PAD, ly, CHAT_FS, false, PAPER, l))
@@ -1115,7 +1116,7 @@ local function status_draw()
         local ty = H / 2 + 60
         if title and title ~= "" and not title:match("^https?://") then
             for _, l in ipairs(wrap_px(title, video_w() - 240, 44, 2)) do
-                table.insert(parts, text(cx, ty, 44, true, PAPER, l, 8))
+                table.insert(parts, text(cx, ty, 44, "title", PAPER, l, 8))
                 ty = ty + 56
             end
         else

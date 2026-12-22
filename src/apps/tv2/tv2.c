@@ -1961,7 +1961,7 @@ static void tv2_side_draw(Tv2 *v) {
 
 static void draw_tv2_topbar(const char *title) {
     float x = SIDE_W + 60;
-    if (title) text_draw(F_BOLD, 44, x, 56, TV2_TEXT, AL_LEFT, title);
+    if (title) text_draw(F_TITLE, 44, x, 56, TV2_TEXT, AL_LEFT, title);
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
@@ -2119,7 +2119,7 @@ static void draw_hero(Tv2 *v) {
     fill_rrect_vgrad(0, y, UI_W, HERO_H, 0, RGBA(0, 5, 35, 20), RGBA(0, 5, 35, 245));
     fill_hgrad(0, y, 1180, HERO_H, RGBA(0, 5, 35, 185), RGBA(0, 5, 35, 0));
     if (h->label && *h->label) draw_label_chip(h->label, h->label_color, SIDE_W + 60, y + 38);
-    text_draw_wrap(F_BOLD, TS_HERO, SIDE_W + 60, y + 80, 780, 2, 58, TV2_TEXT,
+    text_draw_wrap(F_TITLE, TS_HERO, SIDE_W + 60, y + 80, 780, 2, 58, TV2_TEXT,
                    h->title ? h->title : (h->acc ? h->acc : ""));
     if (h->sub)
         text_draw_wrap(F_REG, TS_BODY, SIDE_W + 60, y + 258, 740, 2, 28, TV2_TEXT2, h->sub);
@@ -2147,7 +2147,7 @@ static void draw_detail_header(Tv2 *v) {
     else fill_rect(0, y, UI_W, DETAIL_H, TV2_NAVY);
     fill_hgrad(0, y, 1180, DETAIL_H, RGBA(0, 5, 35, 248), RGBA(0, 5, 35, 0));
     fill_rrect_vgrad(0, y, UI_W, DETAIL_H, 0, RGBA(0, 5, 35, 0), RGBA(0, 5, 35, 165));
-    text_draw_wrap(F_BOLD, 46, SIDE_W + 60, y + 90, 900, 2, 54, TV2_TEXT,
+    text_draw_wrap(F_TITLE, 46, SIDE_W + 60, y + 90, 900, 2, 54, TV2_TEXT,
                    v->heading[0] ? v->heading : T("TV 2 Play"));
     if (v->detail_desc[0])
         text_draw_wrap(F_REG, 20, SIDE_W + 60, y + 200, 780, 3, 29, TV2_TEXT2, v->detail_desc);

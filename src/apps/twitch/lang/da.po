@@ -156,8 +156,8 @@ msgstr "Kvalitet: %s"
 msgid "Menu and search"
 msgstr "Menu og søg"
 
-msgid "You stay signed in"
-msgstr "Du forbliver logget ind"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "A short network failure no longer signs you out"
-msgstr "Et kort netværksudfald logger dig ikke længere ud"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

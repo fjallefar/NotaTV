@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,11 +11,10 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "Rows load again after visiting a channel",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "Home: rows that were still loading are fetched when you come back from a channel",
-      "Casting: Next on the last video no longer stops it",
-      "Casting: your answer to \"allow this phone\" always counts for the phone it was about"
+      "Titles in the same type as on the home screen",
+      "Pictures fade into the system's own background"
     ]
   }
 }

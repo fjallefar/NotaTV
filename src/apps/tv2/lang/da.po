@@ -308,14 +308,8 @@ msgstr "Søg…"
 msgid "Clear history"
 msgstr "Ryd historik"
 
-msgid "Remembers your place, and shows all episodes"
-msgstr "Husker hvor du kom til og viser alle afsnit"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "A programme that fails to start, or is stopped at once, keeps the place you had reached"
-msgstr "Et program, der ikke starter eller stoppes med det samme, beholder det sted, du var nået til"
-
-msgid "Series with more than 100 episodes show all of them"
-msgstr "Serier med over 100 afsnit viser dem alle"
-
-msgid "The picture no longer freezes while the sign-in is renewed"
-msgstr "Billedet fryser ikke længere, mens loginet fornyes"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

@@ -649,7 +649,7 @@ void draw_panel(float x, float y, float w, float h, float r, float a) {
 void draw_selection(float x, float y, float w, float h, float a) {
     if (a < .01f) return;
     float r = h * .2f;
-    draw_glow(x, y, w, h, r, 32, C_FOCUS, .36f * a);
+    draw_glow(x, y, w, h, r, 26, C_FOCUS, .16f * a);
     fill_rrect(x, y, w, h, r, color_alpha(C_FOCUS, a));
 }
 
@@ -657,7 +657,7 @@ void focus_under(float x, float y, float w, float h, float r, float f) {
     if (f < .01f) return;
     float a = f > 1 ? 1 : f;
     draw_shadow(x, y, w, h, r, 22, .65f * a);
-    draw_glow(x, y, w, h, r, 42, C_FOCUS, .52f * a);
+    draw_glow(x, y, w, h, r, 34, C_FOCUS, .22f * a);
 }
 
 void focus_over(float x, float y, float w, float h, float r, float f) {
@@ -665,27 +665,63 @@ void focus_over(float x, float y, float w, float h, float r, float f) {
     stroke_rrect(x, y, w, h, r, 3.5f, color_alpha(C_FOCUS, f > 1 ? 1 : f));
 }
 
+/* Behind every screen: the photograph of the app that is open, faint and dark, as on the home screen. It is made
+   once per app in a layer (background_prepare, before the screens are drawn), so it costs one full-screen picture. */
+static Layer *bg_layer;
+static char bg_key[80];
+static void background_prepare(void) {
+    static char app[32]; /* the last app that was open (the screensaver ends the app in the statistics) */
+    const char *cur = stats_current_app();
+    if (cur && *cur) snprintf(app, sizeof app, "%s", cur);
+    int b = depth ? base_of(depth - 1) : 0;
+    const char *name = depth && stack[b]->name ? stack[b]->name : "";
+    if (!strcmp(name, "home") || !strcmp(name, "setup")) return; /* they draw their own */
+    /* a screen of the system, or an app's: "plex-browse" is plex */
+    static const char *const sys[] = {"settings", "netwatch", "stats", "bt-pad", "bt-pair"};
+    char id[32];
+    snprintf(id, sizeof id, "%.*s", (int)strcspn(name, "-"), name);
+    if (!app_find(id)) snprintf(id, sizeof id, "%s", app);
+    for (size_t i = 0; i < sizeof sys / sizeof sys[0]; i++) if (!strcmp(name, sys[i])) snprintf(id, sizeof id, "settings");
+    const NotaApp *a = app_find(id);
+    char art[64];
+    Image *im = home_art(home_photo(a, "bg", art, sizeof art));
+    char key[80];
+    snprintf(key, sizeof key, "%s|1", art);
+    if (layer_valid(bg_layer) && !strcmp(key, bg_key)) return;
+    if (!bg_layer) { bg_layer = layer_new(UI_W, UI_H); layer_set_opaque(bg_layer, true); }
+    if (!layer_begin(bg_layer)) return;
+    fill_rect(0, 0, UI_W, UI_H, C_BG);
+    if (!img_draw_cover(im, 0, 0, UI_W, UI_H, 0, .30f)) snprintf(key, sizeof key, "%s|0", art); /* not loaded yet: again next frame */
+    fill_hgrad(0, 0, 1300, UI_H, bg_fade(.86f), bg_fade(0)); /* calm where lists and texts are */
+    fill_vgrad(0, 260, UI_W, UI_H - 260, bg_fade(0), bg_fade(.92f));
+    layer_end(bg_layer);
+    snprintf(bg_key, sizeof bg_key, "%s", key);
+}
 void draw_background(void) {
-    fill_vgrad_dither(0, 0, UI_W, UI_H, C_BG, RGB(1, 29, 34));
+    if (layer_valid(bg_layer)) layer_draw(bg_layer, 0, 0, 1);
+    else fill_rect(0, 0, UI_W, UI_H, C_BG);
 }
 
+/* the logo: an "n" in a small screen. x, y = its top left corner, 72 x 51 at scale 1 */
 void draw_brand(float x, float y, float scale, float alpha) {
-    Color c = color_alpha(C_TEXT, alpha);
-    stroke_rrect(x, y, 72 * scale, 42 * scale, 11 * scale, 3 * scale, c);
-    text_draw(F_BOLD, 38 * scale, x + 36 * scale, y - 4 * scale, c, AL_CENTER, "n");
+    char path[512];
+    snprintf(path, sizeof path, "%s/home/brand.png", asset_dir());
+    img_draw(img_get(path), x, y, 71 * scale, 50.5f * scale, 0, alpha);
+    text_draw(F_SERIF, 45 * scale, x + 34 * scale, y - 1 * scale, color_alpha(C_TEXT, alpha), AL_CENTER, "n");
 }
 
+/* the same place on every screen as on the home screen */
 void draw_topbar(const char *title) {
     if (title) {
-        draw_brand(64, 52, 1, 1);
-        text_draw_clip(F_BOLD, 44, 162, 46, 1350, C_TEXT, AL_LEFT, title);
+        draw_brand(82, 53.75f, 1, 1);
+        text_draw_clip(F_REG, 46, 175, 56, 1300, C_TEXT, AL_LEFT, title);
     }
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
     char clk[16];
     strftime(clk, sizeof clk, "%H:%M", &tm);
-    text_draw(F_REG, 34, UI_W - 56, 52, C_TEXT, AL_RIGHT, clk);
+    text_draw(F_REG, 34, UI_W - 47, 57, C_TEXT, AL_RIGHT, clk);
 }
 
 void draw_hint(float x, float y, const char *keys, const char *label) {
@@ -1169,6 +1205,7 @@ static void draw_frame(void) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     if (screensaver && ss_fade >= 0.999f) { draw_screensaver(1); notify_draw(); return; }
+    background_prepare();
     int top = depth - 1;
     Screen *ts = stack[top];
     if (ts->anim < 0.995f && top > 0 && tx_ensure()) {

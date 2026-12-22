@@ -1984,7 +1984,7 @@ static void draw_detail(Dr *v) {
         fill_vgrad(ix, ih * 0.55f - off, iw, ih * 0.45f + 2, RGBA(C_BG.r, C_BG.g, C_BG.b, 0), C_BG);
     }
     float y = 160 - off;
-    text_draw_clip(F_BOLD, 56, x0, y, UI_W * 0.55f, C_TEXT, AL_LEFT, v->d_title ? v->d_title : v->heading);
+    text_draw_clip(F_TITLE, 56, x0, y, UI_W * 0.55f, C_TEXT, AL_LEFT, v->d_title ? v->d_title : v->heading);
     if (v->d_meta && *v->d_meta) text_draw_clip(F_SEMI, 24, x0, y + 78, UI_W * 0.5f, C_TEXT2, AL_LEFT, v->d_meta);
     if (v->d_desc) text_draw_wrap(F_REG, 24, x0, y + 122, UI_W * 0.42f, 4, 34, C_TEXT2, v->d_desc);
     if (v->d_nbtn) {
@@ -2024,7 +2024,7 @@ static void dr_draw(Screen *s) {
         clip_pop();
     }
     clip_push(SIDE_W, 120, UI_W, UI_H - 190); /* under the top bar, above the key bar */
-    if (v->view != V_DETAIL && v->heading[0]) text_draw(F_BOLD, 44, x0, 130 - v->scroll, C_TEXT, AL_LEFT, v->heading);
+    if (v->view != V_DETAIL && v->heading[0]) text_draw(F_TITLE, 44, x0, 130 - v->scroll, C_TEXT, AL_LEFT, v->heading);
     draw_rows(v, cf && !(v->view == V_DETAIL && v->d_focus));
     clip_pop();
     if (v->loading && !v->nrows && !(v->view == V_DETAIL && v->d_title)) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
@@ -2165,7 +2165,7 @@ static void drtv_row_refresh(void) {
         h->title = json_dup(e[i], "title");
         if (!h->title) h->title = str_dup("DRTV");
         h->subtitle = json_dup(e[i], "sub");
-        h->image = img_sized(jv(e[i], "img"), 1280, 720);
+        h->image = img_sized(jv(e[i], "img"), 1920, 1080); /* fills the screen */
         h->key = str_printf("dr:%s", e[i]->string);
         double d = json_num(e[i], "dur");
         h->progress = d > 0 ? json_num(e[i], "pos") / d : 0;

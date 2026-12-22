@@ -766,7 +766,7 @@ static void tw_draw(Screen *s) {
     bool cf = !v->side.open;
     clip_push(SIDE_W, 120, UI_W, UI_H - 120);
     float top = 140 - v->sy;
-    text_draw(F_BOLD, 44, x0, top - 70 + 20, C_TEXT, AL_LEFT, v->heading);
+    text_draw(F_TITLE, 44, x0, top - 70 + 20, C_TEXT, AL_LEFT, v->heading);
     if (v->loading && !v->n) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
     else if (!v->n)
         text_draw(F_REG, 26, x0, top + 60, C_TEXT3, AL_LEFT,

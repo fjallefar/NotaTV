@@ -1,6 +1,6 @@
 {
   "id": "tv2",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "api": 2,
   "name": "TV 2 Play",
   "desc": "Streaming from TV 2 Play (Widevine)",
@@ -15,11 +15,9 @@
     "wvserve"
   ],
   "changes": {
-    "summary": "Remembers your place, and shows all episodes",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "A programme that fails to start, or is stopped at once, keeps the place you had reached",
-      "Series with more than 100 episodes show all of them",
-      "The picture no longer freezes while the sign-in is renewed"
+      "Titles in the same type as on the home screen"
     ]
   }
 }

@@ -849,8 +849,8 @@ static void seerr_draw(Screen *s) {
             draw_background();
             if (pi && fa < 1) img_draw_cover(pi, 0, 0, UI_W, SBG_H, 0, 1 - fa);
             if (ni) img_draw_cover(ni, 0, 0, UI_W, SBG_H, 0, fa);
-            fill_hgrad(0, 0, UI_W * 0.75f, SBG_H, RGBA(8, 9, 13, 235), RGBA(8, 9, 13, 0));
-            fill_vgrad(0, SBG_H - 330, UI_W, 330, RGBA(12, 14, 20, 0), RGBA(12, 14, 20, 255));
+            fill_hgrad(0, 0, UI_W * 0.75f, SBG_H, bg_fade(0.92f), bg_fade(0));
+            fill_vgrad(0, SBG_H - 330, UI_W, 330, bg_fade(0), C_BG);
             layer_end(v->bgl);
             snprintf(v->bgl_key, sizeof v->bgl_key, "%s", key);
             v->bgl_fade = fa;
@@ -858,7 +858,7 @@ static void seerr_draw(Screen *s) {
         layer_draw(v->bgl, 0, 0, 1);
         draw_topbar(NULL);
         float hx = x0, hy = 120;
-        text_draw_clip(F_BOLD, 56, hx, hy, UI_W - hx - 300, C_TEXT, AL_LEFT, h->title ? h->title : "");
+        text_draw_clip(F_TITLE, 56, hx, hy, UI_W - hx - 300, C_TEXT, AL_LEFT, h->title ? h->title : "");
         char meta[200];
         const char *st = status_text(h->status);
         snprintf(meta, sizeof meta, "%s%s%s%s%s", h->year ? h->year : "", h->year ? "  ·  " : "",
@@ -871,7 +871,7 @@ static void seerr_draw(Screen *s) {
     if (v->view == V_GRID && v->n_rows) {
         SRow *r = &v->rows[0];
         float top = 70 - v->sy;
-        text_draw(F_BOLD, 44, x0, top, C_TEXT, AL_LEFT, v->grid_title);
+        text_draw(F_TITLE, 44, x0, top, C_TEXT, AL_LEFT, v->grid_title);
         if ((r->loading || r->pending) && r->n == 0) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
         else if (r->n == 0) text_draw(F_REG, 26, x0, top + 120, C_TEXT3, AL_LEFT, T("Nothing found"));
         for (int i = 0; i < r->n; i++) {
@@ -1301,8 +1301,8 @@ static void detail_draw(Screen *s) {
     char url[300] = "";
     if (it->backdrop) snprintf(url, sizeof url, TMDB_IMG "w1280%s", it->backdrop);
     if (img_draw_cover(img_get(url[0] ? url : NULL), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, RGBA(8, 9, 13, 250), RGBA(8, 9, 13, 0));
-        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 240));
+        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
+        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, bg_fade(0), bg_fade(0.94f));
     }
     float sc = d->scroll;
     char purl[300] = "";
@@ -1310,7 +1310,7 @@ static void detail_draw(Screen *s) {
     fill_rrect(120, 200 - sc, 400, 600, 18, C_SURFACE);
     img_draw_cover(img_get(purl[0] ? purl : NULL), 120, 200 - sc, 400, 600, 18, 1);
     float x = 580, y = 200 - sc;
-    text_draw_clip(F_BOLD, 64, x, y, UI_W - x - 120, C_TEXT, AL_LEFT, it->title);
+    text_draw_clip(F_TITLE, 64, x, y, UI_W - x - 120, C_TEXT, AL_LEFT, it->title);
     char meta[300];
     snprintf(meta, sizeof meta, "%s   %s   %s   %s", it->year ? it->year : "", it->type && !strcmp(it->type, "tv") ? T("Show") : T("Movie"),
              d->runtime, d->genres);

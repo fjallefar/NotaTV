@@ -871,7 +871,7 @@ static void el_draw(Screen *s) {
     draw_background();
     draw_topbar(NULL);
     float x0 = 120;
-    text_draw(F_BOLD, 52, x0, 130, C_TEXT, AL_LEFT, T("Electricity price"));
+    text_draw(F_TITLE, 52, x0, 130, C_TEXT, AL_LEFT, T("Electricity price"));
     ElView *v = s->st;
     if (draw_chips) {
         char g[96], f[64], tb[96];
@@ -897,8 +897,8 @@ static void el_draw(Screen *s) {
     int si = sel_idx(v, ni);
     fmt_kr(now_kr(si), b, sizeof b);
     Color c = price_color(si);
-    fill_circle(x0 + 34, 352, 26, c);
-    text_draw(F_BOLD, 150, x0 + 84, 270, C_TEXT, AL_LEFT, b);
+    fill_circle(x0 + 34, 380, 26, c);
+    text_draw(F_BOLD, 150, x0 + 84, 298, C_TEXT, AL_LEFT, b);
     if (si == ni) snprintf(line, sizeof line, "%s", T("kr/kWh now"));
     else {
         char h1[8], h2[8];
@@ -906,9 +906,9 @@ static void el_draw(Screen *s) {
         fmt_hour(P.h[si].t + 3600, h2, sizeof h2);
         snprintf(line, sizeof line, T("kr/kWh  ·  %s %s-%s"), day_word(P.h[si].t), h1, h2);
     }
-    text_draw(F_SEMI, 36, x0 + 94 + text_width(F_BOLD, 150, b), 318, C_TEXT2, AL_LEFT, line);
+    text_draw(F_SEMI, 36, x0 + 94 + text_width(F_BOLD, 150, b), 346, C_TEXT2, AL_LEFT, line);
     /* the cheapest hours and the day's numbers, on the right */
-    float rx = 1080, ry = 250;
+    float rx = 1080, ry = 292;
     float avg;
     for (int len = 1; len <= 3; len += 2) {
         int r = cheapest_run(len, &avg);
@@ -931,14 +931,14 @@ static void el_draw(Screen *s) {
     fmt_kr(hi, l2, sizeof l2);
     fmt_kr(sum / (e - a), l3, sizeof l3);
     snprintf(line, sizeof line, T("Today: lowest %s  ·  highest %s  ·  average %s kr"), l1, l2, l3);
-    text_draw(F_REG, 26, rx, ry + 10, C_TEXT2, AL_LEFT, line);
+    text_draw(F_REG, 26, rx, ry + 4, C_TEXT2, AL_LEFT, line);
 
     /* the chart: today and tomorrow when it is there */
-    float cy = 560, chh = 310, cleft = 56;
-    draw_panel(x0 - 30, cy - 60, UI_W - 2 * x0 + 60, chh + 130, 28, 1);
+    float cy = 598, chh = 300, cleft = 56;
+    draw_panel(x0 - 30, cy - 84, UI_W - 2 * x0 + 60, chh + 154, 28, 1);
     draw_chart(x0 + cleft, cy, UI_W - 2 * x0 - cleft, chh, a, P.n, true, si);
-    text_draw(F_REG, 22, x0, cy - 54, C_TEXT3, AL_LEFT, T("Use the arrows to see the price hour by hour"));
-    if (e >= P.n) text_draw(F_REG, 22, UI_W - x0, cy - 54, C_TEXT3, AL_RIGHT, T("Tomorrow's prices come at about 13:00"));
+    text_draw(F_REG, 22, x0, cy - 66, C_TEXT3, AL_LEFT, T("Use the arrows to see the price hour by hour"));
+    if (e >= P.n) text_draw(F_REG, 22, UI_W - x0, cy - 66, C_TEXT3, AL_RIGHT, T("Tomorrow's prices come at about 13:00"));
     if (with_tariffs()) {
         snprintf(line, sizeof line,
                  fee() > 0 ? T("Full price with VAT: spot price, grid tariff from %s, Energinet's tariffs, electricity tax and your supplier's surcharge")

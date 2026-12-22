@@ -276,14 +276,14 @@ msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en 
 msgid "Your username and password are sent to this server. Only choose a server you know. The connection on your network is not encrypted (http)."
 msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en server, du kender. Forbindelsen på dit netværk er ikke krypteret (http)."
 
-msgid "Keeps your place, and plays whole lists"
-msgstr "Husker din plads og afspiller hele lister"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Back from a film: the home rows stay and the same title is selected"
-msgstr "Tilbage fra en film: rækkerne bliver stående, og den samme titel er valgt"
+msgid "Pictures fade into the system's own background"
+msgstr "Billeder glider over i systemets egen baggrund"
 
-msgid "\"Play on\" from the phone plays the whole season or playlist, with next, previous and queue"
-msgstr "\"Afspil på\" fra telefonen afspiller hele sæsonen eller listen med næste, forrige og kø"
+msgid "Sharper artwork on the home screen"
+msgstr "Skarpere billeder på forsiden"
 
-msgid "Big libraries are ready for Channels much faster"
-msgstr "Store biblioteker er meget hurtigere klar til Kanaler"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

@@ -156,8 +156,11 @@ msgstr "Nu"
 msgid "Cheapest %s-%s  ·  %s kr"
 msgstr "Billigst kl. %s-%s  ·  %s kr"
 
-msgid "Prices for the new home screen"
-msgstr "Elpriser til den nye forside"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Select the app to see the price now, the cheapest three hours and the next 24 hours"
-msgstr "Vælg appen for at se prisen nu, de tre billigste timer og det næste døgn"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"
+
+msgid "More air on the page"
+msgstr "Mere luft på siden"

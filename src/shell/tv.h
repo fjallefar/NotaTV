@@ -72,7 +72,7 @@ typedef struct { uint8_t r, g, b, a; } Color;
 #define RGB(r, g, b) RGBA(r, g, b, 255)
 extern const Color C_BG, C_BG2, C_SURFACE, C_SURFACE2, C_TEXT, C_TEXT2, C_TEXT3,
     C_ACCENT, C_FOCUS, C_DANGER, C_OK;
-#define C_INK RGB(2, 32, 38)
+#define C_INK RGB(26, 13, 18)
 #define C_APP(app) ((app)->c1)
 Color color_alpha(Color c, float a);
 static inline Color bg_fade(float alpha) { return color_alpha(C_BG, alpha); }
@@ -114,7 +114,7 @@ void input_touch(void); /* counts as a key press (activity) - e.g. after game st
 
 /* ---------- Grafik ---------- */
 typedef enum { F_REG, F_SEMI, F_BOLD,
-    F_SANS, F_SANS_SEMI, F_SERIF, /* the home screen's own; for apps only in a HomeChartFn */
+    F_SANS, F_SANS_SEMI, F_SERIF, /* the home screen's own; for apps in a HomeChartFn, and F_TITLE */
     F_COUNT } FontId;
 typedef enum { AL_LEFT, AL_CENTER, AL_RIGHT } Align;
 
@@ -487,6 +487,8 @@ typedef bool (*HomePanelFn)(HomePanel *out);
    Use F_SANS and F_SANS_SEMI, HOME_TEXT and HOME_FOCUS there */
 typedef void (*HomeChartFn)(float x, float y, float w, float h);
 NOTA_NEW void app_set_panel(const char *id, HomePanelFn fill, HomeChartFn chart);
+/* the title of a page, a film or a series: the home screen's serif (a system before 1.0.44 has no such font) */
+#define F_TITLE (app_set_panel ? F_SERIF : F_BOLD)
 #define HOME_TEXT RGB(253, 243, 234)
 #define HOME_FOCUS RGB(255, 148, 102)
 #define HOME_DARK RGB(18, 6, 15)
@@ -651,6 +653,9 @@ NOTA_NEW void focus_over(float x, float y, float w, float h, float r, float f);
 NOTA_NEW void draw_selection(float x, float y, float w, float h, float alpha);
 NOTA_NEW void draw_brand(float x, float y, float scale, float alpha);
 NOTA_NEW Image *home_art(const char *name);
+/* the app's photograph for home_art: "bg-<id>" (kind "bg") or "thumb-<id>"; "coast" for an app without one */
+const char *home_photo(const NotaApp *a, const char *kind, char *buf, size_t n);
+bool home_photo_id(const char *id, const char *kind, char *buf, size_t n); /* false = no photograph for this id */
 void draw_background(void);
 void draw_topbar(const char *title);
 void draw_hint(float x, float y, const char *keys, const char *label);

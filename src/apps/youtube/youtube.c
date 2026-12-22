@@ -850,8 +850,8 @@ static void draw_channel_tile(Video *c, float x, float y, bool f) {
 
 /* bottom bar with key hints: the content fades out behind it */
 static void draw_hint_bar(float x0) {
-    fill_vgrad(0, UI_H - 170, UI_W, 170, RGBA(7, 8, 12, 0), RGBA(7, 8, 12, 245)); /* the help text must not lie on top of the thumbnails */
-    fill_vgrad(SIDE_W, UI_H - 150, UI_W - SIDE_W, 150, RGBA(7, 8, 12, 0), RGBA(7, 8, 12, 250));
+    fill_vgrad(0, UI_H - 170, UI_W, 170, bg_fade(0), bg_fade(0.96f)); /* the help text must not lie on top of the thumbnails */
+    fill_vgrad(SIDE_W, UI_H - 150, UI_W - SIDE_W, 150, bg_fade(0), bg_fade(0.98f));
     /* no button bar (it could not be reached in long lists): OK opens the video's sheet, ← the side menu */
     draw_hint(x0, UI_H - 62, "OK", T("Play, info, channel"));
     draw_hint(x0 + text_width(F_SEMI, 20, "OK") + 30 + text_width(F_REG, 22, T("Play, info, channel")) + 44, UI_H - 62, "←", T("Menu and search"));
@@ -868,7 +868,7 @@ static void yt_draw(Screen *s) {
     if (y->page == PAGE_GRID && y->n_rows) {
         YRow *r = &y->rows[0];
         float top = 70 - y->sy;
-        text_draw(F_BOLD, 44, x0, top, C_TEXT, AL_LEFT, r->title);
+        text_draw(F_TITLE, 44, x0, top, C_TEXT, AL_LEFT, r->title);
         if (y->has_chans && (y->chans.n || y->chans.loading)) {
             float cy = top + 80;
             text_draw(F_SEMI, 28, x0, cy, y->row < 0 && content_focus ? C_TEXT : C_TEXT2, AL_LEFT, T("Channels"));
@@ -900,7 +900,7 @@ static void yt_draw(Screen *s) {
         float ry = 120 - y->sy;
         if (y->chan_id[0]) { /* channel header with Subscribe */
             bool f = content_focus && y->row < 0, sub = subs_has(y->chan_id);
-            text_draw_clip(F_BOLD, 52, x0, ry, 1000, C_TEXT, AL_LEFT, y->chan_name);
+            text_draw_clip(F_TITLE, 52, x0, ry, 1000, C_TEXT, AL_LEFT, y->chan_name);
             const char *lbl = sub ? T("Subscribed") : T("Subscribe");
             float bw = text_width(F_SEMI, 26, lbl) + 100, bx = x0, by = ry + 80;
             Color bg = f ? C_FOCUS : sub ? RGBA(255, 255, 255, 36) : RGB(229, 45, 39);
@@ -1416,7 +1416,7 @@ static void info_draw(Screen *s) {
     }
     /* text on the right */
     float rx = 940, rw = UI_W - rx - 120;
-    text_draw_wrap(F_BOLD, 40, rx, ty, rw, 3, 50, C_TEXT, in->v.title);
+    text_draw_wrap(F_TITLE, 40, rx, ty, rw, 3, 50, C_TEXT, in->v.title);
     char meta[256], vw[64], d[32];
     fmt_views(in->v.views, vw, sizeof vw);
     snprintf(meta, sizeof meta, "%s%s%s%s%s", in->v.channel ? in->v.channel : "", vw[0] ? "  ·  " : "", vw,
@@ -1570,7 +1570,7 @@ static void login_draw(Screen *s) {
     draw_background();
     draw_topbar(NULL);
     draw_icon(ICON_YOUTUBE, 150, 96, 60, RGB(255, 255, 255));
-    text_draw(F_BOLD, 52, 210, 62, C_TEXT, AL_LEFT, T("Sign in to YouTube"));
+    text_draw(F_TITLE, 52, 210, 62, C_TEXT, AL_LEFT, T("Sign in to YouTube"));
     /* venstre: konti */
     float x = 120, y = 200;
     text_draw(F_SEMI, 28, x, y, C_TEXT2, AL_LEFT, T("Choose account"));

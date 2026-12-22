@@ -433,25 +433,25 @@ static void wx_draw(Screen *s) {
         else draw_empty(T("No weather right now"), draw_chips ? T("The weather could not be fetched - check the network, or choose another town at the top.")
                                                               : T("The weather could not be fetched - check the network. Yellow chooses another town."));
         if (draw_chips) {
-            text_draw(F_BOLD, 52, x0, 130, C_TEXT, AL_LEFT, *town() ? town() : T("Weather"));
+            text_draw(F_TITLE, 52, x0, 130, C_TEXT, AL_LEFT, *town() ? town() : T("Weather"));
             wx_chips(v, x0, 196);
         } else draw_keybar(x0, UI_H - 62, NULL, NULL, T("Change town"), NULL, NULL);
         return;
     }
     char b[200], f[16];
     /* now */
-    text_draw(F_BOLD, 52, x0, 130, C_TEXT, AL_LEFT, *town() ? town() : T("Weather"));
+    text_draw(F_TITLE, 52, x0, 130, C_TEXT, AL_LEFT, *town() ? town() : T("Weather"));
     if (draw_chips) wx_chips(v, x0, 196);
-    draw_wx_icon(W.code, W.day, x0 + 120, 360, 230);
+    draw_wx_icon(W.code, W.day, x0 + 120, 392, 220);
     fmt_temp(W.temp, b, sizeof b);
-    text_draw(F_BOLD, 150, x0 + 270, 250, C_TEXT, AL_LEFT, b);
-    text_draw(F_SEMI, 40, x0 + 280, 430, C_TEXT, AL_LEFT, wx_text(W.code));
+    text_draw(F_BOLD, 150, x0 + 270, 284, C_TEXT, AL_LEFT, b);
+    text_draw(F_SEMI, 40, x0 + 280, 462, C_TEXT, AL_LEFT, wx_text(W.code));
     fmt_temp(W.feels, f, sizeof f);
     snprintf(b, sizeof b, T("Feels like %s  ·  wind %.0f m/s"), f, W.wind);
-    text_draw(F_REG, 28, x0 + 280, 486, C_TEXT2, AL_LEFT, b);
+    text_draw(F_REG, 28, x0 + 280, 516, C_TEXT2, AL_LEFT, b);
 
     /* 7 days, on the right */
-    float dx = 1100, dy = 140, dw = 720, rh = 62;
+    float dx = 1100, dy = 156, dw = 700, rh = 62;
     draw_panel(dx - 30, dy - 20, dw + 60, rh * W.nd + 40, 28, 1);
     float lo = 99, hi = -99;
     for (int i = 0; i < W.nd; i++) { if (W.d[i].tmin < lo) lo = W.d[i].tmin; if (W.d[i].tmax > hi) hi = W.d[i].tmax; }
@@ -475,7 +475,7 @@ static void wx_draw(Screen *s) {
     }
 
     /* the next 24 hours, every second hour */
-    float hy = 640, hx = x0;
+    float hy = 712, hx = x0;
     text_draw(F_BOLD, 32, hx, hy - 60, C_TEXT, AL_LEFT, T("Next 24 hours"));
     draw_panel(hx - 30, hy - 10, UI_W - 2 * x0 + 60, 250, 28, 1);
     int cols = 12;

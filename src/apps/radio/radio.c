@@ -901,7 +901,7 @@ static void rd_draw(Screen *s) {
     bool cf = !v->side.open;
     clip_push(SIDE_W, 120, UI_W, UI_H - 120);
     float top = 200 - v->sy;
-    text_draw(F_BOLD, 44, x0, top - 50, C_TEXT, AL_LEFT, v->heading);
+    text_draw(F_TITLE, 44, x0, top - 50, C_TEXT, AL_LEFT, v->heading);
     if (v->loading && !v->n) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
     else if (!v->n && v->msg[0]) { /* an error (U2): centered, with Try again (OK) */
         draw_icon(ICON_MUSIC, cx, UI_H / 2 - 90, 90, RD_ACCENT);
@@ -1093,7 +1093,7 @@ static bool radio_draw_shelf(float x, float y) {
     if (!rd_playing()) return false;
     draw_logo(&pl.st, x, y, 230, 230, 16, 1);
     text_draw(F_SEMI, 24, x + 270, y + 40, RD_ACCENT, AL_LEFT, pl.buffering ? T("CONNECTING") : T("ON THE RADIO NOW"));
-    text_draw_clip(F_BOLD, 52, x + 270, y + 80, 1200, C_TEXT, AL_LEFT, pl.st.name);
+    text_draw_clip(F_TITLE, 52, x + 270, y + 80, 1200, C_TEXT, AL_LEFT, pl.st.name);
     text_draw_clip(F_REG, 32, x + 270, y + 150, 1200, C_TEXT2, AL_LEFT, pl.title[0] ? pl.title : pl.st.tags);
     return true;
 }

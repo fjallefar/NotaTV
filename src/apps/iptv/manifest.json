@@ -1,6 +1,6 @@
 {
   "id": "iptv",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "api": 2,
   "name": "Live TV",
   "desc": "Watch live TV and channels from your IPTV provider",
@@ -11,10 +11,9 @@
   "order": 10,
   "default": true,
   "changes": {
-    "summary": "The guide stays up to date",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "The programme guide is fetched again every 6 hours while the box is on",
-      "Playlists saved with a byte order mark (e.g. from Windows) work"
+      "Titles in the same type as on the home screen"
     ]
   }
 }

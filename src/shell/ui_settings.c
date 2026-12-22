@@ -498,9 +498,12 @@ static const char *dts_locked(void) { return display_audio_ok(DA_DTS) ? NULL : T
 static const char *hd_locked(void) { return display_audio_ok(DA_HD) ? NULL : T("The TV does not accept it (check its sound output, e.g. Bitstream)"); }
 /* to the home screen in edit mode (as from the control center); the input handler returns right after an action */
 static void act_home_edit(void) { app_home(); home_begin_edit(); }
+static const char *const view_o[] = {"list", "grid", NULL}, *const view_l[] = {N_("List"), N_("Grid"), NULL};
 static const Item home_items[] = {
+    {N_("Layout"), IT_CYCLE, "home_view", "list", view_o, view_l,
+     .help = N_("List: the apps down the left side. Grid: six apps in a row, with the app in focus told about above")},
     {N_("Edit home screen"), IT_ACTION, .action = act_home_edit,
-     .help = N_("Move apps or remove them from the home screen. Also from ← on the home screen")},
+     .help = N_("Move apps or remove them from the home screen. Also from the control center")},
 };
 static const char *const hdrm_o[] = {"apple", "film", NULL}, *const hdrm_l[] = {N_("Like Apple TV"), N_("From the movie"), NULL};
 static const Item pic_items[] = {
@@ -849,6 +852,15 @@ static bool leave_item(Settings *s) {
     return true;
 }
 
+/* the page: a menu at the left, the rows of the section in the middle, help below */
+#define MENU_X 83.0f
+#define MENU_Y 218.0f
+#define MENU_STEP 66.0f
+#define PAGE_X 660.0f
+#define PAGE_R 1784.0f
+#define ROWS_Y 302.0f
+#define ROW_STEP 74.0f
+#define ROWS_SEEN 8
 static void settings_update(Screen *sc, float dt) {
     Settings *s = sc->st;
     /* the focused item disappeared (e.g. signed out): move to the nearest one still there */
@@ -872,14 +884,15 @@ static void settings_update(Screen *sc, float dt) {
     const Section *page = cur_sec(s);
     int row = s->col ? item_row(page, s->item) : 0;
     int count = item_row(page, page->n);
-    int first = row > 4 ? row - 4 : 0;
+    int first = row > ROWS_SEEN - 2 ? row - (ROWS_SEEN - 2) : 0;
+    if (first > count - ROWS_SEEN) first = count > ROWS_SEEN ? count - ROWS_SEEN : 0;
     /* Include trailing read-only information, which cannot take focus. */
-    if (s->col && count > 5 && next_selectable(page, s->item, 1) == s->item && count - row <= 5)
-        first = count - 5;
-    float target = first * 102.0f;
+    if (s->col && count > ROWS_SEEN && next_selectable(page, s->item, 1) == s->item && count - row <= ROWS_SEEN)
+        first = count - ROWS_SEEN;
+    float target = first * ROW_STEP;
     if (s->hl_sec_id != sec_id(s)) { s->hl_sec_id = sec_id(s); s->scroll = target; }
     s->scroll = anim_to(s->scroll, target, dt, 14);
-    spring_to(&s->hl_sec, s->sec * 78.0f, dt, SPRING_SOFT);
+    spring_to(&s->hl_sec, s->sec * MENU_STEP, dt, SPRING_SOFT);
     s->col_f = anim_to(s->col_f, (float)s->col, dt, 14);
 }
 
@@ -897,10 +910,9 @@ static int opt_index(const Item *it) {
 /* Use a small set of atlas sizes even with long labels and changing values. */
 static void setting_text(float x, float cy, float width, const char *label, bool bold, Color c, Align align) {
     FontId font = bold ? F_BOLD : F_REG;
-    float size = 44;
-    if (text_width(font, size, label) > width) size = 38;
-    if (text_width(font, size, label) > width) size = 34;
-    if (text_width(font, size, label) > width) size = 28;
+    float size = 34;
+    if (text_width(font, size, label) > width) size = 30;
+    if (text_width(font, size, label) > width) size = 26;
     text_draw_clip(font, size, x, cy - size * .52f, width, c, align, label);
 }
 
@@ -944,13 +956,12 @@ static void setting_row(const Settings *s, const Item *it, int i, float y, float
     if (!value) value = "";
     Color vc = color_mix(dim ? C_TEXT2 : C_TEXT, C_INK, light);
     Color lc = color_mix(lock ? C_TEXT3 : C_TEXT, C_INK, light);
-    float right = arrow ? 1808 : 1844, cy = y + 50;
-    float vw = fminf(*it->label ? 680 : 1212, text_width(selected ? F_BOLD : F_REG, 44, value) + 2);
-    if (*it->label) setting_text(632, cy, right - 632 - vw - 32, T(it->label), selected, lc, AL_LEFT);
+    float right = arrow ? PAGE_R - 32 : PAGE_R, cy = y + ROW_STEP / 2;
+    float vw = fminf(*it->label ? 620 : PAGE_R - PAGE_X, text_width(selected ? F_BOLD : F_REG, 34, value) + 2);
+    if (*it->label) setting_text(PAGE_X, cy, right - PAGE_X - vw - 32, T(it->label), selected, lc, AL_LEFT);
     setting_text(right, cy, vw, value, selected, vc, AL_RIGHT);
     if (arrow) {
-        fill_tri(1828, cy - 15, 1844, cy, 1828, cy + 15, vc);
-        fill_tri(1827, cy - 11, 1839, cy, 1827, cy + 11, color_mix(C_BG, C_FOCUS, light));
+        text_draw(F_REG, 46, PAGE_R + 2, cy - 27, vc, AL_RIGHT, "›");
     }
 }
 
@@ -958,55 +969,44 @@ static void settings_draw(Screen *sc) {
     Settings *s = sc->st;
     const Section *sec = cur_sec(s);
     draw_background();
-    img_draw_cover(home_art("coast"), 1190, 0, 730, 390, 0, .35f);
-    fill_hgrad(1190, 0, 500, 390, C_BG, bg_fade(0));
-    fill_vgrad(1190, 250, 730, 140, bg_fade(0), C_BG);
     draw_topbar(T("Settings"));
-    float my = 206 + s->hl_sec.x;
-    draw_selection(44, my - 35, 520, 70, 1 - s->col_f);
-    fill_rrect(44, my - 26, 5, 52, 2, color_alpha(C_TEXT, s->col_f));
+    float my = MENU_Y + s->hl_sec.x;
+    draw_selection(MENU_X - 24, my - 28, 470, 56, 1 - s->col_f);
     for (int i = 0; i < N_SEC; i++) {
-        float cy = 206 + i * 78;
+        float cy = MENU_Y + i * MENU_STEP;
         bool active = i == s->sec;
-        float light = fmaxf(0, 1 - fabsf(cy - my) / 78) * (1 - s->col_f);
-        setting_text(80, cy, 464, T(sections[i].name), active,
-                     color_mix(active ? C_TEXT : C_TEXT2, C_INK, light), AL_LEFT);
+        float light = fmaxf(0, 1 - fabsf(cy - my) / MENU_STEP) * (1 - s->col_f);
+        setting_text(MENU_X, cy, 420, T(sections[i].name), active,
+                     color_mix(active ? color_mix(C_TEXT, C_FOCUS, s->col_f) : C_TEXT2, C_INK, light), AL_LEFT);
     }
     const char *title = T(sec->name);
-    float size = text_width(F_REG, 108, title) > 1212 ? 76 : 108;
-    text_draw_clip(F_REG, size, 620, 214 - size / 2, 1224, C_TEXT, AL_LEFT, title);
+    text_draw_clip(F_SERIF, 92, PAGE_X, MENU_Y - 52, PAGE_R - PAGE_X, C_TEXT, AL_LEFT, title);
 
-    const float top = 304, step = 102;
     int count = item_row(sec, sec->n);
-    float target = item_row(sec, s->item) * step - s->scroll;
-    float bar = top + slide_to(sec, target);
+    float target = item_row(sec, s->item) * ROW_STEP - s->scroll;
+    float bar = ROWS_Y + slide_to(sec, target);
     float alpha = selectable(sec, s->item) ? s->col_f : 0;
-    clip_push(566, top - 4, 1344, 518);
+    clip_push(PAGE_X - 60, ROWS_Y - 6, PAGE_R - PAGE_X + 150, ROWS_SEEN * ROW_STEP + 12);
+    draw_selection(PAGE_X - 28, bar + 6, PAGE_R - PAGE_X + 56, ROW_STEP - 12, alpha);
     int row = 0;
-    for (int i = 0; i < sec->n; i++) {
-        if (item_hidden(&sec->items[i])) continue;
-        float y = top + ++row * step - s->scroll;
-        fill_rect(632, y - 1, 1212, 1, color_alpha(C_TEXT2, .48f));
-    }
-    draw_selection(598, bar, 1280, 100, alpha);
-    row = 0;
     for (int i = 0; i < sec->n; i++) {
         const Item *it = &sec->items[i];
         if (item_hidden(it)) continue;
-        float y = top + row++ * step - s->scroll;
-        if (y + step <= top || y >= top + 5 * step) continue;
-        setting_row(s, it, i, y, fmaxf(0, 1 - fabsf(y - bar) / step) * alpha);
+        float y = ROWS_Y + row++ * ROW_STEP - s->scroll;
+        if (y + ROW_STEP <= ROWS_Y || y >= ROWS_Y + ROWS_SEEN * ROW_STEP) continue;
+        setting_row(s, it, i, y, fmaxf(0, 1 - fabsf(y - bar) / ROW_STEP) * alpha);
     }
     clip_pop();
-    if (count > 5) {
-        fill_rrect(1894, top, 4, 510, 2, color_alpha(C_TEXT2, .2f));
-        fill_rrect(1894, top + s->scroll * 5 / count, 4, 2550.0f / count, 2, C_TEXT2);
+    if (count > ROWS_SEEN) {
+        float h = ROWS_SEEN * ROW_STEP;
+        fill_rrect(PAGE_R + 60, ROWS_Y, 4, h, 2, color_alpha(C_TEXT2, .16f));
+        fill_rrect(PAGE_R + 60, ROWS_Y + s->scroll / ROW_STEP * h / count, 4, h * ROWS_SEEN / count, 2, color_alpha(C_TEXT, .7f));
     }
     if (s->col && selectable(sec, s->item)) {
         const Item *it = &sec->items[s->item];
         const char *help = it->locked ? it->locked() : NULL;
         if (!help && it->help) help = T(it->help);
-        if (help) text_draw_wrap(F_REG, 34, 632, 854, 1212, 3, 40, C_TEXT2, help);
+        if (help) text_draw_wrap(F_REG, 28, PAGE_X, ROWS_Y + ROWS_SEEN * ROW_STEP + 28, 1000, 3, 38, C_TEXT2, help);
     }
 }
 
@@ -1140,7 +1140,7 @@ Screen *settings_screen_at(int sec) {
         st->sec = sec;
         st->col = 1;
         st->col_f = 1;
-        st->hl_sec = (Spring){sec * 78.0f, 0};
+        st->hl_sec = (Spring){sec * MENU_STEP, 0};
         st->item = first_selectable(cur_sec(st));
     }
     return s;

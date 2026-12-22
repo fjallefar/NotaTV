@@ -1,6 +1,6 @@
 {
   "id": "plex",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "api": 2,
   "name": "Plex",
   "desc": "Movies and shows from your Plex server",
@@ -11,10 +11,11 @@
   "order": 20,
   "default": true,
   "changes": {
-    "summary": "Keep the selected title in view",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "The selection stays visible as you scroll through long movie libraries and search results",
-      "After playback, the list returns directly to your selection"
+      "Titles in the same type as on the home screen",
+      "Pictures fade into the system's own background",
+      "Sharper artwork on the home screen"
     ]
   }
 }

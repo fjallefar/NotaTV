@@ -489,11 +489,11 @@ msgstr "Annuller"
 msgid "Seerr is signed in with your Plex account, so this server gets access to it. Only choose a server you know. The connection on your network is not encrypted (http)."
 msgstr "Seerr logges ind med din Plex-konto, så denne server får adgang til den. Vælg kun en server, du kender. Forbindelsen på dit netværk er ikke krypteret (http)."
 
-msgid "The Netflix rows load reliably"
-msgstr "Netflix-rækkerne hentes stabilt"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Popular on Netflix: films and series no longer disturb each other while loading"
-msgstr "Populært på Netflix: film og serier forstyrrer ikke længere hinanden under hentning"
+msgid "Pictures fade into the system's own background"
+msgstr "Billeder glider over i systemets egen baggrund"
 
-msgid "Search: a Danish or accented letter can also be the first one you type"
-msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

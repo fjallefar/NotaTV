@@ -289,7 +289,7 @@ static bool tesla_draw_shelf(float x, float y) {
     const TmCar *c = &shelf_buf[0];
     char b1[48], b2[48], t[200];
     text_draw(F_SEMI, 24, x, y + 40, RGB(240, 110, 110), AL_LEFT, "TESLA");
-    text_draw_clip(F_BOLD, 60, x, y + 76, 1100, C_TEXT, AL_LEFT, tm_car_name(c));
+    text_draw_clip(F_TITLE, 60, x, y + 76, 1100, C_TEXT, AL_LEFT, tm_car_name(c));
     snprintf(t, sizeof t, "%s %%  ·  %s  ·  %s", tm_num(b1, sizeof b1, tm_get(c, "battery_level"), 0),
              tm_num_unit(b2, sizeof b2, tm_range(c), 0, "km"), tm_state_text(c));
     text_draw(F_REG, 32, x, y + 160, C_TEXT2, AL_LEFT, t);

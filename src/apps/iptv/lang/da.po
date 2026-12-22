@@ -372,11 +372,8 @@ msgstr "Åbn"
 msgid "Menu"
 msgstr "Menu"
 
-msgid "The guide stays up to date"
-msgstr "Programguiden holdes ajour"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "The programme guide is fetched again every 6 hours while the box is on"
-msgstr "Programguiden hentes igen hver 6. time, mens boksen er tændt"
-
-msgid "Playlists saved with a byte order mark (e.g. from Windows) work"
-msgstr "Afspilningslister gemt med et usynligt starttegn (f.eks. fra Windows) virker"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

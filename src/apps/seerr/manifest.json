@@ -1,6 +1,6 @@
 {
   "id": "seerr",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "api": 2,
   "name": "Seerr",
   "desc": "Find and request movies and shows for Plex",
@@ -11,10 +11,10 @@
   "order": 60,
   "default": true,
   "changes": {
-    "summary": "The Netflix rows load reliably",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "Popular on Netflix: films and series no longer disturb each other while loading",
-      "Search: a Danish or accented letter can also be the first one you type"
+      "Titles in the same type as on the home screen",
+      "Pictures fade into the system's own background"
     ]
   }
 }

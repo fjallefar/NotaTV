@@ -1,6 +1,6 @@
 {
   "id": "drtv",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": 2,
   "name": "DRTV",
   "desc": "DR's live channels and programmes - free, no account needed",
@@ -11,10 +11,10 @@
   "order": 36,
   "default": false,
   "changes": {
-    "summary": "A-Z shows every letter",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "A-Z and long rows now show all programmes - before, most of them were missing",
-      "Rows that could not be fetched are asked for again"
+      "Titles in the same type as on the home screen",
+      "Sharper artwork on the home screen"
     ]
   }
 }

@@ -148,8 +148,11 @@ msgstr "Regn fra kl. %s"
 msgid "Feels like %s"
 msgstr "Føles som %s"
 
-msgid "Forecast for the new home screen"
-msgstr "Vejrudsigt til den nye forside"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Select the app to see the weather now and the next hours"
-msgstr "Vælg appen for at se vejret nu og de næste timer"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"
+
+msgid "More air on the page"
+msgstr "Mere luft på siden"

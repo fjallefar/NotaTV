@@ -110,7 +110,7 @@ static void link_draw(Screen *s) {
     draw_background();
     draw_topbar(NULL);
     float cx = UI_W / 2;
-    text_draw(F_BOLD, 52, cx, 170, C_TEXT, AL_CENTER, T("Sign in to Plex"));
+    text_draw(F_TITLE, 52, cx, 170, C_TEXT, AL_CENTER, T("Sign in to Plex"));
     if (l->failed) {
         text_draw(F_REG, 30, cx, 480, C_TEXT2, AL_CENTER, l->msg);
         text_draw(F_REG, 24, cx, UI_H - 90, C_TEXT3, AL_CENTER, T("OK: try again   ·   Back: cancel"));

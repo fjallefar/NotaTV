@@ -186,8 +186,8 @@ msgstr "Tasthjælpen ligger ikke længere oven på stationerne"
 msgid "Search: a Danish or accented letter can also be the first one you type"
 msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"
 
-msgid "Stations on the new home screen"
-msgstr "Stationer på den nye forside"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Radio shows the station logo or a tuning dial"
-msgstr "Radio viser stationens logo eller en radioskala"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

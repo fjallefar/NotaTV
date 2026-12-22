@@ -441,7 +441,7 @@ static void mu_draw_bg(const MusicState *s, Image *im, float fa, bool oled) {
     }
     float w = UI_W * k, h = UI_H * k;
     if (img_draw_cover(im, (UI_W - w) / 2 + dx, (UI_H - h) / 2 + dy, w, h, 0, 0.25f * fa))
-        fill_rect(0, 0, UI_W, UI_H, RGBA(8, 9, 13, (uint8_t)(170 * fa)));
+        fill_rect(0, 0, UI_W, UI_H, bg_fade((170 * fa) / 255.0f));
 }
 
 static void mu_draw_fg(MuView *v, MusicState s, Image *im, float fa, bool oled);
@@ -467,7 +467,7 @@ static void mu_draw_fg(MuView *v, MusicState s, Image *im, float fa, bool oled) 
     draw_topbar(T("Music"));
     if (!s.active) {
         draw_icon(ICON_MUSIC, UI_W / 2, 250, 140, MUSIC_ACCENT);
-        text_draw(F_BOLD, 52, UI_W / 2, 360, C_TEXT, AL_CENTER, T("Play music from your phone on the TV"));
+        text_draw(F_TITLE, 52, UI_W / 2, 360, C_TEXT, AL_CENTER, T("Play music from your phone on the TV"));
         char name[160];
         snprintf(name, sizeof name, T("Choose \"%s\""), cfg_get("device_name", "NotaTV"));
         const char *steps[3][2] = {
@@ -504,14 +504,14 @@ static void mu_draw_fg(MuView *v, MusicState s, Image *im, float fa, bool oled) 
         text_draw(F_SEMI, 24, tx, cy + 90, MUSIC_ACCENT, AL_LEFT, T("CONNECTED"));
         char t[200];
         snprintf(t, sizeof t, "%s", s.sender[0] ? s.sender : s.source);
-        text_draw_wrap(F_BOLD, 60, tx, cy + 130, tw, 2, 72, C_TEXT, t);
+        text_draw_wrap(F_TITLE, 60, tx, cy + 130, tw, 2, 72, C_TEXT, t);
         text_draw_clip(F_REG, 32, tx, cy + 290, tw, C_TEXT2, AL_LEFT, T("Start music on the phone - or press OK"));
         draw_disconnect(v, tx, cy + cs + 24);
         if (hints) draw_keybar(120, UI_H - 62, v->on_btn ? T("Disconnect") : T("Play"), NULL, NULL, NULL, "Menu");
         return;
     }
     text_draw(F_SEMI, 24, tx, cy + 90, MUSIC_ACCENT, AL_LEFT, s.playing ? T("NOW PLAYING") : T("PAUSED"));
-    text_draw_wrap(F_BOLD, 60, tx, cy + 130, tw, 2, 72, C_TEXT, s.title[0] ? s.title : T("Unknown track"));
+    text_draw_wrap(F_TITLE, 60, tx, cy + 130, tw, 2, 72, C_TEXT, s.title[0] ? s.title : T("Unknown track"));
     text_draw_clip(F_REG, 36, tx, cy + 290, tw, C_TEXT2, AL_LEFT, s.artist);
     text_draw_clip(F_REG, 28, tx, cy + 345, tw, C_TEXT3, AL_LEFT, s.album);
     double pos = s.pos + (s.playing && s.at > 0 ? app_time() - s.at : 0);
@@ -912,7 +912,7 @@ static bool music_draw_shelf(float x, float y) {
             draw_gen_cover(x, y, 230, 16, cover_artist(&s), cover_name(&s), 1, cover_loading(&s));
         } else img_draw_cover(im, x, y, 230, 230, 16, 1);
         text_draw(F_SEMI, 24, x + 270, y + 40, C_ACCENT, AL_LEFT, playing ? T("NOW PLAYING") : T("PAUSED"));
-        text_draw_clip(F_BOLD, 52, x + 270, y + 80, 1200, C_TEXT, AL_LEFT, t);
+        text_draw_clip(F_TITLE, 52, x + 270, y + 80, 1200, C_TEXT, AL_LEFT, t);
         text_draw_clip(F_REG, 32, x + 270, y + 150, 1200, C_TEXT2, AL_LEFT, ar ? ar : "");
         shown = true;
     }

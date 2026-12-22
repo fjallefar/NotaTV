@@ -2620,7 +2620,7 @@ static bool iptv_draw_shelf(float x, float y) {
     if (!img_draw(chan_logo(it->image), x + 30, y + 30, 300, 140, 14, 1))
         text_draw_clip(F_BOLD, 34, x + 180, y + 78, 320, logo_card() ? RGB(60, 60, 70) : C_TEXT, AL_CENTER, it->title ? it->title : "");
     text_draw(F_BOLD, 24, x + 410, y + 34, accent, AL_LEFT, T("RECENTLY WATCHED"));
-    text_draw_clip(F_BOLD, 60, x + 410, y + 70, 1100, C_TEXT, AL_LEFT, it->title ? it->title : "");
+    text_draw_clip(F_TITLE, 60, x + 410, y + 70, 1100, C_TEXT, AL_LEFT, it->title ? it->title : "");
     text_draw(F_REG, 28, x + 410, y + 150, C_TEXT2, AL_LEFT, T("Live TV  ·  your latest channel"));
     return true;
 }

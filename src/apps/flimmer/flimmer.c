@@ -709,13 +709,13 @@ static int setup_buttons(Fl *v, const char **b) {
 
 /* help line at the bottom: what OK does, and ← for the menu (no button bar) */
 static void draw_help(float x, const char *ok) {
-    fill_vgrad(SIDE_W, UI_H - 150, UI_W - SIDE_W, 150, RGBA(12, 14, 20, 0), RGBA(12, 14, 20, 245)); /* the rows fade out behind it */
+    fill_vgrad(SIDE_W, UI_H - 150, UI_W - SIDE_W, 150, bg_fade(0), bg_fade(0.96f)); /* the rows fade out behind it */
     draw_hint(x, UI_H - 62, "OK", ok);
     draw_hint(x + text_width(F_SEMI, 20, "OK") + 30 + text_width(F_REG, 22, ok) + 44, UI_H - 62, "←", T("Menu and search"));
 }
 
 static void draw_requests(Fl *v, float x0, float cx) {
-    text_draw(F_BOLD, 44, x0, 70, C_TEXT, AL_LEFT, T("My requests"));
+    text_draw(F_TITLE, 44, x0, 70, C_TEXT, AL_LEFT, T("My requests"));
     if (v->rq_loading && !v->n_rq) { draw_spinner(cx, UI_H / 2, 30, C_TEXT); return; }
     if (!v->n_rq) {
         text_draw_wrap(F_REG, 26, x0, 160, 1100, 3, 36, C_TEXT3,
@@ -785,7 +785,7 @@ static void fl_draw(Screen *s) {
     if (v->view == V_DISCOVER && v->n_rows && v->row < v->n_rows && v->col < v->rows[v->row].n) {
         /* the title in focus, at the top */
         FItem *h = &v->rows[v->row].it[v->col];
-        text_draw_clip(F_BOLD, 56, x0, 120, UI_W - x0 - 300, C_TEXT, AL_LEFT, h->title);
+        text_draw_clip(F_TITLE, 56, x0, 120, UI_W - x0 - 300, C_TEXT, AL_LEFT, h->title);
         char meta[200], yr[16] = "";
         const char *st = status_text(h->status);
         if (h->year) snprintf(yr, sizeof yr, "%d  ·  ", h->year);
@@ -798,7 +798,7 @@ static void fl_draw(Screen *s) {
     if (v->view == V_GRID && v->n_rows) {
         FRow *r = &v->rows[0];
         float top = 70 - v->sy;
-        text_draw(F_BOLD, 44, x0, top, C_TEXT, AL_LEFT, v->grid_title);
+        text_draw(F_TITLE, 44, x0, top, C_TEXT, AL_LEFT, v->grid_title);
         if (r->loading && r->n == 0) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
         else if (r->n == 0) text_draw(F_REG, 26, x0, top + 120, C_TEXT3, AL_LEFT, T("Nothing found"));
         for (int i = 0; i < r->n; i++) {
@@ -1165,14 +1165,14 @@ static void detail_draw(Screen *s) {
     FItem *it = &d->it;
     draw_background();
     if (img_draw_cover(img_get(d->backdrop), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, RGBA(8, 9, 13, 250), RGBA(8, 9, 13, 0));
-        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 240));
+        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
+        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, bg_fade(0), bg_fade(0.94f));
     }
     float sc = d->scroll;
     fill_rrect(120, 200 - sc, 400, 600, 18, C_SURFACE);
     img_draw_cover(img_get(it->poster), 120, 200 - sc, 400, 600, 18, 1);
     float x = 580, y = 200 - sc;
-    text_draw_clip(F_BOLD, 64, x, y, UI_W - x - 120, C_TEXT, AL_LEFT, it->title);
+    text_draw_clip(F_TITLE, 64, x, y, UI_W - x - 120, C_TEXT, AL_LEFT, it->title);
     char meta[400], yr[16] = "";
     if (it->year) snprintf(yr, sizeof yr, "%d   ", it->year);
     snprintf(meta, sizeof meta, "%s%s   %s   %s", yr, it->tv ? T("Series") : T("Movie"), d->extra, d->genres);

@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#02252b">
+<meta name="theme-color" content="#120810">
 <meta name="color-scheme" content="dark">
 <title>NotaTV</title>
 <style>
-/* NotaTV phone page (STATUS 135): one remote first, the rest one tap away. Petrol and warm light, as on the TV. */
+/* NotaTV phone page (STATUS 135): one remote first, the rest one tap away. Aubergine and warm light, as on the TV. */
 :root{
-  --bg:#02252b;--bg2:#032f36;--card:#093940;--card2:#144c52;--line:#25565c;--line2:#417479;
-  --text:#fceed6;--dim:#ccd8d2;--dim2:#9ebbb8;--accent:#feca63;--accent2:#9dd6cc;--ok:#3ecf8e;--warn:#ffb547;--bad:#ff6b6b;
+  --bg:#120810;--bg2:#21131d;--card:#2f1e29;--card2:#442f3b;--line:#523a47;--line2:#745866;
+  --text:#fdf3ea;--dim:#d4c2be;--dim2:#aa9496;--accent:#ff9466;--accent2:#ecbea0;--ok:#3ecf8e;--warn:#ffb547;--bad:#ff6b6b;
   --r:18px;--safe-b:env(safe-area-inset-bottom,0px);
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -47,7 +47,7 @@ h1{font-size:28px;line-height:1.15;margin:0 0 8px;letter-spacing:-.01em}
 /* ---------- fields and buttons ---------- */
 input[type=text],input[type=password],input[type=url],input:not([type]),input[inputmode]{width:100%;padding:14px 16px;border-radius:14px;
   border:1px solid var(--line);background:var(--bg2);color:var(--text);font-size:16px;outline:none;transition:border-color .15s,box-shadow .15s}
-input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(254,202,99,.22)}
+input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(255,148,102,.22)}
 input::placeholder{color:var(--dim2)}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:50px;padding:0 20px;border-radius:14px;
   background:var(--accent);color:var(--bg);font-weight:600;transition:transform .08s,filter .15s,opacity .15s}
@@ -60,7 +60,7 @@ input::placeholder{color:var(--dim2)}
 
 /* ---------- app frame ---------- */
 #app{min-height:100%;padding-bottom:calc(84px + var(--safe-b))}
-header{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 70%,rgba(2,37,43,0));padding:14px 0 10px}
+header{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 70%,rgba(18,8,16,0));padding:14px 0 10px}
 header .wrap{display:flex;align-items:center;gap:12px}
 .dev{flex:1;min-width:0}
 .dev b{display:block;font-size:20px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -73,7 +73,7 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .iconbtn:active{transform:scale(.94)}
 
 /* ---------- now playing ---------- */
-.np{background:linear-gradient(160deg,#12464e,#063038);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:14px}
+.np{background:linear-gradient(160deg,#3d2734,#21131d);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:14px}
 .np .t{font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np .s{color:var(--dim);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.2em}
 .bar{height:5px;border-radius:3px;background:rgba(255,255,255,.1);margin:14px 0 6px;overflow:hidden}
@@ -95,7 +95,7 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .rhead .seg{width:190px}
 .pad{position:relative;height:min(62vw,330px);min-height:240px;border-radius:26px;background:var(--card);overflow:hidden;
   border:1px solid var(--line);touch-action:none;-webkit-user-select:none;user-select:none}
-.pad:before{content:"";position:absolute;inset:0;background:radial-gradient(240px circle at var(--x,50%) var(--y,50%),rgba(254,202,99,.18),transparent 60%);
+.pad:before{content:"";position:absolute;inset:0;background:radial-gradient(240px circle at var(--x,50%) var(--y,50%),rgba(255,148,102,.18),transparent 60%);
   opacity:0;transition:opacity .25s}
 .pad.touch:before{opacity:1}
 .pad .hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:var(--dim2);font-size:14px;padding:24px;pointer-events:none;transition:opacity .3s}
@@ -104,7 +104,7 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .pad .ch.f{opacity:.9;transition:none}
 .ch.u{top:14px;left:50%;transform:translateX(-50%)}.ch.d{bottom:14px;left:50%;transform:translateX(-50%) rotate(180deg)}
 .ch.l{left:14px;top:50%;transform:translateY(-50%) rotate(-90deg)}.ch.r{right:14px;top:50%;transform:translateY(-50%) rotate(90deg)}
-.ripple{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;background:rgba(254,202,99,.35);pointer-events:none;
+.ripple{position:absolute;width:90px;height:90px;margin:-45px 0 0 -45px;border-radius:50%;background:rgba(255,148,102,.35);pointer-events:none;
   animation:rip .45s ease-out forwards}
 @keyframes rip{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
 .dpad{position:relative;width:min(78vw,300px);height:min(78vw,300px);margin:6px auto 0;border-radius:50%;background:var(--card);border:1px solid var(--line)}
@@ -158,7 +158,7 @@ h2{font-size:13px;font-weight:650;color:var(--dim2);text-transform:uppercase;let
 .foot{color:var(--dim2);font-size:12px;text-align:center;margin:28px 0 8px}
 
 /* ---------- tab bar ---------- */
-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(2,37,43,.86);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:rgba(18,8,16,.86);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);
   border-top:1px solid var(--line);padding-bottom:var(--safe-b)}
 nav .wrap{display:flex}
 nav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0 10px;font-size:11px;font-weight:600;color:var(--dim2)}
@@ -182,7 +182,7 @@ nav button.on{color:var(--accent)}
 .live2 i{width:7px;height:7px;border-radius:50%;background:var(--ok)}
 .live2.no i{background:var(--warn)}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));z-index:30;transform:translate(-50%,-140%);opacity:0;max-width:calc(100% - 32px);
-  background:#25565c;color:var(--text);padding:11px 18px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+  background:#523a47;color:var(--text);padding:11px 18px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 #toast.on{transform:translate(-50%,0);opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>

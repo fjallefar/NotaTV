@@ -97,7 +97,7 @@ static void pqr_draw(Screen *s) {
     char url[160];
     snprintf(url, sizeof url, "http://%s/#k=%s", ip, phone_key);
     draw_qr(url, qx, qy, qs);
-    text_draw(F_BOLD, 42, tx, 230, C_TEXT, AL_LEFT, T("Scan with the phone's camera"));
+    text_draw(F_SERIF, 46, tx, 226, C_TEXT, AL_LEFT, T("Scan with the phone's camera"));
     text_draw_wrap(F_REG, 28, tx, 300, tw, 6, 40, C_TEXT2,
                    T("The phone page opens, and everything it sends - text, logins, YouTube cookies - is encrypted with a key only this QR code has. No code needed."));
     char alt[200];
@@ -520,7 +520,7 @@ static void setup_draw(Screen *s) {
     if (icon == ICON_TV) draw_brand(LEFT_X + dx, ly + 20, 2, a);
     else draw_icon(icon, LEFT_X + 48 + dx, ly + 60, 92, color_alpha(C_TEXT, a));
     if (*kicker) text_draw(F_SEMI, 22, LEFT_X + dx, ly + 170, color_alpha(C_ACCENT, a), AL_LEFT, kicker);
-    int tl = text_draw_wrap(F_BOLD, 60, LEFT_X + dx, ly + 206, LEFT_W, 2, 70, color_alpha(C_TEXT, a), T(title));
+    int tl = text_draw_wrap(F_SERIF, 66, LEFT_X + dx, ly + 202, LEFT_W, 2, 74, color_alpha(C_TEXT, a), T(title));
     text_draw_wrap(F_REG, 30, LEFT_X + dx, ly + 226 + tl * 70, LEFT_W, 5, 42, color_alpha(C_TEXT2, a), v->step == ST_LANG ? body : T(body));
 
     /* right: the choices */

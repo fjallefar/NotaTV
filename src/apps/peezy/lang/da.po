@@ -483,17 +483,8 @@ msgstr "Kvalitet: %s"
 msgid "Warning: this connection is not encrypted"
 msgstr "Advarsel: forbindelsen er ikke krypteret"
 
-msgid "A server that is off no longer slows the rest"
-msgstr "En slukket server sinker ikke længere resten"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "All servers are asked at once"
-msgstr "Alle servere spørges på én gang"
-
-msgid "Plex sign-in: an expired code is replaced by a new one, and signing in as another user replaces the old one"
-msgstr "Plex-login: en udløbet kode skiftes ud med en ny, og login som en anden bruger erstatter den gamle"
-
-msgid "Jellyfin/Emby: a converted film is no longer stopped by the server along the way"
-msgstr "Jellyfin/Emby: en omregnet film stoppes ikke længere undervejs af serveren"
-
-msgid "A season that could not be fetched is asked for again"
-msgstr "En sæson, der ikke kunne hentes, spørges der om igen"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

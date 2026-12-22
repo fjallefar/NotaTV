@@ -13,15 +13,15 @@
 #include "vendor/stb_image.h"
 #include "vendor/stb_truetype.h"
 
-const Color C_BG = {2, 37, 43, 255};
-const Color C_BG2 = {3, 47, 54, 255};
-const Color C_SURFACE = {9, 57, 64, 255};
-const Color C_SURFACE2 = {20, 76, 82, 255};
-const Color C_TEXT = {252, 238, 214, 255};
-const Color C_TEXT2 = {204, 216, 210, 255};
-const Color C_TEXT3 = {158, 187, 184, 255};
-const Color C_ACCENT = {102, 194, 187, 255};
-const Color C_FOCUS = {254, 202, 99, 255};
+const Color C_BG = {18, 8, 16, 255};
+const Color C_BG2 = {33, 19, 29, 255};
+const Color C_SURFACE = {47, 30, 41, 255};
+const Color C_SURFACE2 = {68, 47, 59, 255};
+const Color C_TEXT = {253, 243, 234, 255};
+const Color C_TEXT2 = {212, 194, 190, 255};
+const Color C_TEXT3 = {170, 148, 150, 255};
+const Color C_ACCENT = {236, 190, 160, 255};
+const Color C_FOCUS = {255, 148, 102, 255};
 const Color C_DANGER = {235, 87, 87, 255};
 const Color C_OK = {72, 199, 116, 255};
 
@@ -582,27 +582,31 @@ static unsigned long atlas_tick;
 
 static stbtt_fontinfo fonts[F_COUNT];
 static unsigned char *font_data[F_COUNT];
-/* F14 (audit 9/11): characters Inter does not have (Arabic, Hebrew, Georgian, Armenian, many symbols) come from
-   DejaVu Sans, which is in the image anyway - before they were left out, so channel names and titles could be empty.
-   Loaded the first time it is needed; regular for F_REG, bold for the others. */
+/* F14 (audit 9/11): characters Albert Sans does not have come from Inter (arrows, Greek, Cyrillic), and what Inter
+   lacks too (Arabic, Hebrew, Georgian, Armenian, many symbols) from DejaVu Sans, which is in the image anyway -
+   before they were left out, so channel names and titles could be empty.
+   Loaded the first time they are needed; regular for the regular fonts, bold for the others. */
 static unsigned char *read_file(const char *path, size_t *len);
-static stbtt_fontinfo fb_fonts[2];
-static unsigned char *fb_data[2];
-static int fb_state[2]; /* 0 = not tried, 1 = loaded, -1 = not there */
-static stbtt_fontinfo *fallback_font(FontId f) {
+static stbtt_fontinfo *fallback_font(FontId f, int cp) {
+    static stbtt_fontinfo fb[2][2]; /* [weight][Inter, DejaVu] */
+    static int state[2][2];         /* 0 = not tried, 1 = loaded, -1 = not there */
     int k = f == F_REG || f == F_SANS || f == F_SERIF ? 0 : 1;
-    if (!fb_state[k]) {
-        static const char *const dirs[] = {"/usr/share/fonts/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu"};
-        fb_state[k] = -1;
-        for (size_t i = 0; i < sizeof dirs / sizeof dirs[0] && fb_state[k] < 0; i++) {
-            char path[256];
-            snprintf(path, sizeof path, "%s/%s", dirs[i], k ? "DejaVuSans-Bold.ttf" : "DejaVuSans.ttf");
-            unsigned char *d = read_file(path, NULL);
-            if (d && stbtt_InitFont(&fb_fonts[k], d, stbtt_GetFontOffsetForIndex(d, 0))) { fb_data[k] = d; fb_state[k] = 1; }
-            else free(d);
+    for (int j = 0; j < 2; j++) {
+        if (!state[k][j]) {
+            const char *const dirs[] = {j ? "/usr/share/fonts/dejavu" : asset_dir(), "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu"};
+            static const char *const files[2][2] = {{"Inter-Regular.ttf", "DejaVuSans.ttf"}, {"Inter-SemiBold.ttf", "DejaVuSans-Bold.ttf"}};
+            state[k][j] = -1;
+            for (int i = 0; i < (j ? 3 : 1) && state[k][j] < 0; i++) {
+                char path[512];
+                snprintf(path, sizeof path, "%s/%s", dirs[i], files[k][j]);
+                unsigned char *d = read_file(path, NULL); /* kept: the font reads from it */
+                if (d && stbtt_InitFont(&fb[k][j], d, stbtt_GetFontOffsetForIndex(d, 0))) state[k][j] = 1;
+                else free(d);
+            }
         }
+        if (state[k][j] > 0 && stbtt_FindGlyphIndex(&fb[k][j], cp)) return &fb[k][j];
     }
-    return fb_state[k] > 0 ? &fb_fonts[k] : NULL;
+    return NULL;
 }
 #define MAX_ATLAS 32
 static Atlas *atlases[MAX_ATLAS];
@@ -838,8 +842,8 @@ static Glyph *glyph_get(Atlas *a, uint32_t cp) {
             float sc = a->scale;
             int gi = stbtt_FindGlyphIndex(fi, cp);
             bool fb = false;
-            if (gi == 0 && cp > 0x7f) { /* not in Inter: DejaVu Sans, at the same pixel height (F14) */
-                stbtt_fontinfo *ff = fallback_font(a->font);
+            if (gi == 0 && cp > 0x7f) { /* not in the font: another one, at the same pixel height (F14) */
+                stbtt_fontinfo *ff = fallback_font(a->font, cp);
                 int fg = ff ? stbtt_FindGlyphIndex(ff, cp) : 0;
                 if (fg) { fi = ff; gi = fg; fb = true; sc = stbtt_ScaleForPixelHeight(ff, (float)a->px); }
             }
@@ -1730,6 +1734,9 @@ void app_art_changed(void) { art_n = 0; }
 
 bool draw_app_art(const char *id, float x, float y, float w, float h, float r, float alpha) {
     if (!id || !*id || strchr(id, '/') || strchr(id, '.') || strlen(id) >= sizeof art_cache[0].id) return false;
+    /* the same photograph as on the home screen; an app without one shows its icon */
+    char photo[64];
+    if (home_photo_id(id, "thumb", photo, sizeof photo)) return img_draw_cover(home_art(photo), x, y, w, h, r, alpha);
     int k = 0;
     while (k < art_n && strcmp(art_cache[k].id, id)) k++;
     if (k == art_n) {
@@ -2115,20 +2122,13 @@ bool gfx_init(SDL_Renderer *r, int out_w, int out_h) {
     SDL_SetAtomicInt(&img_cap_h, cap_h);
     SDL_SetRenderDrawBlendMode(R, SDL_BLENDMODE_BLEND);
     if (!font_data[F_REG]) {
-        bool ok = load_font(F_REG, "Inter-Regular.ttf");
-        ok &= load_font(F_SEMI, "Inter-SemiBold.ttf");
-        ok &= load_font(F_BOLD, "Inter-Bold.ttf");
+        bool ok = load_font(F_REG, "AlbertSans-Regular.ttf");
+        ok &= load_font(F_SEMI, "AlbertSans-SemiBold.ttf");
+        ok &= load_font(F_SERIF, "SourceSerif4-Medium.ttf");
         if (!ok) return false;
-        /* the home screen's own; without the files it is drawn with Inter */
-        static const struct { FontId id, instead; const char *file; } home[] = {
-            {F_SANS, F_REG, "AlbertSans-Regular.ttf"}, {F_SANS_SEMI, F_SEMI, "AlbertSans-SemiBold.ttf"},
-            {F_SERIF, F_REG, "SourceSerif4-Medium.ttf"}};
-        for (size_t i = 0; i < sizeof home / sizeof home[0]; i++)
-            if (!load_font(home[i].id, home[i].file)) {
-                free(font_data[home[i].id]);
-                font_data[home[i].id] = NULL;
-                fonts[home[i].id] = fonts[home[i].instead];
-            }
+        /* two weights are enough: the headings and the home screen use the same files */
+        fonts[F_BOLD] = fonts[F_SANS_SEMI] = fonts[F_SEMI];
+        fonts[F_SANS] = fonts[F_REG];
     }
     SDL_Log("gfx: output %dx%d scale %.2f", out_w, out_h, g_scale);
     return true;

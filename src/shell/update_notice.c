@@ -124,12 +124,12 @@ static void notice_draw(Screen *s) {
     float w = n->has_news ? 1100 : 980, h = n->has_news ? 220 + (n->body_h > 0 ? n->body_h : 150) + 30 + 72 + 60 : 420;
     float x = UI_W / 2 - w / 2, y = UI_H / 2 - h / 2 + 30 * (1 - a);
     draw_panel(x, y, w, h, 32, 1);
-    fill_rrect_vgrad(x + 60, y + 60, 120, 120, 30, RGB(16, 150, 140), RGB(8, 92, 96));
+    fill_rrect_vgrad(x + 60, y + 60, 120, 120, 30, RGB(255, 148, 102), RGB(196, 84, 62));
     draw_icon(ICON_TV, x + 120, y + 120, 60, C_TEXT);
     text_draw(F_SEMI, 24, x + 220, y + 66, C_ACCENT, AL_LEFT, T("UPDATE AVAILABLE"));
     char t[96];
     snprintf(t, sizeof t, T("NotaTV %s is ready"), n->ver);
-    text_draw_clip(F_BOLD, 46, x + 220, y + 100, w - 280, C_TEXT, AL_LEFT, t);
+    text_draw_clip(F_SERIF, 48, x + 220, y + 98, w - 280, C_TEXT, AL_LEFT, t);
     char cur[96];
     snprintf(cur, sizeof cur, T("You have version %s"), TV_VERSION);
     text_draw(F_REG, 26, x + 220, y + 162, C_TEXT2, AL_LEFT, cur);
@@ -261,11 +261,11 @@ static void ins_draw(Screen *s) {
     draw_panel(x, y, w, h, 32, 1);
     char t[128];
     if (v->phase == INS_RUNNING) {
-        fill_rrect_vgrad(x + 60, y + 60, 120, 120, 30, RGB(16, 150, 140), RGB(8, 92, 96));
+        fill_rrect_vgrad(x + 60, y + 60, 120, 120, 30, RGB(255, 148, 102), RGB(196, 84, 62));
         draw_icon(ICON_TV, x + 120, y + 120, 60, C_TEXT);
         text_draw(F_SEMI, 24, x + 220, y + 66, C_ACCENT, AL_LEFT, T("UPDATING"));
         snprintf(t, sizeof t, "NotaTV %s", v->ver);
-        text_draw_clip(F_BOLD, 46, x + 220, y + 100, w - 280, C_TEXT, AL_LEFT, t);
+        text_draw_clip(F_SERIF, 48, x + 220, y + 98, w - 280, C_TEXT, AL_LEFT, t);
         draw_spinner(x + 236, y + 184, 14, C_TEXT2);
         text_draw_clip(F_REG, 28, x + 264, y + 168, w - 480, C_TEXT2, AL_LEFT, v->step[0] ? v->step : T("Starting…"));
         /* the bar */
@@ -296,7 +296,7 @@ static void ins_draw(Screen *s) {
     text_draw(F_SEMI, 24, x + 220, y + 66, ok ? C_OK : C_DANGER, AL_LEFT, ok ? T("UPDATE INSTALLED") : T("UPDATE FAILED"));
     if (ok) snprintf(t, sizeof t, T("NotaTV %s is ready"), v->ver);
     else snprintf(t, sizeof t, "%s", T("The update did not finish"));
-    text_draw_clip(F_BOLD, 46, x + 220, y + 100, w - 280, C_TEXT, AL_LEFT, t);
+    text_draw_clip(F_SERIF, 48, x + 220, y + 98, w - 280, C_TEXT, AL_LEFT, t);
     text_draw_wrap(F_REG, 28, x + 60, y + 220, w - 120, 3, 40, C_TEXT2,
                    ok ? T("Restart the box to start using the new version. It takes about a minute.") : v->err);
     if (ok) {

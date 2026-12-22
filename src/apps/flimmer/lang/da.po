@@ -282,8 +282,11 @@ msgstr "Afslutter login hos Flimmertv og sletter adressen og login fra boksen"
 msgid "Find and request movies and series on your Flimmertv server"
 msgstr "Find og anmod om film og serier på din Flimmertv-server"
 
-msgid "Search with Danish letters"
-msgstr "Søg med æ, ø og å"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Search: a Danish or accented letter can also be the first one you type"
-msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"
+msgid "Pictures fade into the system's own background"
+msgstr "Billeder glider over i systemets egen baggrund"
+
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

@@ -1,6 +1,6 @@
 {
   "id": "peezy",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "api": 2,
   "name": "Peezy",
   "desc": "Plex, Jellyfin and Emby in one app",
@@ -12,12 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "A server that is off no longer slows the rest",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "All servers are asked at once",
-      "Plex sign-in: an expired code is replaced by a new one, and signing in as another user replaces the old one",
-      "Jellyfin/Emby: a converted film is no longer stopped by the server along the way",
-      "A season that could not be fetched is asked for again"
+      "Titles in the same type as on the home screen"
     ]
   }
 }

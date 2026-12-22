@@ -1,6 +1,6 @@
 {
   "id": "flimmer",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "api": 2,
   "name": "Flimmer",
   "desc": "Find and request movies and series on your Flimmertv server",
@@ -11,9 +11,10 @@
   "order": 61,
   "default": false,
   "changes": {
-    "summary": "Search with Danish letters",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "Search: a Danish or accented letter can also be the first one you type"
+      "Titles in the same type as on the home screen",
+      "Pictures fade into the system's own background"
     ]
   }
 }

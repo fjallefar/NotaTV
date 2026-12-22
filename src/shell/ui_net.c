@@ -273,7 +273,7 @@ static void net_draw(Screen *s) {
     Net *v = s->st;
     draw_background();
     draw_topbar(T("Network monitor"));
-    text_draw(F_BOLD, 44, 120, 130, C_TEXT, AL_LEFT, T("Who is the box talking to?"));
+    text_draw(F_SERIF, 44, 120, 130, C_TEXT, AL_LEFT, T("Who is the box talking to?"));
     int inet = 0, lan = 0, lis = 0;
     for (int i = 0; i < v->n_now; i++) { if (v->now[i].listen) lis++; else if (v->now[i].lan) lan++; else inet++; }
     char sum[200];

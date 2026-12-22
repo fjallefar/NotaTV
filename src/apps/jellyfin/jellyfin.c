@@ -208,7 +208,7 @@ static float draw_jinfo(const JItem *h, float hx, float hy, float a, int lines, 
     char *lu = logo_url(h);
     float lh = compact ? 110 : 170, my = compact ? 128 : 196;
     if (!lu || !draw_title_logo(lu, hx, hy, compact ? 480 : 640, lh, a))
-        text_draw_wrap(F_BOLD, compact ? 56 : 64, hx, hy + (compact ? 36 : 60), 1000, compact ? 1 : 2, 72, color_alpha(C_TEXT, a), t);
+        text_draw_wrap(F_TITLE, compact ? 56 : 64, hx, hy + (compact ? 36 : 60), 1000, compact ? 1 : 2, 72, color_alpha(C_TEXT, a), t);
     free(lu);
     if (ep) meta_add(meta, sizeof meta, "%s", sub);
     else {
@@ -1026,7 +1026,7 @@ static void home_build(void) {
             item_label(e, t, sizeof t, st, sizeof st);
             h->title = str_dup(t);
             h->subtitle = str_dup(st);
-            h->image = backdrop_url(e, 1280);
+            h->image = backdrop_url(e, 1920); /* fills the screen */
             h->logo = logo_url(e);
             h->key = str_printf("jf:%s", e->id);
             h->progress = e->run > 0 ? e->pos / e->run : 0;
@@ -1378,8 +1378,8 @@ static void draw_hero(Jf *v, float x0, bool rail) {
     free(u);
     if (img_state(him) != IMG_READY) v->hero_fade = 0; /* the fade only starts when the image is ready */
     if (img_draw_cover(him, 0, -off * 0.5f, UI_W, 820, 0, a * v->hero_fade)) {
-        fill_hgrad(0, 0, UI_W * 0.75f, 820, RGBA(8, 9, 13, (uint8_t)(235 * a)), RGBA(8, 9, 13, 0));
-        fill_vgrad(0, 420 - off * 0.5f, UI_W, 400, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 255));
+        fill_hgrad(0, 0, UI_W * 0.75f, 820, bg_fade((235 * a) / 255.0f), bg_fade(0));
+        fill_vgrad(0, 420 - off * 0.5f, UI_W, 400, bg_fade(0), C_BG);
     }
     float hx = x0, hy = 200 - off;
     draw_jinfo(h, hx, hy, a, 3, false);
@@ -1428,8 +1428,8 @@ static void draw_focus(Jf *v, float x0, bool rail) {
         draw_background();
         if (pi && fa < 1) img_draw_cover(pi, 0, 0, UI_W, BG_H, 0, 1 - fa);
         if (ni) img_draw_cover(ni, 0, 0, UI_W, BG_H, 0, fa);
-        fill_hgrad(0, 0, UI_W * 0.75f, BG_H, RGBA(8, 9, 13, 235), RGBA(8, 9, 13, 0));
-        fill_vgrad(0, BG_H - 330, UI_W, 330, RGBA(12, 14, 20, 0), RGBA(12, 14, 20, 255));
+        fill_hgrad(0, 0, UI_W * 0.75f, BG_H, bg_fade(0.92f), bg_fade(0));
+        fill_vgrad(0, BG_H - 330, UI_W, 330, bg_fade(0), C_BG);
         layer_end(v->bgl);
         snprintf(v->bgl_key, sizeof v->bgl_key, "%s", lkey);
         v->bgl_fade = fa;
@@ -1472,7 +1472,7 @@ static void jf_draw(Screen *s) {
         clip_push(SIDE_W, 120, UI_W, UI_H - 120);
         JRow *r = &v->rows[0];
         float top = 140 - v->sy;
-        text_draw(F_BOLD, 44, x0, top - 70, C_TEXT, AL_LEFT, v->grid_title);
+        text_draw(F_TITLE, 44, x0, top - 70, C_TEXT, AL_LEFT, v->grid_title);
         if (r->loading && !r->n) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
         else if (!r->n) text_draw(F_REG, 26, x0, top + 60, C_TEXT3, AL_LEFT, T("Nothing found"));
         for (int i = 0; i < r->n; i++) {
@@ -1994,8 +1994,8 @@ static void jd_draw(Screen *s) {
     draw_background();
     char *bu = backdrop_url(it, 1920);
     if (img_draw_cover(img_get(bu), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, RGBA(8, 9, 13, 250), RGBA(8, 9, 13, 0));
-        fill_vgrad(0, UI_H * 0.4f, UI_W, UI_H * 0.6f, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 245));
+        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
+        fill_vgrad(0, UI_H * 0.4f, UI_W, UI_H * 0.6f, bg_fade(0), bg_fade(0.96f));
     }
     free(bu);
     float x = 120;

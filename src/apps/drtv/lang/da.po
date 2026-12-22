@@ -207,11 +207,11 @@ msgstr "Login afbrudt"
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "A-Z shows every letter"
-msgstr "A-Z viser alle bogstaver"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "A-Z and long rows now show all programmes - before, most of them were missing"
-msgstr "A-Z og lange rækker viser nu alle programmer - før manglede de fleste"
+msgid "Sharper artwork on the home screen"
+msgstr "Skarpere billeder på forsiden"
 
-msgid "Rows that could not be fetched are asked for again"
-msgstr "Rækker, der ikke kunne hentes, spørges der om igen"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

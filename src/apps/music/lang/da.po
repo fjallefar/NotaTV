@@ -118,8 +118,11 @@ msgstr "Vejledningen bliver ikke længere skåret af"
 msgid "The steps on the start screen wrap onto two lines"
 msgstr "Trinene på startskærmen bryder nu over to linjer"
 
-msgid "Cover art on the new home screen"
-msgstr "Albumcover på den nye forside"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Music shows the cover of the current track when available"
-msgstr "Musik viser coveret til det aktuelle nummer, når det findes"
+msgid "Pictures fade into the system's own background"
+msgstr "Billeder glider over i systemets egen baggrund"
+
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"

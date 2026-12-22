@@ -718,7 +718,7 @@ static void pair_draw(Screen *s) {
     draw_icon(ICON_MUSIC, cx, 280, 90, C_TEXT);
     double left = pair_until - app_time();
     if (left > 0) {
-        text_draw(F_BOLD, 50, cx, 420, C_TEXT, AL_CENTER, T("Ready to pair"));
+        text_draw(F_SERIF, 50, cx, 420, C_TEXT, AL_CENTER, T("Ready to pair"));
         char l1[200];
         snprintf(l1, sizeof l1, T("Open Bluetooth on your phone and choose \"%s\""), cfg_get("device_name", "NotaTV"));
         text_draw(F_REG, 32, cx, 500, C_TEXT2, AL_CENTER, l1);
@@ -728,7 +728,7 @@ static void pair_draw(Screen *s) {
         draw_spinner(cx - 150, 660, 14, C_TEXT3);
         text_draw(F_REG, 26, cx - 120, 646, C_TEXT3, AL_LEFT, l2);
     } else {
-        text_draw(F_BOLD, 50, cx, 420, C_TEXT, AL_CENTER, T("Not visible"));
+        text_draw(F_SERIF, 50, cx, 420, C_TEXT, AL_CENTER, T("Not visible"));
         text_draw(F_REG, 30, cx, 500, C_TEXT2, AL_CENTER, T("Press OK to make the TV visible for 3 minutes"));
     }
     text_draw(F_REG, 22, cx, UI_H - 70, C_TEXT3, AL_CENTER,
@@ -922,7 +922,7 @@ static void pad_draw(Screen *s) {
         text_draw(F_REG, 28, cx, 470, C_TEXT2, AL_CENTER, T("Restart the box. NotaTV keeps trying by itself while this screen is open."));
         return;
     }
-    text_draw(F_BOLD, 46, cx, 170, C_TEXT, AL_CENTER, T("Pair a controller or keyboard"));
+    text_draw(F_SERIF, 46, cx, 170, C_TEXT, AL_CENTER, T("Pair a controller or keyboard"));
     text_draw(F_REG, 28, cx, 240, C_TEXT2, AL_CENTER, T("Put it in pairing mode - it then shows up below"));
     text_draw(F_REG, 24, cx, 286, C_TEXT3, AL_CENTER,
               T("Xbox: hold the pair button on top  ·  PlayStation: hold Share/Create + PS  ·  Switch Pro: hold the sync button"));

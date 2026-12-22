@@ -2188,5 +2188,14 @@ msgstr "videoen"
 msgid "Play"
 msgstr "Afspil"
 
-msgid "Move apps or remove them from the home screen. Also from ← on the home screen"
-msgstr "Flyt apps eller fjern dem fra forsiden. Også med ← på forsiden"
+msgid "Move apps or remove them from the home screen. Also from the control center"
+msgstr "Flyt apps eller fjern dem fra forsiden. Også fra kontrolcenteret"
+
+msgid "Layout"
+msgstr "Visning"
+
+msgid "List"
+msgstr "Liste"
+
+msgid "List: the apps down the left side. Grid: six apps in a row, with the app in focus told about above"
+msgstr "Liste: apps ned langs venstre side. Gitter: seks apps pr. række, med oplysninger om den valgte app øverst"

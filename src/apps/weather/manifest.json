@@ -1,6 +1,6 @@
 {
   "id": "weather",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "api": 2,
   "name": "Weather",
   "desc": "The weather now, the next hours and 7 days",
@@ -11,9 +11,10 @@
   "order": 77,
   "default": false,
   "changes": {
-    "summary": "Forecast for the new home screen",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "Select the app to see the weather now and the next hours"
+      "Titles in the same type as on the home screen",
+      "More air on the page"
     ]
   }
 }

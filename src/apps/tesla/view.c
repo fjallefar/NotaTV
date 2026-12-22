@@ -775,7 +775,7 @@ void view_draw(TView *v) {
     TmState st = tm_state();
     if (v->car >= n) v->car = n > 0 ? n - 1 : 0;
     const TmCar *c = n ? &vbuf[v->car] : NULL;
-    text_draw(F_BOLD, 44, LEFT, 56, C_TEXT, AL_LEFT, c ? tm_car_name(c) : "Tesla");
+    text_draw(F_TITLE, 44, LEFT, 56, C_TEXT, AL_LEFT, c ? tm_car_name(c) : "Tesla");
     draw_topbar(NULL);
     draw_status(st, n > 0);
     if (c) {

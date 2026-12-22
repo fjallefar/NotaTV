@@ -1,6 +1,6 @@
 {
   "id": "music",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "api": 2,
   "name": "Music",
   "desc": "Play music from your phone via AirPlay",
@@ -23,9 +23,10 @@
   "order": 70,
   "default": true,
   "changes": {
-    "summary": "Cover art on the new home screen",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "Music shows the cover of the current track when available"
+      "Titles in the same type as on the home screen",
+      "Pictures fade into the system's own background"
     ]
   }
 }

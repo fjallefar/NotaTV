@@ -564,7 +564,7 @@ static void deck_rebuild(void) {
         h->subtitle = deck_strs[n_deck_strs++] = n_enabled() > 1 ? str_printf("%s · %s", ep ? it->title : (it->year ? it->year : ""), S[it->srv].name)
                                                                    : str_dup(ep ? it->title : it->year);
         /* the series'/movie's artwork, not an image from the episode */
-        h->image = deck_strs[n_deck_strs++] = img_url(it->srv, it->sart ? it->sart : it->art ? it->art : it->thumb, 1280, 720);
+        h->image = deck_strs[n_deck_strs++] = img_url(it->srv, it->sart ? it->sart : it->art ? it->art : it->thumb, 1920, 1080); /* fills the screen */
         h->key = deck_strs[n_deck_strs++] = str_printf("plex:%d:%s", it->srv, it->rating_key);
         h->progress = it->duration > 0 ? it->offset / it->duration : 0;
         h->logo = it->clogo ? deck_strs[n_deck_strs++] = logo_url(it->srv, it->clogo) : NULL;
@@ -1611,7 +1611,7 @@ static void link_draw(Screen *s) {
     draw_topbar("Plex");
     draw_icon(ICON_PLEX, UI_W / 2, 260, 110, RGB(229, 160, 13));
     if (l->step == 0) {
-        text_draw(F_BOLD, 44, UI_W / 2, 360, C_TEXT, AL_CENTER, T("Link your Plex account"));
+        text_draw(F_TITLE, 44, UI_W / 2, 360, C_TEXT, AL_CENTER, T("Link your Plex account"));
         text_draw(F_REG, 30, UI_W / 2, 430, C_TEXT2, AL_CENTER, T("Go to  plex.tv/link  on your phone or computer and enter the code:"));
         if (l->code[0]) {
             float w = 620;
@@ -1621,7 +1621,7 @@ static void link_draw(Screen *s) {
             text_draw(F_BOLD, 100, UI_W / 2, 535, C_TEXT, AL_CENTER, spaced);
         } else draw_spinner(UI_W / 2, 590, 30, C_TEXT);
     } else {
-        text_draw(F_BOLD, 44, UI_W / 2, 360, C_TEXT, AL_CENTER, T("Connecting to Plex"));
+        text_draw(F_TITLE, 44, UI_W / 2, 360, C_TEXT, AL_CENTER, T("Connecting to Plex"));
         draw_spinner(UI_W / 2, 500, 30, C_TEXT);
     }
     text_draw(F_REG, 26, UI_W / 2, 740, C_TEXT3, AL_CENTER, l->status);
@@ -1981,7 +1981,7 @@ static float draw_info(PItem *h, float hx, float hy, float a, int lines, bool co
     const char *name = ep && h->show ? h->show : h->title;
     float lh = compact ? 110 : 170, my = compact ? 128 : 196; /* logo height and metadata line */
     if (!lu || !draw_title_logo(lu, hx, hy, compact ? 480 : 640, lh, a))
-        text_draw_wrap(F_BOLD, compact ? 56 : 64, hx, hy + (compact ? 36 : 60), 1000, compact ? 1 : 2, 72, color_alpha(C_TEXT, a), name ? name : "");
+        text_draw_wrap(F_TITLE, compact ? 56 : 64, hx, hy + (compact ? 36 : 60), 1000, compact ? 1 : 2, 72, color_alpha(C_TEXT, a), name ? name : "");
     free(lu);
     char meta[300] = "";
     int dm = (int)(h->duration / 60);
@@ -2473,8 +2473,8 @@ static void browse_draw(Screen *s) {
             if (img_state(him) != IMG_READY) b->hero_fade = 0; /* the fade only starts when the image is ready */
             /* full-width backdrop behind the hero, fading out to the left and down */
             if (img_draw_cover(him, 0, -off * 0.5f, UI_W, 820, 0, a * b->hero_fade)) {
-                fill_hgrad(0, 0, UI_W * 0.75f, 820, RGBA(8, 9, 13, (uint8_t)(235 * a)), RGBA(8, 9, 13, 0));
-                fill_vgrad(0, 420 - off * 0.5f, UI_W, 400, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 255));
+                fill_hgrad(0, 0, UI_W * 0.75f, 820, bg_fade((235 * a) / 255.0f), bg_fade(0));
+                fill_vgrad(0, 420 - off * 0.5f, UI_W, 400, bg_fade(0), C_BG);
             }
             free(u);
             float hx = b->x0, hy = 200 - off;
@@ -2527,9 +2527,9 @@ static void browse_draw(Screen *s) {
             draw_background();
             if (b->prev_art && fa < 1) img_draw_cover(pi, 0, 0, UI_W, BG_H, 0, 1 - fa);
             img_draw_cover(ni, 0, 0, UI_W, BG_H, 0, fa);
-            fill_hgrad(0, 0, UI_W * 0.75f, BG_H, RGBA(8, 9, 13, 235), RGBA(8, 9, 13, 0));
+            fill_hgrad(0, 0, UI_W * 0.75f, BG_H, bg_fade(0.92f), bg_fade(0));
             /* faded down to the background's color at that height (draw_background is a gradient) */
-            fill_vgrad(0, BG_H - 330, UI_W, 330, RGBA(12, 14, 20, 0), RGBA(12, 14, 20, 255));
+            fill_vgrad(0, BG_H - 330, UI_W, 330, bg_fade(0), C_BG);
             layer_end(b->bgl);
             snprintf(b->bgl_key, sizeof b->bgl_key, "%s", lkey);
             b->bgl_fade = fa;
@@ -2888,13 +2888,13 @@ static void detail_draw(Screen *s) {
     Image *bg = img_get(u);
     free(u);
     if (img_draw_cover(bg, 0, 0, UI_W, UI_H, 0, 0.55f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, RGBA(8, 9, 13, 250), RGBA(8, 9, 13, 0));
-        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 240));
+        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
+        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, bg_fade(0), bg_fade(0.94f));
     }
     float x = 120, y = 220;
     if (it->subtitle && it->type && !strcmp(it->type, "episode"))
         text_draw(F_SEMI, 30, x, y - 50, C_TEXT2, AL_LEFT, it->subtitle);
-    text_draw_clip(F_BOLD, 68, x, y, 1300, C_TEXT, AL_LEFT, it->title);
+    text_draw_clip(F_TITLE, 68, x, y, 1300, C_TEXT, AL_LEFT, it->title);
     char meta[300] = "", dur[32];
     int o = 0;
     if (it->year) o = meta_add(meta, sizeof meta, o, "%s   ", it->year);
@@ -3238,8 +3238,8 @@ static void show_draw(Screen *s) {
         const char *art = bgi == info ? bgi->art : bgi->sart;
         char *u = img_url(sh->srv, art, 1920, 1080);
         if (img_draw_cover(img_get(u), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-            fill_hgrad(0, 0, UI_W * 0.8f, UI_H, RGBA(8, 9, 13, 250), RGBA(8, 9, 13, 0));
-            fill_vgrad(0, UI_H * 0.4f, UI_W, UI_H * 0.6f, RGBA(8, 9, 13, 0), RGBA(8, 9, 13, 245));
+            fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
+            fill_vgrad(0, UI_H * 0.4f, UI_W, UI_H * 0.6f, bg_fade(0), bg_fade(0.96f));
         }
         free(u);
     }

@@ -1,6 +1,6 @@
 {
   "id": "jellyfin",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "api": 2,
   "name": "Jellyfin",
   "desc": "Movies and shows from your Jellyfin server",
@@ -11,11 +11,11 @@
   "order": 30,
   "default": false,
   "changes": {
-    "summary": "Keeps your place, and plays whole lists",
+    "summary": "The same look as the rest of NotaTV",
     "points": [
-      "Back from a film: the home rows stay and the same title is selected",
-      "\"Play on\" from the phone plays the whole season or playlist, with next, previous and queue",
-      "Big libraries are ready for Channels much faster"
+      "Titles in the same type as on the home screen",
+      "Pictures fade into the system's own background",
+      "Sharper artwork on the home screen"
     ]
   }
 }

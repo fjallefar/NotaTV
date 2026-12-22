@@ -321,14 +321,11 @@ msgstr "Prøv igen"
 msgid "No connection to YouTube - check the network"
 msgstr "Ingen forbindelse til YouTube - tjek netværket"
 
-msgid "Rows load again after visiting a channel"
-msgstr "Rækkerne hentes igen efter et besøg på en kanal"
+msgid "The same look as the rest of NotaTV"
+msgstr "Samme udseende som resten af NotaTV"
 
-msgid "Home: rows that were still loading are fetched when you come back from a channel"
-msgstr "Hjem: rækker, der stadig blev hentet, kommer, når du går tilbage fra en kanal"
+msgid "Pictures fade into the system's own background"
+msgstr "Billeder glider over i systemets egen baggrund"
 
-msgid "Casting: Next on the last video no longer stops it"
-msgstr "Casting: Næste på den sidste video stopper den ikke længere"
-
-msgid "Casting: your answer to \"allow this phone\" always counts for the phone it was about"
-msgstr "Casting: dit svar på \"tillad denne telefon\" gælder altid den telefon, der blev spurgt om"
+msgid "Titles in the same type as on the home screen"
+msgstr "Overskrifter i samme skrift som på forsiden"
