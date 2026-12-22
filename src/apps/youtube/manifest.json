@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,10 +11,9 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "Resume from the home screen",
     "points": [
-      "Titles in the same type as on the home screen",
-      "Pictures fade into the system's own background"
+      "Go on with a video after Home. Turn it on under Settings → Home screen"
     ]
   }
 }

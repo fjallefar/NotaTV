@@ -39,6 +39,9 @@ msgstr "På denne dag"
 msgid "People"
 msgstr "Personer"
 
+msgid "Photos"
+msgstr "Billeder"
+
 msgid "Photos taken on this date in earlier years show up here."
 msgstr "Billeder taget på denne dato i tidligere år vises her."
 
@@ -78,8 +81,11 @@ msgstr "Du skal bruge din Immich-servers adresse og en API-nøgle (Immich → Ko
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
 
-msgid "Big libraries"
-msgstr "Store biblioteker"
+msgid "Photos on the home screen, if you want"
+msgstr "Billeder på forsiden, hvis du vil"
 
-msgid "Recent and people show all pictures instead of the first 250, albums up to 20,000"
-msgstr "Seneste og personer viser alle billeder i stedet for de første 250, album op til 20.000"
+msgid "Photos from this day in earlier years, or the newest"
+msgstr "Billeder fra denne dag i tidligere år, eller de nyeste"
+
+msgid "Off until you turn it on in the app's settings"
+msgstr "Slået fra, indtil du slår det til i appens indstillinger"

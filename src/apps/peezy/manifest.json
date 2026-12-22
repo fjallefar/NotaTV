@@ -1,6 +1,6 @@
 {
   "id": "peezy",
-  "version": "2.0.4",
+  "version": "2.0.5",
   "api": 2,
   "name": "Peezy",
   "desc": "Plex, Jellyfin and Emby in one app",
@@ -12,9 +12,11 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "Continue watching on the home screen",
     "points": [
-      "Titles in the same type as on the home screen"
+      "What you can continue from all your servers",
+      "Go on with a film after Home. Turn it on under Settings → Home screen",
+      "Less work for the graphics on pages with artwork"
     ]
   }
 }

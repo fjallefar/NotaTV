@@ -272,6 +272,18 @@ typedef struct {
     PlaySkip skip;         /* markers and "next episode" (rq->skip_info) */
     bool skip_ready;       /* skip is filled in (the thread is done) */
     bool skip_probed;
+    /* Home during a film: the home screen comes in over it (leave_tick) */
+    int leave;             /* LEAVE_*, 0 = no */
+    double leave_t;
+    int leave_step;
+    bool leave_ok, leave_hdr; /* the OSD script has cleared the picture; the TV is in HDR */
+    bool leave_now;        /* a key was pressed: no more waiting */
+    InputEvent leave_key;  /* ... and is for the home screen */
+    bool leave_hush, was_paused;
+    bool leave_soft;       /* the still comes from a second player */
+    bool seamless;         /* the home screen is on the picture: no fade to black */
+    int shot;              /* the answer to the screenshot: 1 ok, -1 failed */
+    char hwdec[32], gamma[24];
     int prompt;            /* button on screen: 0 none, 1 skip intro, 2 skip credits, 3 next episode */
     double prompt_to;      /* where the button leads: seconds, or -1 = the end (finish) */
 } MpvState;
@@ -379,6 +391,15 @@ int player_action(void) { return pact_result; }
 static bool sub_keyless_next, sub_keyless;
 void player_set_sub_keyless(bool on) { sub_keyless_next = on; }
 
+/* how the app plays this title again (player_set_again): for the next player_run */
+typedef struct { char app[40]; PlayAgain fn; double offset; } AgainReq;
+static AgainReq again_next, again_cur;
+void player_set_again(const char *app_id, PlayAgain fn, double offset) {
+    snprintf(again_next.app, sizeof again_next.app, "%s", app_id ? app_id : "");
+    again_next.fn = app_id ? fn : NULL;
+    again_next.offset = offset;
+}
+
 static cJSON *actions_json(void) {
     cJSON *a = cJSON_CreateArray();
     for (int i = 0; i < pact.n; i++) {
@@ -398,6 +419,7 @@ static void send_actions(void) {
     cJSON_Delete(a);
 }
 
+#define SHOT_ID 7001 /* the request id of the screenshot (leave_tick) */
 static char ipc_buf[65536];
 static size_t ipc_blen; /* reset with every new connection (no half line from the previous mpv) */
 static bool ipc_skip;   /* a line longer than the buffer: dropped up to its end */
@@ -423,6 +445,8 @@ static void ipc_read(MpvState *st, const PlayRequest *rq) {
                     if (!strcmp(nm, "time-pos") && cJSON_IsNumber(data)) st->pos = data->valuedouble;
                     else if (!strcmp(nm, "duration") && cJSON_IsNumber(data)) { st->dur = data->valuedouble; st->have_dur = true; }
                     else if (!strcmp(nm, "pause")) st->paused = cJSON_IsTrue(data);
+                    else if (!strcmp(nm, "hwdec-current")) snprintf(st->hwdec, sizeof st->hwdec, "%s", cJSON_IsString(data) ? data->valuestring : "");
+                    else if (!strcmp(nm, "video-params/gamma")) snprintf(st->gamma, sizeof st->gamma, "%s", cJSON_IsString(data) ? data->valuestring : "");
                     else if (!strcmp(nm, "eof-reached")) st->eof = cJSON_IsTrue(data);
                     else if (!strcmp(nm, "playlist-pos") && cJSON_IsNumber(data)) {
                         int p = data->valueint;
@@ -453,6 +477,7 @@ static void ipc_read(MpvState *st, const PlayRequest *rq) {
                             send_actions(); /* the label may have changed (e.g. Remove from favorites) */
                         } else st->action = idx + 1;
                     }
+                    else if (!strcmp(m, "notatv-leaving")) { st->leave_ok = true; st->leave_hdr = !strcmp(v, "1"); }
                     else if (!strcmp(m, "notatv-quality")) snprintf(st->quality, sizeof st->quality, "%s", v);
                     else if (!strcmp(m, "notatv-subsearch")) st->subsearch = true;
                     else if (!strcmp(m, "notatv-subpick")) st->subpick = atoi(v);
@@ -469,6 +494,9 @@ static void ipc_read(MpvState *st, const PlayRequest *rq) {
                 } else if (cJSON_IsString(ev) && strcmp(ev->valuestring, "end-file") == 0) {
                     cJSON *reason = cJSON_GetObjectItem(j, "reason");
                     if (cJSON_IsString(reason) && strcmp(reason->valuestring, "eof") == 0) st->eof = true;
+                } else if (cJSON_IsNumber(cJSON_GetObjectItem(j, "request_id")) && cJSON_GetObjectItem(j, "request_id")->valueint == SHOT_ID) {
+                    cJSON *err = cJSON_GetObjectItem(j, "error");
+                    st->shot = cJSON_IsString(err) && !strcmp(err->valuestring, "success") ? 1 : -1;
                 }
                 cJSON_Delete(j);
             }
@@ -575,8 +603,221 @@ static void free_args(char **argv) {
     free(argv);
 }
 
+/* ---------- Home during a film ----------
+   The film goes on while the home screen comes in over it, with the film as its background. After a moment it stops,
+   its last frame stays as the background, and "Continue" plays on from there (again.c). mpv keeps the display all the
+   time, so tvshell draws the home screen to a picture and the OSD script lays it over the video.
+   Only for titles whose app said how to play them again (player_set_again). */
+enum { LEAVE_NO, LEAVE_ASKED, LEAVE_FADE, LEAVE_HOLD, LEAVE_FREEZE };
+#define LEAVE_STEPS 7
+#define LEAVE_HOLD_S 2.5
+static uint8_t *leave_pic; /* the home screen, premultiplied BGRA */
+static struct { pid_t pid; char dir[64], path[64]; } still;
+
+static bool can_leave(const PlayRequest *rq, const MpvState *st) {
+    return again_cur.fn && !rq->is_live && st->have_dur && st->pos + again_cur.offset > 30 && st->dur - st->pos > 30 &&
+           st->scrub < 0 && cfg_int("home_film", 0);
+}
+static void leave_start(MpvState *st) {
+    st->leave = LEAVE_ASKED;
+    st->leave_t = app_time();
+    st->leave_ok = st->leave_now = st->leave_hush = false;
+    st->leave_key = (InputEvent){0};
+    st->leave_step = st->shot = 0;
+    st->leave_soft = !strncmp(st->hwdec, "drm", 3) || !strcmp(st->gamma, "pq"); /* see still_spawn */
+    st->was_paused = st->paused;
+    st->prompt = 0;
+    CMD("script-message", "notatv-leave");
+}
+
+/* The last frame. mpv can save it when the decoder's pictures are ordinary memory. HEVC on the Pi is not: its frames are
+   in the video chip's own column layout. Then a second mpv decodes the key frame nearest to it in software. (Not to
+   JPEG: mpv gets the colours of HDR wrong there.) */
+static void still_spawn(const PlayRequest *rq, double pos) {
+    static int k;
+    snprintf(still.dir, sizeof still.dir, "/tmp/notatv-frame-%d", ++k);
+    char **a = NULL;
+    int n = 0;
+    static const char *const fixed[] = {"mpv", "--no-config", "--no-terminal", "--hwdec=no", "--aid=no", "--sid=no", "--sub-auto=no",
+        "--vo=image", "--vo-image-format=png", "--vo-image-png-compression=1", "--frames=1", "--hr-seek=no", "--load-scripts=no",
+        "--vd-lavc-skiploopfilter=all", "--vf=scale=1920:-2", "--network-timeout=8"};
+    add_arg(&a, &n, fixed[0]);
+    for (size_t i = 1; i < SDL_arraysize(fixed); i++) add_arg(&a, &n, fixed[i]);
+    char t[128];
+    snprintf(t, sizeof t, "--vo-image-outdir=%s", still.dir);
+    add_arg(&a, &n, t);
+    snprintf(t, sizeof t, "--start=%.1f", pos);
+    add_arg(&a, &n, t);
+    bool ytdl = false;
+    for (int i = 0; rq->extra && rq->extra[i]; i++) /* what it takes to open the address: logins */
+        if (!strncmp(rq->extra[i], "--http-", 7) || !strncmp(rq->extra[i], "--ytdl", 6) || !strncmp(rq->extra[i], "--user-agent", 12) ||
+            !strncmp(rq->extra[i], "--referrer", 10)) { add_arg(&a, &n, rq->extra[i]); ytdl |= !strncmp(rq->extra[i], "--ytdl", 6); }
+    if (!ytdl) add_arg(&a, &n, "--ytdl=no");
+    add_arg(&a, &n, "--");
+    add_arg(&a, &n, rq->url);
+    still.pid = fork();
+    if (still.pid == 0) {
+        int dn = open("/dev/null", O_RDWR);
+        dup2(dn, 0); dup2(dn, 1); dup2(dn, 2);
+        setsid();
+        if (nice(5) == -1) { /* the film comes first */ }
+        execvp("mpv", a);
+        _exit(127);
+    }
+    free_args(a);
+}
+static void still_drop(void) {
+    if (still.pid > 0) { int s; proc_stop(still.pid, &s, 300); }
+    still.pid = 0;
+    if (still.dir[0]) { wipe_dir(still.dir); rmdir(still.dir); still.dir[0] = 0; }
+    still.path[0] = 0;
+}
+
+/* lay the home screen over the film, a of 0..1 there */
+static void leave_show(double a, int step) {
+    static int k;
+    char path[64];
+    snprintf(path, sizeof path, "/tmp/notatv-home-%d.bgra", k ^= 1);
+    unlink(path); /* mpv may still have the old one mapped */
+    size_t n = (size_t)1920 * 1080 * 4;
+    int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    FILE *f = fd >= 0 ? fdopen(fd, "wb") : NULL;
+    static uint8_t row[1920 * 4 * 8];
+    unsigned m = (unsigned)(a * 256 + .5);
+    for (size_t i = 0; f && i < n; i += sizeof row) {
+        for (size_t j = 0; j < sizeof row; j++) row[j] = (uint8_t)(leave_pic[i + j] * m >> 8);
+        if (fwrite(row, 1, sizeof row, f) != sizeof row) break;
+    }
+    if (f) fclose(f);
+    media_share_tmp();
+    char s[8];
+    snprintf(s, sizeof s, "%d", step);
+    CMD("script-message", "notatv-home", path, s);
+}
+static void leave_clean(void) {
+    free(leave_pic);
+    leave_pic = NULL;
+    unlink("/tmp/notatv-home-0.bgra");
+    unlink("/tmp/notatv-home-1.bgra");
+}
+/* not after all: back into the film (stay), or the ordinary way out */
+static void leave_cancel(MpvState *st, bool stay) {
+    if (st->leave > LEAVE_ASKED) app_over_end(true);
+    if (stay) CMD("script-message", "notatv-stay");
+    still_drop();
+    leave_clean();
+    again_forget(NULL);
+    st->leave = LEAVE_NO;
+}
+static void leave_remember(const PlayRequest *rq, const MpvState *st, const char *pic) {
+    again_set(again_cur.app, again_cur.fn, again_cur.offset + st->pos, again_cur.offset + st->dur, rq->title, rq->subtitle, pic);
+}
+
+static void leave_tick(const PlayRequest *rq, MpvState *st, bool *quit) {
+    double now = app_time(), t = now - st->leave_t;
+    switch (st->leave) {
+    case LEAVE_ASKED:
+        if (!st->leave_ok && t < .5) return;
+        leave_remember(rq, st, NULL);
+        st->leave = LEAVE_FADE; /* app_over_end is needed from here on */
+        if (!app_over_begin(st->leave_hdr) || !app_over_picture(&leave_pic)) {
+            leave_cancel(st, false);
+            *quit = true;
+            input_push(A_HOME, 0, false);
+            return;
+        }
+        if (st->leave_soft) still_spawn(rq, st->pos + (st->paused ? 0 : LEAVE_HOLD_S));
+        st->leave_t = app_time();
+        return;
+    case LEAVE_FADE:
+        if (t < st->leave_step * .06) return;
+        st->leave_step++;
+        leave_show(1 - pow(1 - (double)st->leave_step / LEAVE_STEPS, 2), st->leave_step);
+        if (st->leave_step == LEAVE_STEPS) { st->leave = LEAVE_HOLD; st->leave_t = app_time(); }
+        return;
+    case LEAVE_HOLD: {
+        double hold = st->was_paused ? .3 : LEAVE_HOLD_S;
+        if (!st->leave_hush && !st->was_paused && t > hold - .45) { st->leave_hush = true; CMD("script-message", "notatv-hush"); }
+        if (t < hold && !st->leave_now) return;
+        CMD("set", "pause", "yes");
+        st->leave = LEAVE_FREEZE;
+        st->leave_t = now;
+        if (st->leave_soft) return;
+        again_still_path(still.path, sizeof still.path);
+        cJSON *o = cJSON_CreateObject(), *a = cJSON_AddArrayToObject(o, "command");
+        const char *const args[] = {"screenshot-to-file", still.path, "video"};
+        for (int i = 0; i < 3; i++) cJSON_AddItemToArray(a, cJSON_CreateString(args[i]));
+        cJSON_AddNumberToObject(o, "request_id", SHOT_ID);
+        char *s = cJSON_PrintUnformatted(o);
+        ipc_send(s);
+        free(s);
+        cJSON_Delete(o);
+        return;
+    }
+    case LEAVE_FREEZE: {
+        bool got = false;
+        if (st->leave_soft) {
+            int s;
+            if (still.pid > 0 && waitpid(still.pid, &s, WNOHANG) != still.pid && t < 2) return;
+            char src[96], dst[64];
+            snprintf(src, sizeof src, "%s/00000001.png", still.dir);
+            again_still_path(dst, sizeof dst);
+            got = again_still_convert(src, dst, !strcmp(st->gamma, "pq"));
+            if (got) snprintf(still.path, sizeof still.path, "%s", dst);
+            else SDL_Log("home over film: no still from the second player");
+        } else {
+            if (!st->shot && t < 1.5) return;
+            got = st->shot == 1 && access(still.path, R_OK) == 0;
+            if (!got) { /* a decoder whose pictures mpv cannot read */
+                SDL_Log("home over film: no screenshot (%s)", st->hwdec);
+                unlink(still.path);
+                still_spawn(rq, st->pos);
+                st->leave_soft = true;
+                st->leave_t = now;
+                return;
+            }
+        }
+        leave_remember(rq, st, got ? still.path : NULL); /* without a still the app's own artwork is shown */
+        still.path[0] = 0;
+        still_drop();
+        leave_clean();
+        st->leave = LEAVE_NO;
+        app_over_end(false);
+        st->seamless = true;
+        *quit = true;
+        input_push(A_HOME, 0, false);
+        if (st->leave_key.a) input_push(st->leave_key.a, st->leave_key.ch, false);
+        return;
+    }
+    }
+}
+/* a key while the home screen comes in; false = not for us */
+static bool leave_press(MpvState *st, const InputEvent *ev) {
+    switch (ev->a) {
+    case A_VOLUP: case A_VOLDOWN: case A_MUTE: return false;
+    case A_OK: case A_PLAY: case A_PLAYPAUSE: /* "Continue": the film never stopped */
+        if (!ev->repeat && st->leave < LEAVE_FREEZE) {
+            leave_cancel(st, true);
+            if (st->was_paused) CMD("set", "pause", "no");
+        }
+        return true;
+    default:
+        if (ev->repeat) return true;
+        st->leave_now = true;
+        if (ev->a != A_HOME && ev->a != A_BACK && ev->a != A_STOP) st->leave_key = *ev;
+        return true;
+    }
+}
+
+static void go_home(const PlayRequest *rq, MpvState *st, bool *quit) {
+    if (can_leave(rq, st)) { leave_start(st); return; }
+    *quit = true;
+    input_push(A_HOME, 0, false);
+}
+
 static void handle_action(const InputEvent *ev, const PlayRequest *rq, MpvState *st, bool *quit,
                           char *digits, double *digit_t) {
+    if (st->leave && leave_press(st, ev)) return;
     if (st->menu) { /* the menu in mpv is controlled with the arrow keys */
         const char *k = NULL;
         switch (ev->a) {
@@ -586,7 +827,7 @@ static void handle_action(const InputEvent *ev, const PlayRequest *rq, MpvState 
         case A_RIGHT: k = "right"; break;
         case A_OK: k = ev->repeat ? NULL : "ok"; break;
         case A_BACK: case A_MENU: k = "back"; break;
-        case A_HOME: *quit = true; input_push(A_HOME, 0, false); return;
+        case A_HOME: st->menu = false; go_home(rq, st, quit); return;
         default: break;
         }
         if (k) CMD("script-message", "notatv-key", k);
@@ -602,7 +843,7 @@ static void handle_action(const InputEvent *ev, const PlayRequest *rq, MpvState 
     case A_PLAY: CMD("set", "pause", "no"); CMD("script-message", "notatv-show"); break;
     case A_PAUSE: CMD("set", "pause", "yes"); CMD("script-message", "notatv-show"); break;
     case A_BACK: case A_STOP: *quit = true; break;
-    case A_HOME: *quit = true; input_push(A_HOME, 0, false); break;
+    case A_HOME: go_home(rq, st, quit); break;
     case A_LEFT:
         if (!rq->is_live) scrub(st, -1, false);
         else CMD("script-message", "notatv-show");
@@ -786,6 +1027,7 @@ PlayResult player_run(const PlayRequest *rq) {
         r.cancelled = true;
         pact_next.n = 0; /* its menu items are not for the next playback */
         sub_keyless_next = false;
+        again_next.fn = NULL;
         return r;
     }
     active = true;
@@ -793,6 +1035,9 @@ PlayResult player_run(const PlayRequest *rq) {
     pact_next.n = 0;
     sub_keyless = sub_keyless_next;
     sub_keyless_next = false;
+    again_cur = again_next;
+    again_next.fn = NULL;
+    again_forget(NULL); /* something else plays now */
     pact_result = 0;
     audio_bg_take();
     char *qmusic = str_printf("%s/music", helper_path()), *qm = shell_quote(qmusic);
@@ -976,6 +1221,8 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             ipc_send("{\"command\":[\"observe_property\",3,\"pause\"]}");
             ipc_send("{\"command\":[\"observe_property\",4,\"eof-reached\"]}");
             ipc_send("{\"command\":[\"observe_property\",5,\"playlist-pos\"]}");
+            ipc_send("{\"command\":[\"observe_property\",6,\"hwdec-current\"]}");
+            ipc_send("{\"command\":[\"observe_property\",7,\"video-params/gamma\"]}");
         }
         bool quit = false;
         double last_prog = app_time();
@@ -987,7 +1234,7 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             int nf = input_fds(fds, 38);
             for (int i = 0; i < nf; i++) pfd[i] = (struct pollfd){fds[i], POLLIN, 0};
             if (ipc_fd >= 0) pfd[nf++] = (struct pollfd){ipc_fd, POLLIN, 0};
-            poll(pfd, nf, st.zap >= 0 ? 15 : 100); /* channel change: on time for the fade */
+            poll(pfd, nf, st.zap >= 0 || st.leave ? 15 : 100); /* channel change: on time for the fade */
             if (ipc_fd >= 0) ipc_read(&st, rq);
             phone_state_play(rq->title, rq->subtitle, st.pos, st.dur, st.paused, rq->is_live); /* only copied */
             /* markers and next episode: fetched in a thread (a slow server must not freeze the keys) */
@@ -1001,7 +1248,7 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
                 st.skip = skipjob.out;
                 st.skip_ready = true;
             }
-            if (st.skip_ready) skip_update(&st);
+            if (st.skip_ready && !st.leave) skip_update(&st);
             input_poll();
             if (!input_evdev_active()) { /* PC development: SDL events (mpv has its own window) */
                 SDL_Event e;
@@ -1010,6 +1257,7 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             InputEvent ev;
             /* stop at quit: Home is pushed back for the menus after playback - draining on would take it again forever */
             while (!quit && input_next(&ev)) handle_action(&ev, rq, &st, &quit, digits, &digit_t);
+            if (st.leave && !quit) leave_tick(rq, &st, &quit);
             if (rq->tick) rq->tick(rq->ud);
             app_background_tick(true); /* jobs, phone page, Bluetooth, App Store installs keep running */
             { /* mpv as the user media (media_user=1): files rewritten during playback (channels) stay readable for it */
@@ -1052,8 +1300,11 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
                 user_quit = true;
                 /* the picture fades to black before mpv closes (the UI fades in from black afterwards) */
                 double t_quit = app_time();
-                CMD("script-message", "notatv-fadeout");
-                usleep(260000);
+                if (st.leave) leave_cancel(&st, false); /* stopped by something else meanwhile */
+                if (!st.seamless) {
+                    CMD("script-message", "notatv-fadeout");
+                    usleep(260000);
+                }
                 CMD("quit");
                 /* give mpv time, otherwise kill it */
                 for (int i = 0; i < 40 && waitpid(pid, &status, WNOHANG) == 0; i++) usleep(50000);
@@ -1105,6 +1356,7 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             }
             if (waitpid(pid, &status, WNOHANG) == pid) pid = -1;
         }
+        if (st.leave) { leave_cancel(&st, false); input_push(A_HOME, 0, false); } /* mpv ended while the home screen came in */
         if (skipjob.running) { SDL_WaitThread(skipjob.t, NULL); skipjob.running = false; } /* rq->ud outlives it */
         if (subjob.running) { /* rq->ud must outlive the thread */
             SDL_WaitThread(subjob.t, NULL);

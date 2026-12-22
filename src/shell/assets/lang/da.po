@@ -106,6 +106,12 @@ msgstr "Alle indstillinger, logins og playlister slettes, og boksen genstarter."
 msgid "Allow"
 msgstr "Tillad"
 
+msgid "Home during a film: it goes on behind the home screen for a moment and then waits there, ready to continue. Off: it stops at once"
+msgstr "Hjem under en film: Den kører videre bag forsiden et øjeblik og venter så der, klar til at fortsætte. Fra: Den stopper med det samme"
+
+msgid "Keep the film on the home screen"
+msgstr "Behold filmen på forsiden"
+
 msgid "Not supported by the display"
 msgstr "Understøttes ikke af skærmen"
 
@@ -567,6 +573,12 @@ msgstr "Derefter  "
 
 msgid "Next episode"
 msgstr "Næste afsnit"
+
+msgid "Show"
+msgstr "Vis"
+
+msgid "Show on the home screen"
+msgstr "Vis på forsiden"
 
 msgid "Skip credits"
 msgstr "Spring rulletekster over"
@@ -1092,6 +1104,12 @@ msgstr "Onsdag"
 
 msgid "Welcome to NotaTV"
 msgstr "Velkommen til NotaTV"
+
+msgid "What you can continue or what is new in the app, when it is in focus on the home screen. Off: only its name and picture"
+msgstr "Det du kan fortsætte med, eller det nye i appen, når den er i fokus på forsiden. Fra: kun navn og billede"
+
+msgid "Where you left it"
+msgstr "Her slap du"
 
 msgid "Who is the box talking to?"
 msgstr "Hvem taler boksen med?"

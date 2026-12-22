@@ -35,6 +35,9 @@ static int ext_cfg_gen; /* changed from outside (phone page) */
 static char ip_str[64] = "";
 static double ip_checked = -100;
 static bool screensaver;
+/* the change from a film to the home screen (app_over_end) */
+static bool home_only;   /* draw the home screen alone, whatever app is still open (it closes in a moment) ... */
+static double home_only_t; /* ... at most a second from here */
 static double ss_t;
 static float ss_fade; /* 0..1: the screensaver's alpha, glides in and out */
 
@@ -331,13 +334,14 @@ void app_replace(Screen *s, Screen *with) {
 }
 
 void app_home(void) {
-    if (depth > 1) snapshot_close();
+    if (depth > 1 && !home_only) snapshot_close();
     while (depth > 1) {
         Screen *s = stack[--depth];
         destroy_screen(s);
     }
     Screen *t = app_top();
     if (t && t->resume) t->resume(t);
+    if (home_only) home_show_again();
 }
 
 /* ---------- a new HDMI signal: does the TV show it? ----------
@@ -564,9 +568,90 @@ bool app_video_suspend(void) {
     return true;
 }
 
+/* ---------- the home screen over a running film ----------
+   Home during a film (player.c, leave_tick): mpv has the display and goes on playing, with the home screen drawn here
+   laid over it. For that a renderer without a display is made. When the film stops, the home screen with the film's
+   last frame is put in the console framebuffer, which the kernel shows until the UI has the display again. */
+static bool over_own;    /* the renderer was made for this */
+static bool over_hdr;
+static bool over_renderer(bool hdr) {
+    double t0 = app_time();
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER, "offscreen", SDL_HINT_OVERRIDE);
+    gfx_set_hdr(over_hdr = hdr);
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO)) {
+        win = SDL_CreateWindow("NotaTV", UI_W, UI_H, 0);
+        ren = win ? SDL_CreateRenderer(win, "opengles2") : NULL;
+    }
+    if (!ren || !gfx_init(ren, UI_W, UI_H)) {
+        SDL_Log("home over film: no renderer (%s)", SDL_GetError());
+        video_quit();
+        return false;
+    }
+    SDL_Log("home over film: renderer after %.0f ms", (app_time() - t0) * 1000);
+    return true;
+}
+bool app_over_begin(bool hdr) {
+    over_own = !ren;
+    if (over_own && (!target_mode || !over_renderer(hdr))) return false;
+    home_show_again();
+    home_over(true);
+    return true;
+}
+bool app_over_picture(uint8_t **bgra) {
+    *bgra = NULL;
+    SDL_Texture *t = NULL, *was = SDL_GetRenderTarget(ren);
+    double t0 = app_time();
+    if (!tx_make(&t)) return false;
+    do { /* the small pictures are read from files in the background */
+        jobs_pump();
+        gfx_frame_begin();
+        SDL_SetRenderTarget(ren, t);
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 0);
+        SDL_RenderClear(ren);
+        draw_screens(0, 0);
+        SDL_FlushRenderer(ren);
+        if (home_pictures_there()) break;
+        SDL_Delay(8);
+    } while (app_time() - t0 < 1.5);
+    /* once more: a letter drawn for the first time is there from the next frame */
+    gfx_frame_begin();
+    SDL_SetRenderTarget(ren, t);
+    SDL_RenderClear(ren);
+    draw_screens(0, 0);
+    SDL_Surface *s = SDL_RenderReadPixels(ren, NULL), *c = s ? SDL_ConvertSurface(s, SDL_PIXELFORMAT_BGRA32) : NULL;
+    SDL_SetRenderTarget(ren, was);
+    SDL_DestroyTexture(t);
+    if (c && c->w == UI_W && c->h == UI_H && (*bgra = malloc((size_t)UI_W * UI_H * 4)))
+        for (int y = 0; y < UI_H; y++) memcpy(*bgra + (size_t)y * UI_W * 4, (uint8_t *)c->pixels + (size_t)y * c->pitch, UI_W * 4);
+    SDL_DestroySurface(c);
+    SDL_DestroySurface(s);
+    SDL_Log("home over film: picture after %.0f ms", (app_time() - t0) * 1000);
+    return *bgra != NULL;
+}
+void app_over_end(bool stay) {
+    home_over(false);
+    if (!stay) {
+        home_only = true;
+        home_only_t = app_time();
+        /* the TV leaves HDR with the film: the picture that stays is in the UI's own colours */
+        bool hdr = hdr_cfg("hdr_always", 0);
+        if (over_own && ren && hdr != over_hdr) { video_quit(); over_renderer(hdr); }
+        if (over_own && ren) {
+            home_show_again();
+            ui_dim = 0;
+            do { jobs_pump(); draw_frame(); SDL_FlushRenderer(ren); SDL_Delay(4); }
+            while (!home_backdrop_there() && app_time() - home_only_t < 1);
+            snapshot_to_fbdev();
+        }
+    }
+    if (over_own && ren) video_quit();
+    over_own = false;
+}
+
 static double resume_t; /* when the UI came back after playback: the first frame after it is logged */
 void app_video_resume(void) {
-    ui_dim = 1; /* fades in from black */
+    ui_dim = home_only ? 0 : 1; /* fades in from black, or goes on from the picture that is there (app_over_end) */
+    home_only_t = app_time();
     close_t = 0;
     for (int i = 0; i < 20; i++) {
         double t0 = app_time();
@@ -1205,6 +1290,7 @@ static void draw_frame(void) {
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
     SDL_RenderClear(ren);
     if (screensaver && ss_fade >= 0.999f) { draw_screensaver(1); notify_draw(); return; }
+    if (home_only) { draw_screens(0, 0); return; }
     background_prepare();
     int top = depth - 1;
     Screen *ts = stack[top];
@@ -1391,6 +1477,8 @@ int main(int argc, char **argv) {
                 }
                 kbar.focus = false; /* other keys (e.g. color keys) go to the screen as usual */
             }
+            /* the key that ended the film: the home screen is there already, with the film in focus */
+            if (home_only && ev.a == A_HOME) { app_home(); continue; }
             bool used = t && t->input && t->input(t, &ev);
             if (!used && bar && ev.a == A_DOWN) { kbar.focus = true; kbar.sel = 0; continue; }
             if (!used && ev.a == A_HOME) app_home();
@@ -1438,6 +1526,10 @@ int main(int argc, char **argv) {
         frame_no++;
         draw_frame();
         draw_ms_sum += (app_time() - t_draw) * 1000;
+        if (home_only) { /* back from a film: nothing is shown before the picture that is on screen can be drawn */
+            if (!(depth == 1 && home_backdrop_there()) && app_time() - home_only_t < 1) { SDL_Delay(4); continue; }
+            home_only = false;
+        }
         const char *shot = script_shot();
         if (shot) {
             SDL_Surface *sf = SDL_RenderReadPixels(ren, NULL);

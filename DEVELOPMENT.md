@@ -68,6 +68,8 @@ error or undefined behaviour. On GitHub it only runs by hand (Actions > Test, `.
 - Use `ui_focus_under` and `ui_focus_over` on artwork and `draw_selection` with `C_INK` for text lists. Move the selection with `slide_to`. Use `bg_fade()` for a picture that fades into the background, never a typed-in near-black.
 - Use `draw_panel` for overlays, `choice_open` for choices and `app_toast` for short messages. Keep the player (`notatv-osd.lua`, colours in ASS byte order), the start-up picture (`splash.c`) and the phone page in sync.
 - Use `app_set_panel` for what an app tells on the home screen.
+- Paint a full-screen picture and its shading once, into a layer (`Backdrop` in `tv.h`), never picture plus gradients every frame. `show_fps=1` in `notatv.conf` logs how many times each pixel is painted (*overdraw*). Keep it under 3.
+- Home during a film: `player.c` (LEAVE_*) draws the home screen over the film through mpv, then freezes its last frame. `again.c` remembers what to continue.
 - Keep animation short and reuse cached shadows and layers. Track existing app colour literals with `python3 scripts/ui-colors.py`.
 - README pictures and video: `scripts/readme-media.sh`, and `scripts/readme-room.py` for the living room in Blender.
 

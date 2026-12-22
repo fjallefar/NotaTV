@@ -537,6 +537,14 @@ static char *jf_sub_fetch(void *ud, int idx) {
     return file;
 }
 
+/* Home during a film or episode: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static JItem again_it;
+static void jf_play_chain(const JItem *it, bool resume, JItem *back);
+static void jf_again(double pos) {
+    again_it.pos = pos;
+    jf_play_chain(&again_it, true, NULL);
+}
+
 /* true = played to the end (or "Next episode" was pressed). watched (optional): counted as watched. next (optional):
    receives the next episode when it is known, also when playback was stopped early. */
 static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
@@ -585,6 +593,12 @@ static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
     rq.media_w = ts.w;
     report("/Sessions/Playing", c.id, rq.start, false);
     if (player_set_sub_keyless && rq.sub_search) player_set_sub_keyless(true); /* the server searches (NotaTV 1.0.34+) */
+    if (player_set_again && rq.skip_info) { /* not trailers */
+        JItem k = jitem_copy(j);
+        jitem_free(&again_it);
+        again_it = k;
+        player_set_again("jellyfin", jf_again, 0);
+    }
     PlayResult res = player_run(&rq);
     jsub_clear(); /* the player has waited for its subtitle thread */
     /* the video never started (could not be loaded, or Back while loading): report the position it had, never 0 -
@@ -674,10 +688,8 @@ typedef struct {
     double hero_t;
     float hero_fade;
     char foc_key[80];
-    char *foc_art, *prev_art;
-    Layer *bgl;
-    char bgl_key[100];
-    float bgl_fade;
+    char *foc_art;
+    Backdrop bg;
     int gen;           /* jf_play_gen when the home rows were fetched */
     bool stale;        /* something was marked watched/unwatched since then */
 } Jf;
@@ -1265,8 +1277,7 @@ static void jf_destroy(Screen *s) {
     Jf *v = s->st;
     free_rows(v);
     free(v->foc_art);
-    free(v->prev_art);
-    layer_free(v->bgl);
+    backdrop_free(&v->bg);
     for (int i = 0; i < v->n_libs; i++) { free(v->libs[i].id); free(v->libs[i].name); }
     if (live == v) live = NULL;
     free(v);
@@ -1321,7 +1332,6 @@ static void jf_update(Screen *s, float dt) {
         if (v->hero && !v->side.open && app_time() - v->hero_t > 12) { v->hero_idx++; v->hero_t = app_time(); v->hero_fade = 0; }
         v->hero_fade = anim_to(v->hero_fade, 1, dt, 6);
     }
-    if (focus_on(v)) v->hero_fade = anim_to(v->hero_fade, 1, dt, 7);
     v->sy = anim_to(v->sy, ty, dt, 12);
     for (int r = 0; r < v->n_rows; r++) {
         float iw = row_iw(&v->rows[r]), target = 0;
@@ -1401,12 +1411,10 @@ static void draw_focus(Jf *v, float x0, bool rail) {
     JItem *h = &v->rows[v->row].it[v->col];
     char key[80];
     snprintf(key, sizeof key, "%s", h->id);
-    if (strcmp(key, v->foc_key)) { /* new title in focus: the old backdrop fades out, the new one in */
+    if (strcmp(key, v->foc_key)) { /* new title in focus: its backdrop fades in over the old one */
         snprintf(v->foc_key, sizeof v->foc_key, "%s", key);
-        free(v->prev_art);
-        v->prev_art = v->foc_art;
+        free(v->foc_art);
         v->foc_art = backdrop_url(h, 1280);
-        v->hero_fade = 0;
     }
     JRow *cr = &v->rows[v->row];
     for (int d = -2; d <= 3; d++)
@@ -1415,26 +1423,7 @@ static void draw_focus(Jf *v, float x0, bool rail) {
         int r = v->row + d;
         if (r >= 0 && r < v->n_rows && v->rows[r].n) prefetch_bg(&v->rows[r].it[0]);
     }
-    Image *ni = v->foc_art ? img_get(v->foc_art) : NULL, *pi = v->prev_art ? img_get(v->prev_art) : NULL;
-    bool ready = ni && img_state(ni) == IMG_READY;
-    if (!ready) v->hero_fade = 0;
-    float fa = v->hero_fade;
-    /* the backdrop is drawn into a layer and only redrawn when the title or the fade changes */
-    if (!v->bgl) { v->bgl = layer_new(UI_W, UI_H); layer_set_opaque(v->bgl, true); }
-    char lkey[100];
-    snprintf(lkey, sizeof lkey, "%s|%d", v->foc_key, ready);
-    bool settled = fa > 0.995f && v->bgl_fade > 0.995f;
-    if ((!layer_valid(v->bgl) || strcmp(lkey, v->bgl_key) || !settled) && layer_begin(v->bgl)) {
-        draw_background();
-        if (pi && fa < 1) img_draw_cover(pi, 0, 0, UI_W, BG_H, 0, 1 - fa);
-        if (ni) img_draw_cover(ni, 0, 0, UI_W, BG_H, 0, fa);
-        fill_hgrad(0, 0, UI_W * 0.75f, BG_H, bg_fade(0.92f), bg_fade(0));
-        fill_vgrad(0, BG_H - 330, UI_W, 330, bg_fade(0), C_BG);
-        layer_end(v->bgl);
-        snprintf(v->bgl_key, sizeof v->bgl_key, "%s", lkey);
-        v->bgl_fade = fa;
-    }
-    layer_draw(v->bgl, 0, 0, 1);
+    backdrop_shelf(&v->bg, v->foc_art, BG_H);
     if (!rail) draw_jinfo(h, x0, 130, 1, 2, true);
 }
 
@@ -1733,6 +1722,7 @@ typedef struct {
     int btn, scol, ecol;
     float ssx, esx;
     int gen; /* jf_play_gen when the episodes were fetched */
+    Backdrop bg;
 } JDetail;
 static JDetail *sheet_jd; /* the series page whose sheet is open (cleared when the page closes) */
 static JDetail *live_d;
@@ -1858,6 +1848,7 @@ static void jd_destroy(Screen *s) {
     JDetail *d = s->st;
     if (live_d == d) live_d = NULL;
     jf_gen++; /* pending replies must not write into the freed page */
+    backdrop_free(&d->bg);
     jitem_free(&d->it);
     row_free(&d->eps);
     free(d->sidx);
@@ -1991,12 +1982,8 @@ static void youtube_trailer(const JItem *it) {
 static void jd_draw(Screen *s) {
     JDetail *d = s->st;
     JItem *it = &d->it;
-    draw_background();
     char *bu = backdrop_url(it, 1920);
-    if (img_draw_cover(img_get(bu), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
-        fill_vgrad(0, UI_H * 0.4f, UI_W, UI_H * 0.6f, bg_fade(0), bg_fade(0.96f));
-    }
+    backdrop_page(&d->bg, bu);
     free(bu);
     float x = 120;
     const JItem *fe = d->series && d->focus == 2 && d->ecol < d->n_sidx ? &d->eps.it[d->sidx[d->ecol]] : NULL;

@@ -204,6 +204,7 @@ void layer_end(Layer *l);
 void layer_draw(Layer *l, float x, float y, float alpha);
 void layer_set_opaque(Layer *l, bool on); /* the layer covers everything: drawn without blending */
 void layer_free(Layer *l);
+NOTA_NEW bool layer_resume(Layer *l); /* draw more on top of what is in the layer already, until layer_end */
 /* OLED burn-in protection that glides: drawing (screen coordinates, inside the area) until gfx_drift_end is shown moved
    by (ox, oy), fractions of a pixel too. Not nested; false = draw as usual */
 NOTA_NEW bool gfx_drift_begin(float x, float y, float w, float h);
@@ -341,6 +342,12 @@ NOTA_NEW int player_action(void); /* after player_run: the item that stopped pla
 /* The app's sub_search also works without an OpenSubtitles key (its server searches, e.g. Plex/Jellyfin), for the
    next player_run only: the menu then searches instead of saying a key is needed. */
 NOTA_NEW void player_set_sub_keyless(bool on);
+/* "Continue" on the home screen: how to play this title again from pos (seconds), for the next player_run only. With it,
+   Home during a film keeps the film as the home screen's background, frozen where you left it, until something else is
+   opened (again.c). again runs on the main thread long after player_run has returned: the app keeps what it needs itself
+   (a copy of the item). offset is added to the player's position (a transcoded stream that starts in the middle). */
+typedef void (*PlayAgain)(double pos);
+NOTA_NEW void player_set_again(const char *app_id, PlayAgain again, double offset);
 /* Video in the UI (libmpv): drawn by the app like an image, e.g. a camera's popup window - the menus stay on screen
    (no handing the display to mpv). opts: NULL-terminated mpv options "name=value" (e.g. "rtsp-transport=tcp").
    vview_state: 0 starting, 1 pictures, -1 ended or failed (then vview_close it). vview_draw fits the video into the
@@ -498,6 +505,8 @@ enum {
     APP_SYSTEM = 1,      /* part of the system: always installed, not in the App Store (Settings, App Store) */
     APP_DEFAULT_OFF = 2, /* not installed from the start */
     APP_ROW_LOGOS = 4,   /* the home row shows logos on a light surface (channel logos) */
+    APP_ROW_ASK = 8,     /* personal pictures: the home row is off until it is turned on in the app's settings */
+    APP_ROW_OPENS = 16,  /* OK on an item of the home row opens a page: the button says "Show", not "Play" */
 };
 typedef struct NotaApp {
     int api;                   /* NOTA_API when the app was built */
@@ -830,10 +839,42 @@ void idle_sleep_tick(bool playing); /* automatic sleep after cfg auto_sleep hour
 
 /* Shared data for the home screen */
 struct HomeItem { char *title, *subtitle, *image, *key; double progress; char *logo; /* title logo (PNG) */ };
+/* a home row that owns its texts, for NotaApp.row */
+typedef struct { HomeItem it[16]; int n; } HomeRow;
+static inline void home_row_clear(HomeRow *r) {
+    for (int i = 0; i < r->n; i++) { HomeItem *h = &r->it[i]; free(h->title); free(h->subtitle); free(h->image); free(h->key); free(h->logo); }
+    memset(r, 0, sizeof *r);
+}
+static inline HomeItem *home_row_add(HomeRow *r, const char *title, const char *subtitle, const char *image, const char *key, double progress) {
+    if (r->n >= (int)(sizeof r->it / sizeof r->it[0])) return NULL;
+    HomeItem *h = &r->it[r->n++];
+    *h = (HomeItem){str_dup(title), str_dup(subtitle), str_dup(image), str_dup(key), progress, NULL};
+    return h;
+}
+/* the app's row on the home screen: cfg home_row_<id> (ui_home.c). An older NotaTV does not know APP_ROW_ASK and shows
+   every row: an app with that flag leaves its row empty when this is NULL */
+NOTA_NEW bool home_row_on(const NotaApp *a);
 void wipe_file(const char *path);        /* overwrite (small files) and delete */
 void wipe_dir(const char *dir);          /* everything in a folder */
 void wipe_session_traces(void);          /* /tmp leftovers: mpv log, image cache */
 void media_share_tmp(void);              /* mpv as the user media (media_user=1): /tmp files it reads get group media */
+/* again.c: the film you left with Home */
+typedef struct { char app[40]; PlayAgain fn; double pos, dur; char *title, *subtitle, *still; } Again; /* still: its last frame, NULL = none */
+const Again *again_get(void);            /* NULL = none */
+void again_set(const char *app, PlayAgain fn, double pos, double dur, const char *title, const char *subtitle, const char *still);
+void again_forget(const char *app);      /* NULL = whatever it is */
+void again_play(void);
+void again_still_path(char *out, size_t n); /* a new name for a still */
+/* its frame by other means: a second mpv decodes the nearest key frame in software (see player.c) */
+bool again_still_convert(const char *src, const char *dst, bool hdr);
+/* main.c: the home screen over a running film */
+bool app_over_begin(bool hdr);           /* a renderer without the display, when the player has it */
+bool app_over_picture(uint8_t **bgra);   /* the home screen, see-through (UI_W x UI_H, premultiplied, malloc'ed) */
+void app_over_end(bool stay);            /* stay: back into the film */
+void home_over(bool on);                 /* ui_home.c: draw without the background */
+bool home_pictures_there(void);          /* the small pictures are loaded and drawn */
+bool home_backdrop_there(void);
+void home_show_again(void);              /* focus on the film you left */
 void home_hidden_forget(const char *app); /* what was removed from the home row (NULL = all apps) */
 void subs_forget(void);
 
@@ -846,6 +887,113 @@ static inline void ui_focus_under(float x, float y, float w, float h, float r, f
 static inline void ui_focus_over(float x, float y, float w, float h, float r, float f) {
     if (focus_over) focus_over(x, y, w, h, r, f);
     else if (f > 0.5f) stroke_rrect(x - 4, y - 4, w + 8, h + 8, r + 4, 4, C_FOCUS);
+}
+
+/* ---------- The picture behind a page ----------
+   A film's artwork (or an app's photograph) with its shading over the whole screen. The Pi 4's GPU is limited by how many
+   pixels are painted, so each picture is painted with its shading ONCE, into a layer. A page then costs one full-screen
+   picture per frame, and two while one picture fades into the next. Use it for every page with a picture behind it.
+   Inline, so an app that uses it also runs on an older NotaTV. Zero it before use, backdrop_free when the page closes.
+     key    what the picture is; a new key fades over to the new picture as soon as it is loaded
+     paint  paints the whole screen, opaque. im is NULL when there is no picture, or it could not be fetched
+     empty  shown until there is a first picture; alpha 0 = the page background
+   Returns true when the picture on screen belongs to key. */
+typedef void (*BackdropPaint)(Image *im, void *ud);
+typedef struct {
+    Layer *shown, *under;  /* the picture, and what it fades in over */
+    bool has_under;
+    char key[600], want[600];
+    double want_t, t0;     /* when want came, when the fade began */
+    float hold;            /* set by the page: seconds a key must stay before the picture follows (quick browsing) */
+    bool cut;              /* set by the page: the next picture is there at once, no fade */
+} Backdrop;
+#define BACKDROP_FADE 0.5
+static inline float backdrop_fade(const Backdrop *b) { /* 0..1, fast first */
+    float left = 1 - (float)((app_time() - b->t0) / BACKDROP_FADE);
+    return left <= 0 ? 1 : left >= 1 ? 0 : 1 - left * left * left;
+}
+static inline void backdrop_empty(Color empty) {
+    if (empty.a) fill_rect(0, 0, UI_W, UI_H, empty);
+    else draw_background();
+}
+static inline bool backdrop_draw(Backdrop *b, const char *key, Image *im, BackdropPaint paint, void *ud, Color empty) {
+    ImgState st = img_state(im);
+    char k[600];
+    snprintf(k, sizeof k, "%d%s", st != IMG_FAILED, key);
+    if (strcmp(k, b->want)) { memcpy(b->want, k, sizeof k); b->want_t = app_time(); }
+    bool there = layer_valid(b->shown), same = there && !strcmp(k, b->key);
+    /* drawn outside the screen: true once the picture is on the GPU (a big one gets there over a few frames) */
+    if (!same && (!there || app_time() - b->want_t >= b->hold) &&
+        (st == IMG_FAILED || (st == IMG_READY && img_draw_cover(im, 0, UI_H, UI_W, UI_H, 0, 0)))) {
+        float f = backdrop_fade(b);
+        bool again = b->cut || !strcmp(k, b->key); /* the layers were lost (the display was given to the player): no fade */
+        if (there && f < 1) { /* in the middle of a fade: what is on screen now is what the next one fades in over */
+            if (!b->under) { b->under = layer_new(UI_W, UI_H); layer_set_opaque(b->under, true); }
+            bool old = b->has_under && layer_valid(b->under);
+            if (old ? layer_resume && layer_resume(b->under) : layer_begin(b->under)) {
+                if (!old) backdrop_empty(empty);
+                layer_draw(b->shown, 0, 0, f);
+                layer_end(b->under);
+                b->has_under = true;
+            }
+        } else {
+            Layer *l = b->under;
+            b->under = b->shown;
+            b->shown = l;
+            b->has_under = there;
+        }
+        if (!b->shown) { b->shown = layer_new(UI_W, UI_H); layer_set_opaque(b->shown, true); }
+        if (layer_begin(b->shown)) {
+            paint(st == IMG_READY ? im : NULL, ud);
+            layer_end(b->shown);
+            memcpy(b->key, k, sizeof k);
+            b->t0 = app_time() - (again ? BACKDROP_FADE : 0);
+            b->cut = false;
+            there = same = true;
+        } else there = false;
+    }
+    float f = there ? backdrop_fade(b) : 0;
+    if (f < 1) {
+        if (b->has_under && layer_valid(b->under)) layer_draw(b->under, 0, 0, 1);
+        else backdrop_empty(empty);
+    }
+    if (f > 0) layer_draw(b->shown, 0, 0, f);
+    return same;
+}
+/* forget the pictures (another account): the next one comes in over empty */
+static inline void backdrop_reset(Backdrop *b) {
+    layer_free(b->shown);
+    layer_free(b->under);
+    b->shown = b->under = NULL;
+    b->has_under = false;
+    b->key[0] = b->want[0] = 0;
+}
+#define backdrop_free backdrop_reset
+
+/* The page of one film or series: the artwork dimmed, dark at the left and at the bottom where the texts are */
+static inline void backdrop_page_paint(Image *im, void *ud) {
+    (void)ud;
+    if (!im) { draw_background(); return; }
+    fill_rect(0, 0, UI_W, UI_H, C_BG);
+    img_draw_cover(im, 0, 0, UI_W, UI_H, 0, .5f);
+    fill_hgrad(0, 0, UI_W * .8f, UI_H, bg_fade(.98f), bg_fade(0));
+    fill_vgrad(0, UI_H * .45f, UI_W, UI_H * .55f, bg_fade(0), bg_fade(.95f));
+}
+static inline void backdrop_page(Backdrop *b, const char *url) {
+    backdrop_draw(b, url ? url : "", url && *url ? img_get(url) : NULL, backdrop_page_paint, NULL, RGBA(0, 0, 0, 0));
+}
+/* Above rows of films: the artwork of the one in focus in the top h pixels, gone where the rows begin */
+static inline void backdrop_shelf_paint(Image *im, void *ud) {
+    float h = *(const float *)ud;
+    draw_background();
+    if (!im) return;
+    img_draw_cover(im, 0, 0, UI_W, h, 0, 1);
+    fill_hgrad(0, 0, UI_W * .75f, h, bg_fade(.92f), bg_fade(0));
+    fill_vgrad(0, h - 330, UI_W, 330, bg_fade(0), C_BG);
+}
+static inline void backdrop_shelf(Backdrop *b, const char *url, float h) {
+    b->hold = .1f;
+    backdrop_draw(b, url ? url : "", url && *url ? img_get(url) : NULL, backdrop_shelf_paint, &h, RGBA(0, 0, 0, 0));
 }
 
 #endif

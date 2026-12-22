@@ -3,6 +3,9 @@ msgid ""
 msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 
+msgid "Continue watching"
+msgstr "Fortsæt med at se"
+
 msgid "No titles in your subscription"
 msgstr "Ingen titler i dit abonnement"
 
@@ -308,8 +311,11 @@ msgstr "Søg…"
 msgid "Clear history"
 msgstr "Ryd historik"
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
+msgid "Continue watching on the home screen"
+msgstr "Fortsæt med at se på forsiden"
 
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
+msgid "What you can continue on TV 2 Play"
+msgstr "Det du kan fortsætte med på TV 2 Play"
+
+msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
+msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"

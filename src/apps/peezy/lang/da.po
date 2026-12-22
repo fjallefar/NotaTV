@@ -36,6 +36,9 @@ msgstr "Samlinger"
 msgid "Continue Watching"
 msgstr "Fortsæt med at se"
 
+msgid "Continue watching"
+msgstr "Fortsæt med at se"
+
 msgid "Could not get your servers from plex.tv"
 msgstr "Kunne ikke hente dine servere fra plex.tv"
 
@@ -483,8 +486,14 @@ msgstr "Kvalitet: %s"
 msgid "Warning: this connection is not encrypted"
 msgstr "Advarsel: forbindelsen er ikke krypteret"
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
+msgid "Continue watching on the home screen"
+msgstr "Fortsæt med at se på forsiden"
 
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
+msgid "What you can continue from all your servers"
+msgstr "Det du kan fortsætte med fra alle dine servere"
+
+msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
+msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"
+
+msgid "Less work for the graphics on pages with artwork"
+msgstr "Mindre arbejde for grafikken på sider med billeder"

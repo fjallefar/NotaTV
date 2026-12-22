@@ -1066,6 +1066,11 @@ static bool plex_surround_param(const PSrv *sv, const PItem *it, const char *q, 
     return true;
 }
 
+/* Home during a film or episode: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static PItem again_it;
+static void plex_play_chain(PItem *it, double start, PItem *back);
+static void plex_again(double pos) { plex_play_chain(&again_it, pos, NULL); }
+
 /* true = played to the end (or "Next episode" was pressed). watched (optional): counted as watched. next (optional):
    receives the next episode when it is known, also when playback was stopped early. */
 static bool plex_play(PItem *it, double start, bool *watched, PItem *next) {
@@ -1149,6 +1154,12 @@ static bool plex_play(PItem *it, double start, bool *watched, PItem *next) {
         if (it->full) rq.media_hdr = direct && it->hdr ? 2 : 1;
         rq.media_w = direct ? it->width : 0;
         if (player_set_sub_keyless && !is_extra) player_set_sub_keyless(true); /* the server searches (NotaTV 1.0.34+) */
+        if (player_set_again && !is_extra) {
+            PItem c = pitem_copy(it);
+            pitem_free(&again_it);
+            again_it = c;
+            player_set_again("plex", plex_again, pu.offset);
+        }
         PlayResult res = player_run(&rq);
         psub_clear(); /* the player has waited for its subtitle thread */
         for (int i = 0; i < ne; i++) free(extra[i]);
@@ -1940,10 +1951,8 @@ typedef struct {
     double hero_t;     /* last switched (automatic rotation) */
     float hero_fade;   /* 0..1 for crossfade on change */
     char foc_key[64];  /* "focus" style: the title in focus and the previous backdrop (crossfade) */
-    char *foc_art, *prev_art;
-    Layer *bgl;        /* backdrop + gradients, only redrawn when they change */
-    char bgl_key[80];
-    float bgl_fade;
+    char *foc_art;
+    Backdrop bg;
     /* search: all servers' results are gathered and ranked (best match first) */
     char *query;
     PItem *sres;
@@ -2320,8 +2329,7 @@ static void browse_destroy(Screen *s) {
     for (int i = 0; i < b->n_libs; i++) pitem_free(&b->libs[i]);
     free(b->libs);
     free(b->foc_art);
-    free(b->prev_art);
-    layer_free(b->bgl);
+    backdrop_free(&b->bg);
     free(b);
     free(s);
 }
@@ -2400,7 +2408,6 @@ static void browse_update(Screen *s, float dt) {
         if (b->hero && !b->side.open && app_time() - b->hero_t > 12) { b->hero_idx++; b->hero_t = app_time(); b->hero_fade = 0; }
         b->hero_fade = anim_to(b->hero_fade, 1, dt, 6);
     }
-    if (focus_on(b)) b->hero_fade = anim_to(b->hero_fade, 1, dt, 7);
     if (ty < 0) ty = 0;
     b->scroll_y = restoring ? ty : anim_to(b->scroll_y, ty, dt, 12);
     /* If several key repeats arrive in one frame, keep at least half the tile in view. */
@@ -2443,7 +2450,7 @@ static void draw_item(PItem *it, float x, float y, float w, float h, bool f, boo
 
 static void browse_draw(Screen *s) {
     Browse *b = s->st;
-    /* focus style: the whole backdrop is in the layer (bgl) - saves a full-screen draw */
+    /* focus style: the backdrop covers the whole screen */
     bool bg_in_layer = focus_on(b) && b->row < b->n_rows && b->col < b->rows[b->row].n;
     if (!bg_in_layer) draw_background();
     if (b->is_home) draw_topbar(NULL);
@@ -2498,12 +2505,10 @@ static void browse_draw(Screen *s) {
         PItem *h = &b->rows[b->row].items[b->col];
         char key[64];
         snprintf(key, sizeof key, "%d:%s", h->srv, h->rating_key ? h->rating_key : "");
-        if (strcmp(key, b->foc_key)) { /* new title in focus: the old backdrop fades out, the new one in */
+        if (strcmp(key, b->foc_key)) { /* new title in focus: its backdrop fades in over the old one */
             snprintf(b->foc_key, sizeof b->foc_key, "%s", key);
-            free(b->prev_art);
-            b->prev_art = b->foc_art;
+            free(b->foc_art);
             b->foc_art = bg_url(h);
-            b->hero_fade = 0;
         }
         /* the neighbors in the row and the same position in the rows above/below */
         Row *cr = &b->rows[b->row];
@@ -2513,28 +2518,8 @@ static void browse_draw(Screen *s) {
             int r = b->row + d;
             if (r >= 0 && r < b->n_rows && b->rows[r].n) prefetch_bg(&b->rows[r].items[0]);
         }
-        Image *ni = img_get(b->foc_art), *pi = img_get(b->prev_art);
-        bool ready = img_state(ni) == IMG_READY;
-        if (!ready) b->hero_fade = 0; /* the fade only starts when the image is ready */
-        float fa = b->hero_fade;
-        /* the backdrop ends (fully faded out) above the rows, so no image lies behind the tiles and their text.
-           It is drawn into a layer and only redrawn when the title or the fade changes */
-        if (!b->bgl) { b->bgl = layer_new(UI_W, UI_H); layer_set_opaque(b->bgl, true); }
-        char lkey[80];
-        snprintf(lkey, sizeof lkey, "%s|%d", b->foc_key, ready);
-        bool settled = fa > 0.995f && b->bgl_fade > 0.995f;
-        if ((!layer_valid(b->bgl) || strcmp(lkey, b->bgl_key) || !settled) && layer_begin(b->bgl)) {
-            draw_background();
-            if (b->prev_art && fa < 1) img_draw_cover(pi, 0, 0, UI_W, BG_H, 0, 1 - fa);
-            img_draw_cover(ni, 0, 0, UI_W, BG_H, 0, fa);
-            fill_hgrad(0, 0, UI_W * 0.75f, BG_H, bg_fade(0.92f), bg_fade(0));
-            /* faded down to the background's color at that height (draw_background is a gradient) */
-            fill_vgrad(0, BG_H - 330, UI_W, 330, bg_fade(0), C_BG);
-            layer_end(b->bgl);
-            snprintf(b->bgl_key, sizeof b->bgl_key, "%s", lkey);
-            b->bgl_fade = fa;
-        }
-        layer_draw(b->bgl, 0, 0, 1);
+        /* it ends (fully faded out) above the rows, so no image lies behind the tiles and their text */
+        backdrop_shelf(&b->bg, b->foc_art, BG_H);
         if (!rail) draw_info(h, b->x0, 130, 1, 2, true);
         y += FOCUS_H;
     }
@@ -2764,6 +2749,7 @@ typedef struct {
     int sel;
     int gen; /* play_gen when the item was fetched: fetched again after a playback or a watched mark */
     Req *req, *ereq;
+    Backdrop bg;
 } Detail;
 static Detail *live_pdetail;
 
@@ -2834,6 +2820,7 @@ static void detail_leave(Screen *s) {
 
 static void detail_destroy(Screen *s) {
     Detail *d = s->st;
+    backdrop_free(&d->bg);
     pitem_free(&d->it);
     if (d->has_trailer) pitem_free(&d->trailer);
     free(d);
@@ -2883,14 +2870,9 @@ static int meta_add(char *m, size_t n, int o, const char *fmt, ...) {
 static void detail_draw(Screen *s) {
     Detail *d = s->st;
     PItem *it = &d->it;
-    draw_background();
     char *u = img_url(it->srv, it->art, 1920, 1080);
-    Image *bg = img_get(u);
+    backdrop_page(&d->bg, u);
     free(u);
-    if (img_draw_cover(bg, 0, 0, UI_W, UI_H, 0, 0.55f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
-        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, bg_fade(0), bg_fade(0.94f));
-    }
     float x = 120, y = 220;
     if (it->subtitle && it->type && !strcmp(it->type, "episode"))
         text_draw(F_SEMI, 30, x, y - 50, C_TEXT2, AL_LEFT, it->subtitle);
@@ -3031,6 +3013,7 @@ typedef struct {
     float sx_s, sx_e;
     Req *req, *ereq;
     int gen;
+    Backdrop bg;
 } Show;
 static Show *sheet_show; /* the series page whose sheet is open (cleared when the page closes) */
 
@@ -3126,6 +3109,7 @@ static void show_leave(Screen *s) {
 static void show_destroy(Screen *s) {
     Show *sh = s->st;
     if (sheet_show == sh) sheet_show = NULL;
+    backdrop_free(&sh->bg);
     if (sh->have_show) pitem_free(&sh->show);
     for (int i = 0; i < sh->n_eps; i++) pitem_free(&sh->eps[i]);
     free(sh->eps);
@@ -3232,17 +3216,10 @@ static void show_draw(Screen *s) {
     Show *sh = s->st;
     PItem *info = sh->have_show ? &sh->show : NULL;
     PItem *fe = sh->row == 2 && sh->esel < sh->n_sidx ? &sh->eps[sh->sidx[sh->esel]] : NULL;
-    draw_background();
     const PItem *bgi = info ? info : sh->n_eps ? &sh->eps[0] : NULL;
-    if (bgi) {
-        const char *art = bgi == info ? bgi->art : bgi->sart;
-        char *u = img_url(sh->srv, art, 1920, 1080);
-        if (img_draw_cover(img_get(u), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-            fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
-            fill_vgrad(0, UI_H * 0.4f, UI_W, UI_H * 0.6f, bg_fade(0), bg_fade(0.96f));
-        }
-        free(u);
-    }
+    char *bu = bgi ? img_url(sh->srv, bgi == info ? bgi->art : bgi->sart, 1920, 1080) : NULL;
+    backdrop_page(&sh->bg, bu);
+    free(bu);
     float x = 120;
     /* top: the series, or the episode in focus */
     if (fe) {

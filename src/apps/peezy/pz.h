@@ -134,6 +134,7 @@ enum { PZ_ST_PLAYING, PZ_ST_PAUSED, PZ_ST_STOPPED, PZ_ST_STARTED };
 typedef struct {
     /* home rows of one server: continue, next episodes, recently added per library */
     int (*rows)(const PzServer *s, int si, PzRow **out);
+    int (*cont)(const PzServer *s, int si, PzItem **out); /* only what you can continue (NotaTV's home screen) */
     int (*libraries)(const PzServer *s, int si, PzLib **out);
     int (*items)(const PzServer *s, int si, const PzLib *lib, const PzQuery *q, PzItem **out, int *total);
     /* genres of a library: title = the name, id = the filter value (PzQuery.genre), thumb = a 16:9 picture or NULL */
@@ -209,6 +210,7 @@ typedef struct { PzServer s[PZ_MAX_SRV]; int n; int err[PZ_MAX_SRV]; } PzSnap; /
 void pz_snap(PzSnap *sn);
 /* home rows of every enabled server, merged: "Continue watching" across servers (newest first, copies folded) */
 int pz_home(PzSnap *sn, PzRow **out);
+int pz_continue(PzSnap *sn, PzItem **out); /* only "Continue watching" */
 int pz_search_all(PzSnap *sn, const char *q, PzRow **out); /* one row per kind (movies, shows, episodes, people) */
 int pz_libraries_all(PzSnap *sn, PzLib **out);
 
@@ -249,6 +251,12 @@ bool pz_jf_plain(const char *in); /* the address is plain http on a host that is
 /* ---------- pz_play.c ---------- */
 extern int pz_play_gen;  /* counted up after every playback (rows are fetched again) */
 void pz_play_item(const PzItem *it, bool resume);
+
+/* ---------- pz_home.c: the row on NotaTV's home screen ---------- */
+void pz_row_refresh(void);
+int pz_row(HomeItem **items);
+void pz_row_open(const HomeItem *it, int idx);
+void pz_row_clear(void);
 void pz_play_free(PzPlay *p);
 /* the settings (Settings -> Apps -> Peezy; cfg keys pz_quality, pz_tracks) */
 int pz_quality_height(const char *q); /* "Original" -> 0, "1080p" -> 1080 ... */
@@ -270,16 +278,17 @@ typedef struct {
     int row, col[64];
     float sx[64], slide;
     float x0, scale;       /* left edge of the cards; 1 = home, 0.8 = a library's Recommended tab */
-    char spot_key[160], want_key[160], *spot_art, *prev_art;
+    char spot_key[160], want_key[160], *spot_art;
     PzItem spot;
     bool has_spot;
     double spot_t;
-    float spot_fade;
+    Backdrop bg;
 } PzRail;
 void pz_rail_init(PzRail *r, float x0, float scale);
 void pz_rail_set(PzRail *r, PzRow *rows, int n);   /* takes the rows; the focus stays on the same row and title */
 void pz_rail_clear(PzRail *r);
 void pz_rail_update(PzRail *r, float dt);
+void pz_paint_backdrop(Image *im, void *ud);         /* BackdropPaint: Peezy's scrims, also for the title pages */
 void pz_rail_draw_bg(PzRail *r);                    /* the spotlight's backdrop and scrims (or the plain background) */
 void pz_rail_draw(PzRail *r, bool focus);           /* the info block and the rail */
 PzItem *pz_rail_focused(PzRail *r);

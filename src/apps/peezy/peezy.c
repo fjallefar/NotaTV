@@ -10,7 +10,7 @@ static void peezy_init(void) {
     pz_url_apply(); /* makes its lock now, on the main thread */
 }
 
-static void peezy_forget(void) { pz_forget(); }
+static void peezy_forget(void) { pz_row_clear(); pz_forget(); }
 
 static void act_accounts(void) { app_push(pz_accounts_screen()); }
 static void act_libraries(void) { app_push(pz_manage_libs_screen()); }
@@ -38,4 +38,8 @@ const NotaApp nota_app = {
     .forget = peezy_forget,
     .settings = peezy_settings,
     .n_settings = (int)(sizeof peezy_settings / sizeof peezy_settings[0]),
+    .row_title = N_("Continue watching"),
+    .row = pz_row,
+    .row_refresh = pz_row_refresh,
+    .row_open = pz_row_open,
 };

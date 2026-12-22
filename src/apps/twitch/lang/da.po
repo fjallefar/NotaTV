@@ -12,6 +12,9 @@ msgstr "%d.%03d seere"
 msgid "%d viewers"
 msgstr "%d seere"
 
+msgid "Live now"
+msgstr "Live nu"
+
 msgid "Login expired - sign in again"
 msgstr "Login er udløbet - log ind igen"
 
@@ -156,8 +159,8 @@ msgstr "Kvalitet: %s"
 msgid "Menu and search"
 msgstr "Menu og søg"
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
+msgid "Live channels on the home screen"
+msgstr "Livekanaler på forsiden"
 
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
+msgid "The channels you follow that are live now"
+msgstr "De kanaler du følger, som er live nu"

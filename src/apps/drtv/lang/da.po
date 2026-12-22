@@ -207,11 +207,8 @@ msgstr "Login afbrudt"
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
+msgid "Resume from the home screen"
+msgstr "Fortsæt fra forsiden"
 
-msgid "Sharper artwork on the home screen"
-msgstr "Skarpere billeder på forsiden"
-
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
+msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
+msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"

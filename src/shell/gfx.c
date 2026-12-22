@@ -73,7 +73,6 @@ void gfx_overdraw(double *solid, double *tex, double *grid) {
 }
 #define RGEO(t, v, nv, ...) (st_geom++, bt_note(t), od_geom((t) ? OD_TEX : OD_SOLID, v, nv), SDL_RenderGeometry(R, t, v, nv, __VA_ARGS__))
 #define RTEX(t, src, dst) (bt_note(t), od_rect(OD_TEX, dst), SDL_RenderTexture(R, t, src, dst))
-#define RTEX9(t, src, a, b, c, d, sc, dst) (bt_note(t), od_rect(OD_9GRID, dst), SDL_RenderTexture9Grid(R, t, src, a, b, c, d, sc, dst))
 int gfx_batches(void) { int b = st_batch; st_batch = 0; return b; }
 /* every text atlas has a white 4 x 4 block at (0,0). A solid fill right after text from that atlas is drawn with the
    atlas and the white block instead of no texture - same picture, but SDL can put the fill and the text around it into
@@ -406,6 +405,32 @@ static SDL_Texture *shadow_tex_ex(int r, int sp, bool white) {
 }
 static SDL_Texture *shadow_tex(int r, int sp) { return shadow_tex_ex(r, sp, false); }
 
+/* a nine-slice frame: the corners and the edges, not the middle. The middle lies inside the box the shadow or the glow
+   belongs to, which is painted over it anyway - on a big panel that was a third of the screen painted for nothing. middle: with small corners
+   the shadow falls further down than they reach, so the middle can be seen below the box */
+static void tex_frame(SDL_Texture *t, float x, float y, float w, float h, float c, bool middle, Color col) {
+    float tw = 1, th = 1;
+    SDL_GetTextureSize(t, &tw, &th);
+    float px[4] = {x, x + c, x + w - c, x + w}, py[4] = {y, y + c, y + h - c, y + h};
+    float pu[4] = {0, c / tw, 1 - c / tw, 1}, pv[4] = {0, c / th, 1 - c / th, 1};
+    SDL_FColor fc = fcol(col);
+    SDL_Vertex v[16];
+    int idx[54], n = 0;
+    for (int j = 0; j < 4; j++)
+        for (int i = 0; i < 4; i++) v[j * 4 + i] = (SDL_Vertex){{px[i], py[j]}, fc, {pu[i], pv[j]}};
+    for (int j = 0; j < 3; j++)
+        for (int i = 0; i < 3; i++) {
+            if (i == 1 && j == 1 && !middle) continue;
+            int a = j * 4 + i, q[6] = {a, a + 1, a + 5, a, a + 5, a + 4};
+            memcpy(&idx[n], q, sizeof q);
+            n += 6;
+        }
+    st_geom++;
+    bt_note(t);
+    od_area[OD_9GRID] += (double)w * h - (middle ? 0 : (double)(w - 2 * c) * (h - 2 * c));
+    SDL_RenderGeometry(R, t, v, 16, idx, n);
+}
+
 /* a soft colored glow around a rounded rectangle (centered, not dropped like the shadow) */
 void draw_glow(float x, float y, float w, float h, float r, float spread, Color c, float alpha) {
     int ri = (int)roundf(r), si = (int)roundf(spread);
@@ -413,11 +438,8 @@ void draw_glow(float x, float y, float w, float h, float r, float spread, Color 
     if (!t) return;
     float cc = (float)(ri + si);
     SDL_FRect d = {x - si, y - si + spread * 0.2f, w + 2 * si, h + 2 * si};
-    Color o = out_col(c);
-    SDL_SetTextureColorMod(t, o.r, o.g, o.b);
-    SDL_SetTextureAlphaModFloat(t, alpha > 1 ? 1 : alpha);
-    st_geom++;
-    RTEX9(t, NULL, cc, cc, cc, cc, 1.0f, &d);
+    c.a = 255;
+    tex_frame(t, d.x, d.y, d.w, d.h, cc, spread * 0.2f > ri, color_alpha(c, alpha));
 }
 
 void draw_shadow(float x, float y, float w, float h, float r, float spread, float alpha) {
@@ -426,9 +448,7 @@ void draw_shadow(float x, float y, float w, float h, float r, float spread, floa
     if (t) {
         float c = (float)(ri + si);
         SDL_FRect d = {x - si, y - si + spread * 0.35f, w + 2 * si, h + 2 * si};
-        SDL_SetTextureAlphaModFloat(t, alpha);
-        st_geom++;
-        RTEX9(t, NULL, c, c, c, c, 1.0f, &d);
+        tex_frame(t, d.x, d.y, d.w, d.h, c, spread * 0.35f > ri, color_alpha(RGB(0, 0, 0), alpha));
         return;
     }
     const int layers = 6;
@@ -480,6 +500,12 @@ bool layer_begin(Layer *l) {
     bt_break(), SDL_SetRenderTarget(R, l->tex);
     SDL_SetRenderDrawColor(R, 0, 0, 0, 0);
     SDL_RenderClear(R);
+    return true;
+}
+bool layer_resume(Layer *l) {
+    if (!R || !layer_valid(l)) return false;
+    l->prev = SDL_GetRenderTarget(R);
+    bt_break(), SDL_SetRenderTarget(R, l->tex);
     return true;
 }
 void layer_end(Layer *l) { bt_break(), SDL_SetRenderTarget(R, l->prev); }

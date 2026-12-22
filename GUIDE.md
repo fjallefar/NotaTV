@@ -46,12 +46,16 @@ The TV's own remote works over HDMI-CEC. Everything can be done with **the arrow
 - In Live TV, ↑/↓ or CH± changes channel, and → opens the menu.
 - Game streaming is the exception: the arrows, OK and Back go to the game, so 🔴 Red opens the menu (a controller quits with Select + Start + LB + RB).
 
-**Home screen** · Choose between two layouts under *Settings → Home screen → Layout*. Both show the same thing: the app in focus fills the screen with its picture and tells you something, like what you can continue, the electricity price for the next 24 hours, the car's battery or the weather for the next hours. When there is no data, you see what the app does. The pictures on Cameras and Immich are illustrations. Nobody sees your camera feed or photo library on the home screen.
+**Home screen** · Choose between two layouts under *Settings → Home screen → Layout*. Both show the same thing: the app in focus fills the screen with its picture and tells you something, like what you can continue, the electricity price for the next 24 hours, the car's battery or the weather for the next hours. When there is no data, you see what the app does. The pictures on Cameras and Immich are illustrations. Your camera feed is never on the home screen, and your photos only if you turn it on.
 
 - **List:** the apps are down the left side. ↑ and ↓ move through them, and with more than seven apps the list goes round. → goes to the *Continue* button, and ← opens the control center.
 - **Grid:** six apps in a row. The arrows move between them. ↑ from the top row goes to the *Continue* button, and ↑ again opens the control center.
 
 Press OK to open the app. On the *Continue* button, OK starts the title, and ← and → go through the others. The car, the electricity price and the weather are also in the line by the clock.
+
+**What the apps show** (from 1.0.46): *Settings → Apps → the app → Show on the home screen* turns it on or off for each app. Plex, Jellyfin, Peezy, TV 2 Play and others show what you can continue, Twitch the channels you follow that are live, and Seerr and Flimmer your requests. Immich shows photos from this day in earlier years, or the newest. It is off until you turn it on.
+
+**Home during a film** (from 1.0.46, off until you turn it on): with *Settings → Home screen → Keep the film on the home screen* turned on, the film goes on behind the home screen for a moment and then stops as its background. OK on *Continue* goes on from the same spot. Opening another app lets go of it, and what you have watched is saved as usual. Live TV and the first and last 30 seconds stop at once.
 
 Use *Edit home screen* in the control center to rearrange apps. Press OK to pick up the highlighted app, move it with the arrows and press OK to put it down. Back exits editing.
 

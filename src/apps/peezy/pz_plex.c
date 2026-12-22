@@ -221,6 +221,13 @@ static int hubs(const PzServer *s, int si, const char *path, PzRow **out) {
     return n;
 }
 static int p_rows(const PzServer *s, int si, PzRow **out) { return hubs(s, si, "/hubs?count=20&includeImages=1&includeGuids=1", out); }
+static int p_cont(const PzServer *s, int si, PzItem **out) {
+    *out = NULL;
+    cJSON *j = sget(s, "/library/onDeck?includeImages=1&includeGuids=1", NULL);
+    int n = parse_list(s, si, cJSON_GetObjectItem(mc(j), "Metadata"), out, 0);
+    cJSON_Delete(j);
+    return n;
+}
 static int p_lib_rows(const PzServer *s, int si, const PzLib *lib, PzRow **out) {
     char *path = str_printf("/hubs/sections/%s?count=20&includeImages=1&includeGuids=1", lib->id);
     int n = hubs(s, si, path, out);
@@ -765,7 +772,7 @@ static char *p_sub_fetch(const PzServer *s, const PzItem *it, const PzSubHit *hi
     return file;
 }
 
-const PzBackend pz_plex_backend = {p_rows, p_libraries, p_items, p_genres, p_children, p_full, p_search,
+const PzBackend pz_plex_backend = {p_rows, p_cont, p_libraries, p_items, p_genres, p_children, p_full, p_search,
                                    p_play, p_progress, p_mark, p_cast, p_lib_rows, p_collections, p_playlists, p_letters,
                                    p_related, p_extras, p_tracks, p_set_tracks, p_sub_search, p_sub_fetch};
 

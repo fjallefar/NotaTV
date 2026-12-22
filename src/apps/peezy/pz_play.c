@@ -285,6 +285,13 @@ static void on_skip(void *ud, PlaySkip *out) {
 const char *const pz_qualities[] = {"Original", "1080p", "720p", "480p", NULL};
 int pz_quality_height(const char *q) { return q && isdigit((unsigned char)q[0]) ? atoi(q) : 0; }
 
+/* Home during a film or episode: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static PzItem again_it;
+static void pz_again(double pos) {
+    again_it.pos = pos;
+    pz_play_item(&again_it, true);
+}
+
 static bool play_one(const PzItem *it, bool resume, PzItem *next) {
     char quality[16];
     snprintf(quality, sizeof quality, "%s", cfg_get("pz_quality", "Original"));
@@ -326,6 +333,12 @@ static bool play_one(const PzItem *it, bool resume, PzItem *next) {
             if (player_set_sub_keyless) player_set_sub_keyless(true); /* the server searches (NotaTV 1.0.34+) */
         }
         report(&f->s, &f->it, &f->play.sess, start, f->it.dur, PZ_ST_STARTED);
+        if (player_set_again && video) {
+            PzItem k = pz_item_copy(&f->it);
+            pz_item_free(&again_it);
+            again_it = k;
+            player_set_again("peezy", pz_again, c.offset);
+        }
         PlayResult res = player_run(&rq);
         double pos = res.pos > 0 ? res.pos + c.offset : c.pos, dur = f->it.dur > 0 ? f->it.dur : res.dur + c.offset;
         if (res.dur > 0) report(&f->s, &f->it, &f->play.sess, pos, dur, PZ_ST_STOPPED);

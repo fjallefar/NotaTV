@@ -397,6 +397,84 @@ static void show_requests(Fl *v) {
     fl_call("GET", "/api/v1/requests", NULL, requests_done, v);
 }
 
+/* ---------- the row on the home screen: your newest requests and how far they are ----------
+   The list has a small poster only: the wide picture is on each title's own page */
+#define HOME_MAX 8
+static struct { FItem it; int status; char *backdrop; } home_got[HOME_MAX];
+static FItem home_it[HOME_MAX];
+static HomeRow home_row;
+static int home_n, home_wait, home_gen, home_n_it;
+
+static void home_clear(void) {
+    home_row_clear(&home_row);
+    for (int i = 0; i < home_n_it; i++) fitem_free(&home_it[i]);
+    memset(home_it, 0, sizeof home_it);
+    home_n_it = 0;
+}
+static void home_got_free(void) {
+    for (int i = 0; i < home_n; i++) { fitem_free(&home_got[i].it); free(home_got[i].backdrop); }
+    memset(home_got, 0, sizeof home_got);
+    home_n = home_wait = 0;
+}
+static void home_item_done(void *ud, cJSON *json, long status) {
+    int u = (int)(intptr_t)ud, i = u % HOME_MAX;
+    if (u / HOME_MAX != home_gen) return;
+    if (status == 200 && json) home_got[i].backdrop = jimg(json, "backdropUrl");
+    if (--home_wait > 0) return;
+    home_clear();
+    for (int k = 0; k < home_n; k++) {
+        FItem *it = &home_got[k].it;
+        char sub[160], key[32];
+        if (it->year > 0) snprintf(sub, sizeof sub, "%s  ·  %d", request_text(home_got[k].status), it->year);
+        else snprintf(sub, sizeof sub, "%s", request_text(home_got[k].status));
+        snprintf(key, sizeof key, "%d", home_n_it);
+        home_row_add(&home_row, it->title, sub, home_got[k].backdrop, key, 0);
+        home_it[home_n_it++] = *it;
+        memset(it, 0, sizeof *it); /* moved */
+    }
+    home_got_free();
+}
+static void home_done(void *ud, cJSON *json, long status) {
+    if ((int)(intptr_t)ud != home_gen) return;
+    home_got_free();
+    if (status != 200 || !cJSON_IsArray(json)) return;
+    cJSON *o;
+    cJSON_ArrayForEach(o, json) {
+        if (home_n == HOME_MAX) break;
+        char *st = jdup(o, "status");
+        int rs = request_status(st);
+        free(st);
+        if (rs == RQ_REMOVED || rs == RQ_DECLINED || !fitem_parse(&home_got[home_n].it, o)) continue;
+        bool have = false;
+        for (int i = 0; i < home_n; i++) have |= home_got[i].it.tmdb == home_got[home_n].it.tmdb && home_got[i].it.tv == home_got[home_n].it.tv;
+        if (have) { fitem_free(&home_got[home_n].it); memset(&home_got[home_n].it, 0, sizeof(FItem)); continue; }
+        home_got[home_n++].status = rs;
+    }
+    if (!home_n) { home_clear(); return; }
+    home_wait = home_n;
+    for (int i = 0; i < home_n; i++) {
+        char p[64];
+        snprintf(p, sizeof p, "/api/v1/discover/%s/%d", home_got[i].it.tv ? "tv" : "movie", home_got[i].it.tmdb);
+        fl_call_ex("GET", p, NULL, home_item_done, (void *)(intptr_t)(home_gen * HOME_MAX + i), true);
+    }
+}
+static void fl_row_refresh(void) {
+    if (!tok[0] && *fl_url()) tok_load();
+    if (!*fl_url() || !tok[0] || home_wait > 0) return;
+    home_gen++;
+    home_wait = 1;
+    fl_call_ex("GET", "/api/v1/requests", NULL, home_done, (void *)(intptr_t)home_gen, true);
+}
+static int fl_row(HomeItem **items) {
+    *items = home_row.it;
+    return tok[0] ? home_row.n : 0;
+}
+static void fl_row_open(const HomeItem *it, int idx) {
+    (void)idx;
+    int i = it->key ? atoi(it->key) : -1;
+    if (i >= 0 && i < home_n_it) app_push(fl_detail(&home_it[i]));
+}
+
 /* OK on a request: its sheet - Open first; a request still waiting can be withdrawn */
 static int rq_sheet_id;
 static void withdraw_done(void *ud, cJSON *json, long status) {
@@ -510,6 +588,9 @@ static void ask_login(Fl *v) { keyboard_open(T("Flimmertv: email"), "", false, e
 
 /* the sign-in ended (401 with a token): everything about it goes, and the user signs in again */
 static void fl_signed_out(void) {
+    home_gen++;
+    home_got_free();
+    home_clear();
     tok_wipe();
     fl_gen++;
     if (!live) return;
@@ -945,6 +1026,7 @@ typedef struct {
     FItem sim[24];
     int n_sim, scol, focus, btn; /* focus: 0 buttons, 1 "More like this" */
     float scroll, ssx;
+    Backdrop bg;
 } FDetail;
 static FDetail *open_details[16];
 static bool detail_alive(FDetail *d) {
@@ -1142,6 +1224,7 @@ static bool picker_input(FDetail *d, const InputEvent *ev) {
 static void detail_destroy(Screen *s) {
     FDetail *d = s->st;
     for (int i = 0; i < 16; i++) if (open_details[i] == d) open_details[i] = NULL;
+    backdrop_free(&d->bg);
     fitem_free(&d->it);
     free(d->backdrop); free(d->trailer); free(d->tagline);
     for (int i = 0; i < d->n_sim; i++) fitem_free(&d->sim[i]);
@@ -1163,11 +1246,7 @@ static void draw_btn(float x, float y, const char *label, IconId ic, bool f, Col
 static void detail_draw(Screen *s) {
     FDetail *d = s->st;
     FItem *it = &d->it;
-    draw_background();
-    if (img_draw_cover(img_get(d->backdrop), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
-        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, bg_fade(0), bg_fade(0.94f));
-    }
+    backdrop_page(&d->bg, d->backdrop);
     float sc = d->scroll;
     fill_rrect(120, 200 - sc, 400, 600, 18, C_SURFACE);
     img_draw_cover(img_get(it->poster), 120, 200 - sc, 400, 600, 18, 1);
@@ -1340,6 +1419,9 @@ void flimmer_forget(void) {
     tok_wipe();
     cfg_set("flimmer_url", "");
     fl_gen++; /* answers on their way are dropped */
+    home_gen++;
+    home_got_free();
+    home_clear();
     if (live) { free_rows(live); free_requests(live); }
     wipe_session_traces();
     sign_out_done();
@@ -1359,8 +1441,9 @@ static const Item fl_items[] = {
 };
 
 const NotaApp nota_app = {
-    NOTA_API, "flimmer", "Flimmer", N_("Find and request movies and series on your Flimmertv server"), APP_VERSION, 61, APP_DEFAULT_OFF,
+    NOTA_API, "flimmer", "Flimmer", N_("Find and request movies and series on your Flimmertv server"), APP_VERSION, 61, APP_DEFAULT_OFF | APP_ROW_OPENS,
     ICON_FILM, {251, 113, 133, 255}, {124, 29, 79, 255}, {255, 255, 255, 255},
     .open = flimmer_screen, .forget = flimmer_forget,
     .settings = fl_items, .n_settings = sizeof fl_items / sizeof fl_items[0],
+    .row_title = N_("My requests"), .row = fl_row, .row_refresh = fl_row_refresh, .row_open = fl_row_open,
 };

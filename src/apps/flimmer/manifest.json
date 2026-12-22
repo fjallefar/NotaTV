@@ -1,6 +1,6 @@
 {
   "id": "flimmer",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "api": 2,
   "name": "Flimmer",
   "desc": "Find and request movies and series on your Flimmertv server",
@@ -11,10 +11,10 @@
   "order": 61,
   "default": false,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "Your requests on the home screen",
     "points": [
-      "Titles in the same type as on the home screen",
-      "Pictures fade into the system's own background"
+      "What you have requested, and whether it is ready",
+      "Less work for the graphics on pages with artwork"
     ]
   }
 }

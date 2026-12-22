@@ -1,6 +1,6 @@
 {
   "id": "drtv",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "api": 2,
   "name": "DRTV",
   "desc": "DR's live channels and programmes - free, no account needed",
@@ -11,10 +11,9 @@
   "order": 36,
   "default": false,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "Resume from the home screen",
     "points": [
-      "Titles in the same type as on the home screen",
-      "Sharper artwork on the home screen"
+      "Go on with a film after Home. Turn it on under Settings → Home screen"
     ]
   }
 }

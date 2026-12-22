@@ -65,6 +65,7 @@ typedef struct {
     TrackCache tc[8];
     int ntc;
     PzItem tr_item;     /* the title the track menus are for */
+    Backdrop bg;
 } Detail;
 
 static Detail *live;
@@ -471,6 +472,7 @@ static void d_destroy(Screen *s) {
     Detail *d = s->st;
     if (live == d) live = NULL;
     hubs_free(d);
+    backdrop_free(&d->bg);
     pz_item_free(&d->it);
     pz_item_free(&d->trailer);
     pz_item_free(&d->tr_item);
@@ -496,13 +498,8 @@ static void d_update(Screen *s, float dt) {
 }
 
 static void draw_bg(Detail *d) {
-    draw_background();
-    if (d->it.backdrop) img_draw_cover(img_get(d->it.backdrop), 0, 0, UI_W, UI_H, 0, 1);
-    Color bg = C_BG;
-    fill_hgrad(0, 0, UI_W * 0.56f, UI_H, color_alpha(bg, 0.86f), color_alpha(bg, 0.32f));
-    fill_hgrad(UI_W * 0.56f, 0, UI_W * 0.44f, UI_H, color_alpha(bg, 0.32f), color_alpha(bg, 0));
-    fill_vgrad(0, 0, UI_W, UI_H * 0.38f, RGBA(0, 0, 0, 115), RGBA(0, 0, 0, 0));
-    fill_vgrad(0, UI_H * 0.38f, UI_W, UI_H * 0.62f, color_alpha(bg, 0), color_alpha(bg, 0.96f));
+    const char *u = d->it.backdrop;
+    backdrop_draw(&d->bg, u ? u : "", u ? img_get(u) : NULL, pz_paint_backdrop, NULL, RGBA(0, 0, 0, 0));
 }
 
 /* small icons for the track status (drawn, no font glyphs): a speaker and a subtitle box */

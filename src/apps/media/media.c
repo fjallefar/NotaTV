@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <strings.h>
 #include <sys/stat.h>
 
@@ -210,6 +211,24 @@ static void media_draw(Screen *s) {
 
 static Screen *media_at(const char *path);
 
+/* Home during a video: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static char again_path[4096];
+static void media_again(double pos);
+static void play_file(const char *path, double start) {
+    const char *name = strrchr(path, '/');
+    PlayRequest rq = {0};
+    rq.url = path;
+    rq.title = name ? name + 1 : path;
+    rq.start = start;
+    if (path != again_path) snprintf(again_path, sizeof again_path, "%s", path);
+    if (player_set_again) player_set_again("media", media_again, 0);
+    player_run(&rq);
+}
+static void media_again(double pos) {
+    if (access(again_path, R_OK) != 0) { app_toast(T("The drive is no longer connected")); return; }
+    play_file(again_path, pos);
+}
+
 static void play_entry(Media *m, int idx) {
     Entry *e = &m->e[idx];
     char full[4096];
@@ -238,10 +257,7 @@ static void play_entry(Media *m, int idx) {
         player_run(&rq);
         return;
     }
-    PlayRequest rq = {0};
-    rq.url = full;
-    rq.title = e->name;
-    player_run(&rq);
+    play_file(full, 0);
 }
 
 static void media_menu_cb(void *ud, int idx) { /* Red = menu */

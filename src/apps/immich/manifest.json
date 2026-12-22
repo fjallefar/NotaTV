@@ -1,6 +1,6 @@
 {
   "id": "immich",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 2,
   "name": "Immich",
   "desc": "Your photos and videos from your own Immich server",
@@ -12,9 +12,10 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Big libraries",
+    "summary": "Photos on the home screen, if you want",
     "points": [
-      "Recent and people show all pictures instead of the first 250, albums up to 20,000"
+      "Photos from this day in earlier years, or the newest",
+      "Off until you turn it on in the app's settings"
     ]
   }
 }

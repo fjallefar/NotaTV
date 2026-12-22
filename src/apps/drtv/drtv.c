@@ -1351,6 +1351,11 @@ static const DItem *next_after(Dr *v, const DItem *t) {
     return NULL;
 }
 
+/* Home during playback: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static DItem again_it;
+static bool play_vod(Dr *v, const DItem *t, bool from_start);
+static void dr_again(double pos) { (void)pos; play_vod(NULL, &again_it, false); } /* prog_set has the position */
+
 /* returns true when the video was played to the end */
 static bool play_vod(Dr *v, const DItem *t, bool from_start) {
     if (!id_ok(t->id)) { app_toast("%s", T("This cannot be played right now")); return false; }
@@ -1394,6 +1399,8 @@ static bool play_vod(Dr *v, const DItem *t, bool from_start) {
     rq.progress = play_progress;
     rq.skip_info = play_skip_info;
     rq.ud = &pc;
+    if (player_set_again && t != &again_it) { ditem_free(&again_it); ditem_copy(&again_it, t); }
+    if (player_set_again) player_set_again("drtv", dr_again, 0);
     PlayResult res = player_run(&rq);
     SDL_AddAtomicInt(&sub_gen, 1); /* a subtitle job still running writes nothing now */
     for (int i = 0; i < j->nsub; i++) { char path[64]; sub_path(path, sizeof path, pc.gen, i); unlink(path); }

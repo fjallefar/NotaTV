@@ -282,11 +282,11 @@ msgstr "Afslutter login hos Flimmertv og sletter adressen og login fra boksen"
 msgid "Find and request movies and series on your Flimmertv server"
 msgstr "Find og anmod om film og serier på din Flimmertv-server"
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
+msgid "Your requests on the home screen"
+msgstr "Dine anmodninger på forsiden"
 
-msgid "Pictures fade into the system's own background"
-msgstr "Billeder glider over i systemets egen baggrund"
+msgid "What you have requested, and whether it is ready"
+msgstr "Det du har anmodet om, og om det er klar"
 
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
+msgid "Less work for the graphics on pages with artwork"
+msgstr "Mindre arbejde for grafikken på sider med billeder"

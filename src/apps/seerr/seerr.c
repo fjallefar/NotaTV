@@ -169,6 +169,108 @@ void seerr_ratings(bool tv, int tmdb, void (*cb)(void *ud, int rt_critic, int rt
     rat_fetch(c);
 }
 
+/* ---------- the row on the home screen: the newest requests and how far they are ----------
+   /request only has ids: each title is fetched by itself, and the row is put together when all are there */
+#define HOME_MAX 8
+static struct { int id; bool tv; SItem it; } home_got[HOME_MAX];
+static SItem home_it[HOME_MAX];
+static HomeRow home_row;
+static int home_n, home_wait, home_gen, home_n_it;
+static bool home_retried;
+static Screen *seerr_detail(SItem *it);
+
+static void home_clear(void) {
+    home_row_clear(&home_row);
+    for (int i = 0; i < home_n_it; i++) sitem_free(&home_it[i]);
+    memset(home_it, 0, sizeof home_it);
+    home_n_it = 0;
+}
+static void home_got_free(void) {
+    for (int i = 0; i < home_n; i++) sitem_free(&home_got[i].it);
+    memset(home_got, 0, sizeof home_got);
+    home_n = home_wait = 0;
+}
+static void home_item_done(void *ud, cJSON *json, long status) {
+    int u = (int)(intptr_t)ud, i = u % HOME_MAX;
+    if (u / HOME_MAX != home_gen) return;
+    if (status == 200 && json) {
+        sitem_parse(&home_got[i].it, json);
+        if (!home_got[i].it.type) home_got[i].it.type = str_dup(home_got[i].tv ? "tv" : "movie");
+    }
+    if (--home_wait > 0) return;
+    home_clear();
+    for (int k = 0; k < home_n; k++) {
+        SItem *it = &home_got[k].it;
+        if (!it->id || !it->title) continue;
+        const char *st = status_text(it->status);
+        char sub[160], img[300] = "", key[32];
+        snprintf(sub, sizeof sub, "%s%s%s", st ? st : T("Requested"), it->year ? "  ·  " : "", it->year ? it->year : "");
+        if (it->backdrop) snprintf(img, sizeof img, TMDB_IMG "w1280%s", it->backdrop);
+        snprintf(key, sizeof key, "%d", home_n_it);
+        home_row_add(&home_row, it->title, sub, img[0] ? img : NULL, key, 0);
+        home_it[home_n_it++] = *it;
+        memset(it, 0, sizeof *it); /* moved */
+    }
+    home_got_free();
+}
+static void home_ask(void);
+static void home_login_done(void *ud, cJSON *json, long status) {
+    (void)json;
+    if ((int)(intptr_t)ud != home_gen) return;
+    if (status == 200) home_ask();
+    else home_wait = 0;
+}
+static void home_done(void *ud, cJSON *json, long status) {
+    if ((int)(intptr_t)ud != home_gen) return;
+    if ((status == 401 || status == 403) && !home_retried && *cfg_get("plex_token", "")) { /* the session has expired */
+        home_retried = true;
+        char *body = auth_body(cfg_get("plex_token", ""));
+        seerr_call_ex("POST", "/api/v1/auth/plex", body, home_login_done, ud, true);
+        free(body);
+        return;
+    }
+    home_got_free();
+    if (status != 200 || !json) return;
+    cJSON *o;
+    cJSON_ArrayForEach(o, cJSON_GetObjectItem(json, "results")) {
+        cJSON *m = cJSON_GetObjectItem(o, "media"), *id = cJSON_GetObjectItem(m, "tmdbId");
+        char *type = jdup(o, "type");
+        if (!type) type = jdup(m, "mediaType");
+        bool tv = type && !strcmp(type, "tv"), have = !cJSON_IsNumber(id) || home_n == HOME_MAX;
+        free(type);
+        for (int i = 0; i < home_n && !have; i++) have = home_got[i].id == id->valueint && home_got[i].tv == tv; /* two seasons of the same show */
+        if (have) continue;
+        home_got[home_n].id = id->valueint;
+        home_got[home_n++].tv = tv;
+    }
+    if (!home_n) { home_clear(); return; }
+    home_wait = home_n;
+    for (int i = 0; i < home_n; i++) {
+        char *p = str_printf("/api/v1/%s/%d?language=%s", home_got[i].tv ? "tv" : "movie", home_got[i].id, i18n_lang());
+        seerr_call_ex("GET", p, NULL, home_item_done, (void *)(intptr_t)(home_gen * HOME_MAX + i), true);
+        free(p);
+    }
+}
+static void home_ask(void) {
+    home_wait = 1;
+    seerr_call_ex("GET", "/api/v1/request?take=20&skip=0&sort=added&filter=all", NULL, home_done, (void *)(intptr_t)home_gen, true);
+}
+static void seerr_row_refresh(void) {
+    if (!*seerr_url() || home_wait > 0) return;
+    home_gen++;
+    home_retried = false;
+    home_ask();
+}
+static int seerr_row(HomeItem **items) {
+    *items = home_row.it;
+    return *seerr_url() ? home_row.n : 0;
+}
+static void seerr_row_open(const HomeItem *it, int idx) {
+    (void)idx;
+    int i = it->key ? atoi(it->key) : -1;
+    if (i >= 0 && i < home_n_it) app_push(seerr_detail(&home_it[i]));
+}
+
 /* ---------- main screen ---------- */
 #define SCOLS 6
 typedef struct {
@@ -195,9 +297,7 @@ typedef struct {
     int side_map[16];
     char grid_title[200];
     /* info at the top that follows the title you are on (like Plex's focus style), drawn in a layer */
-    Layer *bgl;
-    char bg_url[300], prev_url[300], bgl_key[320];
-    float bg_fade, bgl_fade;
+    Backdrop bg;
     int btn; /* button in focus on the setup screen */
 } Seerr;
 #define SHDR 330 /* height of the info area above the rows */
@@ -722,7 +822,7 @@ static void seerr_enter(Screen *s) {
 static void seerr_destroy(Screen *s) {
     Seerr *v = s->st;
     free_rows(v);
-    layer_free(v->bgl);
+    backdrop_free(&v->bg);
     live = NULL;
     free(v);
     free(s);
@@ -738,7 +838,6 @@ static void seerr_update(Screen *s, float dt) {
     }
     float ty = v->row * 530.0f; /* the active row is right below the info area */
     v->sy = anim_to(v->sy, ty, dt, 12);
-    v->bg_fade = anim_to(v->bg_fade, 1, dt, 6);
     float avail = UI_W - (SIDE_W + 60) - 120;
     for (int r = 0; r < v->n_rows; r++) {
         float target = 0;
@@ -822,11 +921,6 @@ static void seerr_draw(Screen *s) {
         SItem *h = &v->rows[v->row].it[v->col];
         char want[300] = "";
         if (h->backdrop) snprintf(want, sizeof want, TMDB_IMG "w1280%s", h->backdrop);
-        if (strcmp(want, v->bg_url)) {
-            snprintf(v->prev_url, sizeof v->prev_url, "%s", v->bg_url);
-            snprintf(v->bg_url, sizeof v->bg_url, "%s", want);
-            v->bg_fade = 0;
-        }
         /* the neighbors' backdrops are fetched in advance */
         SRow *cr = &v->rows[v->row];
         for (int d = -1; d <= 2; d++) {
@@ -837,25 +931,7 @@ static void seerr_draw(Screen *s) {
                 img_get(u);
             }
         }
-        Image *ni = v->bg_url[0] ? img_get(v->bg_url) : NULL, *pi = v->prev_url[0] ? img_get(v->prev_url) : NULL;
-        bool ready = ni && img_state(ni) == IMG_READY;
-        if (!ready) v->bg_fade = 0;
-        float fa = v->bg_fade;
-        if (!v->bgl) { v->bgl = layer_new(UI_W, UI_H); layer_set_opaque(v->bgl, true); }
-        char key[320];
-        snprintf(key, sizeof key, "%s|%d", v->bg_url, ready);
-        bool settled = fa > 0.995f && v->bgl_fade > 0.995f;
-        if ((!layer_valid(v->bgl) || strcmp(key, v->bgl_key) || !settled) && layer_begin(v->bgl)) {
-            draw_background();
-            if (pi && fa < 1) img_draw_cover(pi, 0, 0, UI_W, SBG_H, 0, 1 - fa);
-            if (ni) img_draw_cover(ni, 0, 0, UI_W, SBG_H, 0, fa);
-            fill_hgrad(0, 0, UI_W * 0.75f, SBG_H, bg_fade(0.92f), bg_fade(0));
-            fill_vgrad(0, SBG_H - 330, UI_W, 330, bg_fade(0), C_BG);
-            layer_end(v->bgl);
-            snprintf(v->bgl_key, sizeof v->bgl_key, "%s", key);
-            v->bgl_fade = fa;
-        }
-        layer_draw(v->bgl, 0, 0, 1);
+        backdrop_shelf(&v->bg, want, SBG_H);
         draw_topbar(NULL);
         float hx = x0, hy = 120;
         text_draw_clip(F_TITLE, 56, hx, hy, UI_W - hx - 300, C_TEXT, AL_LEFT, h->title ? h->title : "");
@@ -1005,6 +1081,7 @@ typedef struct {
     SItem *sim[24];
     int n_sim, scol, focus; /* focus: 0 buttons, 1 the row */
     float scroll, ssx;
+    Backdrop bg;
 } SDetail;
 static SDetail *live_detail;
 
@@ -1285,6 +1362,7 @@ static void detail_destroy(Screen *s) {
     SDetail *d = s->st;
     if (live_detail == d) live_detail = NULL;
     for (int i = 0; i < 16; i++) if (open_details[i] == d) open_details[i] = NULL;
+    backdrop_free(&d->bg);
     sitem_free(&d->it);
     for (int b = 0; b < 3; b++) {
         for (int i = 0; i < d->bk[b].n; i++) sitem_free(&d->bk[b].it[i]);
@@ -1297,13 +1375,9 @@ static void detail_destroy(Screen *s) {
 static void detail_draw(Screen *s) {
     SDetail *d = s->st;
     SItem *it = &d->it;
-    draw_background();
     char url[300] = "";
     if (it->backdrop) snprintf(url, sizeof url, TMDB_IMG "w1280%s", it->backdrop);
-    if (img_draw_cover(img_get(url[0] ? url : NULL), 0, 0, UI_W, UI_H, 0, 0.5f)) {
-        fill_hgrad(0, 0, UI_W * 0.8f, UI_H, bg_fade(0.98f), bg_fade(0));
-        fill_vgrad(0, UI_H * 0.5f, UI_W, UI_H * 0.5f, bg_fade(0), bg_fade(0.94f));
-    }
+    backdrop_page(&d->bg, url);
     float sc = d->scroll;
     char purl[300] = "";
     if (it->poster) snprintf(purl, sizeof purl, TMDB_IMG "w500%s", it->poster);
@@ -1493,6 +1567,9 @@ void seerr_forget(void) {
     wipe_file(jar);
     cfg_set("seerr_url", "");
     seerr_token++; /* answers on their way are ignored */
+    home_gen++;
+    home_got_free();
+    home_clear();
     wipe_session_traces();
 }
 
@@ -1509,9 +1586,10 @@ static const Item seerr_items[] = {
 
 static const SeerrIface seerr_iface = {seerr_ratings};
 const NotaApp nota_app = {
-    NOTA_API, "seerr", "Seerr", N_("Find and request movies and shows for Plex"), APP_VERSION, 60, 0,
+    NOTA_API, "seerr", "Seerr", N_("Find and request movies and shows for Plex"), APP_VERSION, 60, APP_ROW_OPENS,
     ICON_STAR, {99, 102, 241, 255}, {55, 48, 163, 255}, {255, 255, 255, 255},
     .open = seerr_screen, .forget = seerr_forget,
     .settings = seerr_items, .n_settings = sizeof seerr_items / sizeof seerr_items[0],
     .iface = &seerr_iface,
+    .row_title = N_("Requests"), .row = seerr_row, .row_refresh = seerr_row_refresh, .row_open = seerr_row_open,
 };

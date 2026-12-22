@@ -12,7 +12,11 @@ changed with the content in some apps and not in others, and apps that did not f
 - **The grid is back**, as a choice next to the list (*Settings → Home screen → Layout*). Both show the same.
 - **Settings has more air:** smaller text, more rows on the screen, no boxes.
 - [ ] Try it on a Raspberry Pi 4: speed, the photo behind Settings and apps, text size from the sofa.
-- [ ] Content on the home screen from TV 2, Peezy, Twitch, Seerr, Flimmer and Immich (the last one only if you turn it on).
+- [x] Content on the home screen from TV 2, Peezy, Twitch, Seerr, Flimmer and Immich (the last one only if you turn it on),
+      with a setting per app. Tried against test servers only, not the real services.
+- [x] Home during a film keeps it on the home screen, ready to continue. Tried on a PC only, so it is off by default (`home_film`).
+- [ ] Try Home during a film on a Raspberry Pi 4: 4K, HDR, memory, and how smooth the change is. Then
+      decide whether it is on by default.
 
 Everything below is older and kept for the history. Where it disagrees with this section, this section counts.
 
@@ -47,7 +51,7 @@ The local reference for 07 is `/home/Claude/notatv-design/10-bud/07-sidelys.png`
       app visible as the list moves. Let the right side follow focus with cover art, the last title
       or episode watched, progress and time remaining. Blend the artwork and type into the background
       so the list and details read as one screen.
-- [ ] Prototype **returning Home during a film**. Let the film keep playing through the transition
+- [x] Prototype **returning Home during a film**. Let the film keep playing through the transition
       to Home and for another 2–3 seconds after the animation finishes. Then pause, hold that frame
       in the artwork area and offer **Fortsæt** at the exact position shown.
       - Moving focus through the app list keeps the quick resume available. Opening another app

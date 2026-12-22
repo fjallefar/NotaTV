@@ -63,8 +63,8 @@ void pz_rail_clear(PzRail *r) {
     r->nrows = 0;
     r->row = 0;
     free(r->spot_art);
-    free(r->prev_art);
-    r->spot_art = r->prev_art = NULL;
+    r->spot_art = NULL;
+    backdrop_reset(&r->bg);
     if (r->has_spot) pz_item_free(&r->spot);
     r->has_spot = false;
     r->spot_key[0] = r->want_key[0] = 0;
@@ -98,13 +98,9 @@ void pz_rail_update(PzRail *r, float dt) {
         if (r->has_spot) pz_item_free(&r->spot);
         r->spot = pz_item_copy(f);
         r->has_spot = true;
-        free(r->prev_art);
-        r->prev_art = r->spot_art;
+        free(r->spot_art);
         r->spot_art = str_dup(f->backdrop ? f->backdrop : f->thumb);
-        r->spot_fade = 0;
     }
-    Image *ni = r->spot_art ? img_get(r->spot_art) : NULL;
-    if (ni && img_state(ni) == IMG_READY) r->spot_fade = anim_to(r->spot_fade, 1, dt, 6);
     /* the neighbours' backdrops are fetched ahead */
     if (r->nrows && r->row < r->nrows) {
         PzRow *w = &r->rows[r->row];
@@ -115,19 +111,21 @@ void pz_rail_update(PzRail *r, float dt) {
     }
 }
 
-/* the spotlight's backdrop and its scrims (Plezy: horizontal 86 % -> 32 % -> 0, vertical black 45 % -> 0 at 38 %,
-   then the background color 0 -> 96 % at the bottom) */
-void pz_rail_draw_bg(PzRail *r) {
-    draw_background();
-    if (!r->has_spot) return;
-    Image *pi = r->prev_art ? img_get(r->prev_art) : NULL, *ni = r->spot_art ? img_get(r->spot_art) : NULL;
-    if (pi && r->spot_fade < 1) img_draw_cover(pi, 0, 0, UI_W, UI_H, 0, 1 - r->spot_fade);
-    if (ni) img_draw_cover(ni, 0, 0, UI_W, UI_H, 0, r->spot_fade);
-    Color bg = C_BG;
-    fill_hgrad(0, 0, UI_W * 0.56f, UI_H, color_alpha(bg, 0.86f), color_alpha(bg, 0.32f));
-    fill_hgrad(UI_W * 0.56f, 0, UI_W * 0.44f, UI_H, color_alpha(bg, 0.32f), color_alpha(bg, 0));
+/* a backdrop and its scrims (Plezy: horizontal 86 % -> 32 % -> 0, vertical black 45 % -> 0 at 38 %, then the
+   background color 0 -> 96 % at the bottom) */
+void pz_paint_backdrop(Image *im, void *ud) {
+    (void)ud;
+    if (im) fill_rect(0, 0, UI_W, UI_H, C_BG);
+    else draw_background();
+    if (im) img_draw_cover(im, 0, 0, UI_W, UI_H, 0, 1);
+    fill_hgrad(0, 0, UI_W * 0.56f, UI_H, bg_fade(0.86f), bg_fade(0.32f));
+    fill_hgrad(UI_W * 0.56f, 0, UI_W * 0.44f, UI_H, bg_fade(0.32f), bg_fade(0));
     fill_vgrad(0, 0, UI_W, UI_H * 0.38f, RGBA(0, 0, 0, 115), RGBA(0, 0, 0, 0));
-    fill_vgrad(0, UI_H * 0.38f, UI_W, UI_H * 0.62f, color_alpha(bg, 0), color_alpha(bg, 0.96f));
+    fill_vgrad(0, UI_H * 0.38f, UI_W, UI_H * 0.62f, bg_fade(0), bg_fade(0.96f));
+}
+void pz_rail_draw_bg(PzRail *r) {
+    if (!r->has_spot) { draw_background(); return; }
+    backdrop_draw(&r->bg, r->spot_art ? r->spot_art : "", r->spot_art ? img_get(r->spot_art) : NULL, pz_paint_backdrop, NULL, RGBA(0, 0, 0, 0));
 }
 
 /* the line under the title: "Movie • ★ 7.8 • PG-13 • 2021" */

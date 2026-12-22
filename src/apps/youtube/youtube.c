@@ -1012,6 +1012,25 @@ static void yt_cast_tick(void *ud) { (void)ud; ytcast_play_tick(); }
 static const char *yt_action_label(void *ud, int idx) { (void)ud; (void)idx; return T("Info and comments"); }
 static bool yt_action(void *ud, int idx, char *msg, size_t n) { (void)ud; (void)idx; (void)msg; (void)n; return false; }
 
+/* Home during a video: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static Video again_v;
+static void yt_again(double pos) {
+    Video v = again_v; /* a copy: yt_play_at makes a new one */
+    memset(&again_v, 0, sizeof again_v);
+    yt_play_at(&v, pos);
+    video_clear(&v);
+}
+static void yt_offer_again(const Video *v) {
+    if (!player_set_again || v->is_live || yt_casting) return;
+    if (v != &again_v) {
+        video_clear(&again_v);
+        again_v = *v;
+        again_v.id = str_dup(v->id); again_v.title = str_dup(v->title); again_v.channel = str_dup(v->channel);
+        again_v.channel_id = str_dup(v->channel_id); again_v.thumb = str_dup(v->thumb);
+    }
+    player_set_again("youtube", yt_again, 0);
+}
+
 static bool yt_play_at(Video *v, double start) {
     watched_add(v);
     char url[128];
@@ -1061,6 +1080,7 @@ static bool yt_play_at(Video *v, double start) {
     /* "Info and comments" in the player menu (a NotaTV without it: not shown) */
     bool acts = player_set_actions && player_action;
     if (acts) player_set_actions(1, yt_action_label, yt_action, NULL);
+    yt_offer_again(v);
     PlayResult res = player_run(&rq);
     int act = acts ? player_action() : 0;
     if (p && res.exit_code != 0 && res.dur <= 0 && !res.quality[0] && !res.goto_channel && !act) { /* the URLs had expired */
@@ -1068,6 +1088,7 @@ static bool yt_play_at(Video *v, double start) {
         rq.url = url;
         rq.extra = extra;
         if (acts) player_set_actions(1, yt_action_label, yt_action, NULL);
+        yt_offer_again(v);
         res = player_run(&rq);
         act = acts ? player_action() : 0;
     }

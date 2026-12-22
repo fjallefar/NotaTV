@@ -1,6 +1,6 @@
 {
   "id": "media",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": 2,
   "name": "Media",
   "desc": "Movies, music and pictures from USB and network",
@@ -11,9 +11,9 @@
   "order": 90,
   "default": true,
   "changes": {
-    "summary": "A small fix",
+    "summary": "Resume from the home screen",
     "points": [
-      "An empty folder is read without an error in the background"
+      "Go on with a film after Home. Turn it on under Settings → Home screen"
     ]
   }
 }

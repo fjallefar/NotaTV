@@ -122,7 +122,7 @@ static void fold(PzItem *it, int *n) {
 
 /* the same question to every server in use, all at once: one that is switched off only costs its own 20 s, not everyone's.
    Each answer is in its server's place, so the order is always the same */
-typedef enum { ASK_ROWS, ASK_SEARCH, ASK_LIBS } AskWhat;
+typedef enum { ASK_ROWS, ASK_SEARCH, ASK_LIBS, ASK_CONT } AskWhat;
 typedef struct {
     PzSnap *sn;
     int i;
@@ -139,7 +139,7 @@ static int ask_one(void *arg) {
     PzServer *s = &a->sn->s[a->i]; /* this thread's own (failover may change its address) */
     const PzBackend *b = pz_backend(s->kind);
     pz_err = PZE_OK;
-    a->n = a->what == ASK_ROWS ? b->rows(s, a->i, &a->rows) : a->what == ASK_SEARCH ? b->search(s, a->i, a->q, &a->items)
+    a->n = a->what == ASK_ROWS ? b->rows(s, a->i, &a->rows) : a->what == ASK_CONT ? b->cont(s, a->i, &a->items) : a->what == ASK_SEARCH ? b->search(s, a->i, a->q, &a->items)
                                                                                   : b->libraries(s, a->i, &a->libs);
     a->err = pz_err;
     return 0;
@@ -198,6 +198,25 @@ int pz_home(PzSnap *sn, PzRow **out) {
     else free(cont.it);
     for (int r = 0; r < nrest; r++) row_add(out, &n, &rest[r]);
     free(rest);
+    return n;
+}
+
+int pz_continue(PzSnap *sn, PzItem **out) {
+    *out = NULL;
+    int n = 0;
+    Ask *ans = ask_all(sn, ASK_CONT, NULL);
+    for (int i = 0; i < sn->n; i++) {
+        if (ans[i].sn) sn->err[i] = ans[i].err;
+        if (ans[i].n > 0) {
+            *out = xrealloc(*out, sizeof **out * (size_t)(n + ans[i].n));
+            memcpy(*out + n, ans[i].items, sizeof **out * (size_t)ans[i].n);
+            n += ans[i].n;
+        }
+        free(ans[i].items);
+    }
+    free(ans);
+    if (n > 1) qsort(*out, (size_t)n, sizeof **out, cmp_recent);
+    fold(*out, &n);
     return n;
 }
 

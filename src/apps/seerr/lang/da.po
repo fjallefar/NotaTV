@@ -15,6 +15,9 @@ msgstr "Delvist tilgængelig"
 msgid "Available"
 msgstr "Tilgængelig"
 
+msgid "Requests"
+msgstr "Anmodninger"
+
 msgid "Trending now"
 msgstr "Populært lige nu"
 
@@ -489,11 +492,11 @@ msgstr "Annuller"
 msgid "Seerr is signed in with your Plex account, so this server gets access to it. Only choose a server you know. The connection on your network is not encrypted (http)."
 msgstr "Seerr logges ind med din Plex-konto, så denne server får adgang til den. Vælg kun en server, du kender. Forbindelsen på dit netværk er ikke krypteret (http)."
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
+msgid "Your requests on the home screen"
+msgstr "Dine anmodninger på forsiden"
 
-msgid "Pictures fade into the system's own background"
-msgstr "Billeder glider over i systemets egen baggrund"
+msgid "What has been requested, and whether it is ready"
+msgstr "Det der er anmodet om, og om det er klar"
 
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
+msgid "Less work for the graphics on pages with artwork"
+msgstr "Mindre arbejde for grafikken på sider med billeder"

@@ -69,13 +69,13 @@ const NotaApp nota_app = {
 | Field | Purpose |
 |---|---|
 | `order` | Position on the home screen. Live TV is 10, Plex 20, Jellyfin 30, TV 2 Play 35, DRTV 36, YouTube 40, Twitch 50, Seerr 60, Music 70, Radio 75, Weather 77, Electricity price 78, Games 80, Tesla 85, Media 90. |
-| `flags` | `APP_DEFAULT_OFF`: not installed from the start. `APP_ROW_LOGOS`: the home row shows logos. |
+| `flags` | `APP_DEFAULT_OFF`: not installed from the start. `APP_ROW_LOGOS`: the home row shows logos. `APP_ROW_OPENS`: OK on the home row opens a page, so the button says *Show* and not *Continue*. `APP_ROW_ASK`: the row is off until it is turned on, for personal things like photos. An older NotaTV does not know that flag, so leave the row empty when `home_row_on` is NULL. |
 | `init` | Runs once per run of NotaTV: when it starts, or when the app is installed. Not again if the app is uninstalled and installed again before a restart. |
 | `tick` | Runs every frame while the app is installed. Use it for background services. |
 | `apply` | Runs when the app is installed or uninstalled. Start or stop background services here, and check `app_on("<id>")`. |
 | `forget` | Called on sign-out and on uninstall. It must delete everything saved for the account, and leave the app ready to be used again (what `init` made stays). |
 | `settings` | Shown under *Settings → Apps → name*. When the app is uninstalled, the keys are reset to their defaults. An item's `locked` returns a text to show it locked, or `ITEM_HIDDEN` to hide it (e.g. *Sign out* while nobody is signed in). An app whose items are all hidden is left out of the list. |
-| `row`, `row_title`, `row_open`, `row_refresh` | The row under the apps on the home screen, e.g. "Continue watching". |
+| `row`, `row_title`, `row_open`, `row_refresh` | What the app shows on the home screen, e.g. "Continue watching". `HomeRow` with `home_row_clear` and `home_row_add` holds the texts. The app gets the setting *Show on the home screen* by itself. |
 | `shelf_label`, `draw_shelf` | The large area at the top of the home screen when the app has focus. |
 | `inbox` | A message from the phone page (`/tmp/notatv-inbox/_<name>`). Return true when the app takes it. YouTube uses it for accounts sent from the phone. |
 | `iface` | Functions the app offers the system or other apps. They are reached with `app_iface("<id>")`, which returns NULL when the app is not installed. |
@@ -166,6 +166,11 @@ ui_focus_over(x2, y2, w2, h2, 14, f);
 - A letter typed on a keyboard (`A_CHAR`) that opens a search: `ch_text(ev->ch, buf)` gives it as UTF-8 for
   `keyboard_open()`. Never cast it to `char`, which breaks æ, ø, å and every other letter outside ASCII. It is inline,
   so it also works on an older NotaTV.
+- `Backdrop` with `backdrop_page(&b, url)`: artwork behind a page, with its shading painted once and the fade to the next
+  picture. Use it instead of drawing a full-screen picture with gradients on top every frame: the Pi 4 is limited by how
+  many pixels are painted. `backdrop_draw` takes your own paint function. Call `backdrop_free` when the page closes. Inline.
+- `player_set_again(id, again, offset)` (NotaTV 1.0.46+) right before `player_run`: Home during the film keeps it on the
+  home screen, and `again(pos)` plays it from there. Keep your own copy of the item, and check that the function is there.
 - The side menu (`side_*`) and dialogs (`confirm_open`, `choice_open` ...) already have the look.
 - The app's picture is `src/shell/assets/home/thumb-<id>.jpg`, with the photo `bg-<id>.jpg` behind the app. They are the same
   everywhere: home screen, App Store, setup guide and the app's own pages. An app without them gets the coast picture.

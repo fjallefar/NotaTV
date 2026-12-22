@@ -36,9 +36,13 @@ struct TReq {
     long status;
     int token;
     int signout; /* tw_signout when the request was made: replies from before a sign-out are dropped */
+    bool keep;   /* not for a view (the home row): delivered whatever is on screen */
+    int renewal; /* tw_renewal when the request was sent */
+    TReq *next;  /* waiting for a renewal */
     void (*done)(void *ud, cJSON *json, long status);
     void *ud;
 };
+static int tw_renewal; /* counted up when the tokens are renewed */
 static int tw_gen;     /* increased when the view changes: replies for old views are ignored */
 static int tw_signout; /* increased on sign-out only: replies from before are ignored (tw_gen also changes on navigation) */
 
@@ -74,14 +78,15 @@ static void treq_done(void *arg) {
     /* the access token lasts about 4 hours: renew it once and try again */
     if (r->status == 401 && !r->form && !r->retried && *cfg_get("tw_refresh", "")) { refresh_then(r); return; }
     /* token < 0 is the token renewal: always delivered so that refreshed() can clean up the original */
-    if (r->done && (r->token == tw_gen || r->token < 0)) r->done(r->ud, r->json, r->status);
+    if (r->done && (r->token == tw_gen || r->token < 0 || r->keep)) r->done(r->ud, r->json, r->status);
     treq_free(r);
 }
 
-static void tw_submit(TReq *r) { job_submit(treq_work, treq_done, r); }
+static void tw_submit(TReq *r) { r->renewal = tw_renewal; job_submit(treq_work, treq_done, r); }
 
-static void tw_api(const char *path, void (*done)(void *, cJSON *, long), void *ud) {
+static void tw_api_ex(const char *path, void (*done)(void *, cJSON *, long), void *ud, bool keep) {
     TReq *r = xcalloc(1, sizeof *r);
+    r->keep = keep;
     r->method = "GET";
     r->url = str_printf("https://api.twitch.tv/helix%s", path);
     r->done = done;
@@ -90,6 +95,8 @@ static void tw_api(const char *path, void (*done)(void *, cJSON *, long), void *
     r->signout = tw_signout;
     tw_submit(r);
 }
+
+static void tw_api(const char *path, void (*done)(void *, cJSON *, long), void *ud) { tw_api_ex(path, done, ud, false); }
 
 static void tw_form(const char *url, const char *body, void (*done)(void *, cJSON *, long), void *ud) {
     TReq *r = xcalloc(1, sizeof *r);
@@ -105,22 +112,32 @@ static void tw_form(const char *url, const char *body, void (*done)(void *, cJSO
 }
 
 
-/* renewal: the refresh token can only be used once, so both are saved again */
+/* renewal: the refresh token can only be used once, so both are saved again. Only one renewal at a time: the home row
+   and the app may both be told that the token has expired, and the other then waits for the same renewal */
+static bool renewing;
+static TReq *renew_wait;
+static void again_with_token(TReq *r) {
+    r->retried = true;
+    r->status = 0;
+    cJSON_Delete(r->json);
+    r->json = NULL;
+    tw_submit(r);
+}
 static void refreshed(void *ud, cJSON *json, long status) {
     TReq *orig = ud;
+    renewing = false;
+    orig->next = renew_wait; /* the one that asked for it, and those that waited */
+    renew_wait = NULL;
     if (orig->signout != tw_signout) { /* signed out while the tokens were renewed: do not write them back */
-        treq_free(orig);
+        for (TReq *n; orig; orig = n) { n = orig->next; treq_free(orig); }
         return;
     }
     char *at = status == 200 ? json_dup(json, "access_token") : NULL, *rt = status == 200 ? json_dup(json, "refresh_token") : NULL;
     if (at) {
         cfg_set("tw_token", at);
         if (rt) cfg_set("tw_refresh", rt);
-        orig->retried = true;
-        orig->status = 0;
-        cJSON_Delete(orig->json);
-        orig->json = NULL;
-        tw_submit(orig);
+        tw_renewal++;
+        for (TReq *n; orig; orig = n) { n = orig->next; orig->next = NULL; again_with_token(orig); }
     } else {
         /* only Twitch saying no (400/401) ends the sign-in. Without a network, or with an error at Twitch, the tokens
            stay and the next request tries again */
@@ -129,13 +146,19 @@ static void refreshed(void *ud, cJSON *json, long status) {
             cfg_set("tw_token", ""); /* expired: sign in again */
             cfg_set("tw_refresh", "");
         }
-        if (orig->done && orig->token == tw_gen) orig->done(orig->ud, NULL, no ? 401 : status);
-        treq_free(orig);
+        for (TReq *n; orig; orig = n) {
+            n = orig->next;
+            if (orig->done && (orig->token == tw_gen || orig->keep)) orig->done(orig->ud, NULL, no ? 401 : status);
+            treq_free(orig);
+        }
     }
     free(at);
     free(rt);
 }
 static void refresh_then(TReq *r) {
+    if (r->renewal != tw_renewal) { again_with_token(r); return; } /* sent with the old token: there is a new one */
+    if (renewing) { r->next = renew_wait; renew_wait = r; return; }
+    renewing = true;
     char *rt = url_encode(cfg_get("tw_refresh", ""));
     char *body = str_printf("grant_type=refresh_token&refresh_token=%s&client_id=%s", rt, tw_client());
     TReq *f = xcalloc(1, sizeof *f);
@@ -386,6 +409,51 @@ static void start_login(Tw *v) {
     free(b);
 }
 
+/* ---------- the row on the home screen: followed channels that are live now ---------- */
+static HomeRow home_row;
+static bool home_busy;
+static void home_done(void *ud, cJSON *json, long status) {
+    (void)ud;
+    home_busy = false;
+    if (status == 401) home_row_clear(&home_row);
+    if (status != 200 || !json) return;
+    home_row_clear(&home_row);
+    cJSON *o;
+    cJSON_ArrayForEach(o, cJSON_GetObjectItem(json, "data")) {
+        const char *login = cJSON_GetStringValue(cJSON_GetObjectItem(o, "user_login")), *name = cJSON_GetStringValue(cJSON_GetObjectItem(o, "user_name"));
+        const char *game = cJSON_GetStringValue(cJSON_GetObjectItem(o, "game_name"));
+        cJSON *vc = cJSON_GetObjectItem(o, "viewer_count");
+        if (!login || !*login) continue;
+        char viewers[64], sub[300];
+        fmt_viewers(cJSON_IsNumber(vc) ? vc->valueint : 0, viewers, sizeof viewers);
+        snprintf(sub, sizeof sub, "%s%s%s", game ? game : "", game && *game ? "  ·  " : "", viewers);
+        char *img = sized(cJSON_GetStringValue(cJSON_GetObjectItem(o, "thumbnail_url")), 1920, 1080);
+        home_row_add(&home_row, name && *name ? name : login, sub, img, login, 0);
+        free(img);
+    }
+}
+static void tw_row_refresh(void) {
+    if (!*tw_token() || !*cfg_get("tw_uid", "") || home_busy) return;
+    home_busy = true;
+    char p[160];
+    snprintf(p, sizeof p, "/streams/followed?user_id=%s&first=12", cfg_get("tw_uid", ""));
+    tw_api_ex(p, home_done, NULL, true);
+}
+static int tw_row(HomeItem **items) {
+    *items = home_row.it;
+    return *tw_token() ? home_row.n : 0;
+}
+static void tw_play(const TItem *t);
+static void tw_row_open(const HomeItem *it, int idx) {
+    (void)idx;
+    if (!it->key) return;
+    TItem t = {.kind = K_STREAM, .login = it->key, .name = it->title, .thumb = it->image, .live = true};
+    TItem k = t; /* the row is fetched again while it plays: copies */
+    k.login = str_dup(t.login); k.name = str_dup(t.name); k.thumb = str_dup(t.thumb);
+    tw_play(&k);
+    titem_free(&k);
+}
+
 /* sign out: the token is revoked at Twitch, and everything about the login is forgotten here */
 static void twitch_forget(void) {
     tw_signout++; /* replies from before the sign-out are ignored (tw_gen also changes on navigation) */
@@ -402,6 +470,8 @@ static void twitch_forget(void) {
     cfg_set("tw_uid", "");
     cfg_set("tw_name", "");
     cfg_set("tw_login", "");
+    home_row_clear(&home_row);
+    home_busy = false;
     wipe_session_traces();
 }
 
@@ -863,4 +933,5 @@ const NotaApp nota_app = {
     ICON_PLAY, {145, 70, 255, 255}, {88, 38, 170, 255}, {255, 255, 255, 255},
     .open = twitch_screen, .forget = twitch_forget,
     .settings = tw_items, .n_settings = sizeof tw_items / sizeof tw_items[0],
+    .row_title = N_("Live now"), .row = tw_row, .row_refresh = tw_row_refresh, .row_open = tw_row_open,
 };

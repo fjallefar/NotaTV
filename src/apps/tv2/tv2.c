@@ -128,6 +128,7 @@ typedef struct {
 } EntJob;
 
 static Tv2 *live;
+static Tv2 *home_s; /* the home row's own session: the sign-in without a screen (see "home screen" below) */
 /* TV 2 Google TV palette (from the APK's colors.xml) */
 static const Color TV2_RED = {240, 40, 30, 255};
 static const Color TV2_MIDNIGHT = {0, 5, 35, 255};
@@ -457,7 +458,7 @@ static void treq_done(void *arg) {
         if (r->done) r->done(r->ud, r->json, r->status); /* entitlement jobs check ownership themselves */
     } else {
         Tv2 *v = r->owner;
-        if (v == live && v->gen == r->gen && r->done) r->done(r->ud, r->json, r->status);
+        if ((v == live || (v && v == home_s)) && v->gen == r->gen && r->done) r->done(r->ud, r->json, r->status);
     }
     treq_free(r);
 }
@@ -954,12 +955,14 @@ static void refresh_async(Tv2 *v) {
     free(body);
 }
 
+static bool home_renewing; /* the home row is renewing the sign-in: a refresh token can only be used once */
 static void auth_failed(Tv2 *v) {
     clear_token_file();
     v->token[0] = 0;
     v->token_exp = 0;
     cfg_set("tv2_token_exp", "0");
-    if (v->refresh[0] && !v->auth_retried) {
+    if (home_renewing) set_loading(v, T("Renewing sign-in…")); /* home_renewed goes on from here */
+    else if (v->refresh[0] && !v->auth_retried) {
         v->auth_retried = true;
         refresh_async(v);
     } else {
@@ -1582,9 +1585,24 @@ static void profiles_done(void *ud, cJSON *json, long status) {
     home_load(v);
 }
 
+/* the saved sign-in and profile */
+static void session_read(Tv2 *v) {
+    read_token_file(v);
+    snprintf(v->refresh, sizeof v->refresh, "%s", cfg_get("tv2_refresh", ""));
+    snprintf(v->profile, sizeof v->profile, "%s", cfg_get("tv2_profile", ""));
+    snprintf(v->profile_name, sizeof v->profile_name, "%s", cfg_get("tv2_profile_name", ""));
+    snprintf(v->profile_avatar, sizeof v->profile_avatar, "%s", cfg_get("tv2_profile_avatar", ""));
+    v->token_exp = atof(cfg_get("tv2_token_exp", "0"));
+}
+
 /* ---------- playback ---------- */
 static bool token_ensure(Tv2 *v) {
     if (token_valid(v)) return true;
+    if (home_renewing) {
+        while (home_renewing) app_wait_frame(T("Renewing sign-in…"));
+        session_read(v);
+        if (token_valid(v)) return true;
+    }
     return refresh_wait(v);
 }
 
@@ -1647,6 +1665,9 @@ static bool cdm_fetch(const char *dir) {
     free(done); free(fail);
     return ok;
 }
+
+static Card again_c; /* for tv2_again */
+static void tv2_again(double pos);
 
 /* Play one title/episode via wvserve + player_run. *started is false if wvserve
  * never served a manifest (missing files, resolve/license error, or the user
@@ -1730,6 +1751,11 @@ static PlayResult play_one(Tv2 *v, const char *guid, const char *title,
      * the hook enabled; it does nothing for a 127.0.0.1 URL. */
     static const char *const tv2_mpv_extra[] = {"--ytdl=yes", NULL};
     rq.extra = tv2_mpv_extra;
+    if (player_set_again) {
+        card_free(&again_c);
+        again_c = (Card){.guid = str_dup(guid), .title = str_dup(rq.title), .sub = str_dup(sub), .img = str_dup(img)};
+        player_set_again("tv2", tv2_again, 0);
+    }
     res = player_run(&rq);
     if (!res.cancelled && res.pos > 5) {
         FILE *f = fopen(posf, "w");
@@ -1804,6 +1830,102 @@ static void tv2_play(Tv2 *v, const Card *c) {
         else if (v->view == V_DETAIL && v->path[0]) details_load(v, v->path, v->heading, v->detail_img);
         else if (v->view == V_BROWSE && v->path[0]) page_by_path(v, v->path, v->heading);
     }
+}
+
+/* ---------- home screen: TV 2's "Se videre" ----------
+   The same front page as in the app, asked for without a screen. A Tv2 of its own carries the sign-in. */
+static HomeRow home_row;
+static Card home_card[12];
+static bool home_busy;
+static void home_clear(void) {
+    for (int i = 0; i < home_row.n; i++) card_free(&home_card[i]);
+    memset(home_card, 0, sizeof home_card);
+    home_row_clear(&home_row);
+}
+static void home_page(void);
+static void home_renewed(void *ud, cJSON *json, long status) {
+    Tv2 *v = ud;
+    home_renewing = false;
+    if (live && live->state == S_LOADING && !token_valid(live)) { refresh_done(live, json, status); home_busy = false; return; } /* opened meanwhile */
+    char *at = status == 200 && json ? json_dup(json, "access_token") : NULL;
+    if (at) { save_token_json(v, json); home_page(); }
+    else home_busy = false; /* the app says so when it is opened */
+    free(at);
+}
+static void home_renew(Tv2 *v) {
+    if (!v->refresh[0] || live) { home_busy = false; return; }
+    home_renewing = true;
+    char *rt = url_encode(v->refresh), *aud = url_encode(TV2_AUDIENCE);
+    char *body = str_printf("grant_type=refresh_token&client_id=%s&refresh_token=%s&audience=%s", TV2_CLIENT_ID, rt, aud);
+    free(rt); free(aud);
+    tv2_form(AUTH_TOKEN_URL, body, home_renewed, v);
+    explicit_bzero(body, strlen(body));
+    free(body);
+}
+static void home_page_done(void *ud, cJSON *json, long status) {
+    Tv2 *v = ud;
+    if (status == 401 && !v->auth_retried) { v->auth_retried = true; home_renew(v); return; }
+    home_busy = false;
+    cJSON *page = cJSON_GetObjectItem(cJSON_GetObjectItem(json, "data"), "page");
+    if (status != 200 || !cJSON_IsObject(page)) return;
+    home_clear();
+    v->view = V_HOME;
+    cJSON *deck;
+    cJSON_ArrayForEach(deck, cJSON_GetObjectItem(page, "content")) {
+        const char *t = jval(deck, "title");
+        if (!t || strcmp(t, "Se videre")) continue;
+        Section s = {0};
+        parse_page_cards(v, &s, cJSON_GetObjectItem(deck, "cards"));
+        for (int i = 0; i < s.n; i++) {
+            Card *c = &s.cards[i];
+            if (c->type != CARD_VOD || !c->guid || !guid_is_safe(c->guid) || home_row.n >= 12) { card_free(c); continue; }
+            home_card[home_row.n] = *c;
+            home_row_add(&home_row, c->title, c->sub, c->img, c->guid, c->progress / 100);
+        }
+        free(s.cards);
+        break;
+    }
+}
+static void home_page(void) {
+    cJSON *vars = cJSON_CreateObject();
+    cJSON_AddStringToObject(vars, "path", "/");
+    char *body = graphql_body("Page", PAGE_QUERY, vars);
+    tv2_api(PAGES_API, body, home_page_done, home_s);
+    free(body);
+}
+static void tv2_row_refresh(void) {
+    if (home_busy || live || !*cfg_get("tv2_profile", "")) return; /* the app itself is open: it has the sign-in */
+    if (!home_s) home_s = xcalloc(1, sizeof *home_s);
+    session_read(home_s);
+    home_s->auth_retried = false;
+    if (!home_s->token[0] && !home_s->refresh[0]) return;
+    home_busy = true;
+    if (token_valid(home_s)) home_page();
+    else home_renew(home_s);
+}
+static int tv2_row(HomeItem **items) {
+    *items = home_row.it;
+    return *cfg_get("tv2_profile", "") ? home_row.n : 0;
+}
+/* play without a screen */
+static void home_play(const Card *c) {
+    if (!home_s) home_s = xcalloc(1, sizeof *home_s);
+    session_read(home_s);
+    home_s->state = S_READY;
+    tv2_play(home_s, c);
+    if (home_s->state == S_LOGIN) app_toast("%s", home_s->msg);
+}
+static void tv2_row_open(const HomeItem *it, int idx) {
+    (void)idx;
+    for (int i = 0; it->key && i < home_row.n; i++)
+        if (!strcmp(it->key, home_card[i].guid)) { home_play(&home_card[i]); return; } /* tv2_play makes copies */
+}
+/* Home during playback: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
+static void tv2_again(double pos) {
+    (void)pos; /* progress_write has it */
+    Card c = {.guid = str_dup(again_c.guid), .title = str_dup(again_c.title), .sub = str_dup(again_c.sub), .img = str_dup(again_c.img)};
+    home_play(&c);
+    card_free(&c);
 }
 
 /* ---------- navigation ---------- */
@@ -2595,18 +2717,9 @@ static void tv2_enter(Screen *s) {
     side_init(&v->side, "TV 2 Play", ICON_FILM, TV2_RED);
     build_side(v);
     v->gen++;
-    v->token[0] = 0;
-    v->refresh[0] = 0;
-    v->profile[0] = 0;
-    v->profile_name[0] = 0;
     v->auth_retried = false;
-    read_token_file(v);
-    snprintf(v->refresh, sizeof v->refresh, "%s", cfg_get("tv2_refresh", ""));
-    snprintf(v->profile, sizeof v->profile, "%s", cfg_get("tv2_profile", ""));
-    snprintf(v->profile_name, sizeof v->profile_name, "%s", cfg_get("tv2_profile_name", ""));
-    snprintf(v->profile_avatar, sizeof v->profile_avatar, "%s", cfg_get("tv2_profile_avatar", ""));
+    session_read(v);
     side_profile(v);
-    v->token_exp = atof(cfg_get("tv2_token_exp", "0"));
     v->view = V_HOME;
     v->nsec = 0;
     v->nhero = 0;
@@ -2639,6 +2752,8 @@ static void tv2_enter(Screen *s) {
             set_loading(v, T("Getting your profile…"));
             load_profiles(v);
         }
+    } else if (home_renewing) { /* home_renewed goes on from here */
+        set_loading(v, T("Renewing sign-in…"));
     } else if (v->refresh[0]) {
         refresh_async(v);
     } else {
@@ -2716,6 +2831,13 @@ static void tv2_forget(void) {
     cfg_set("tv2_profile_id", "");
     cfg_set("tv2_profile_avatar", "");
     if (http_cookies_forget) http_cookies_forget();
+    home_clear();
+    home_busy = home_renewing = false;
+    if (home_s) {
+        int gen = home_s->gen + 1; /* answers on their way are dropped */
+        explicit_bzero(home_s, sizeof *home_s);
+        home_s->gen = gen;
+    }
     wipe_session_traces();
     if (live) {
         live->gen++;
@@ -2771,4 +2893,8 @@ const NotaApp nota_app = {
     .forget = tv2_forget,
     .settings = tv2_items,
     .n_settings = sizeof tv2_items / sizeof tv2_items[0],
+    .row_title = N_("Continue watching"),
+    .row = tv2_row,
+    .row_refresh = tv2_row_refresh,
+    .row_open = tv2_row_open,
 };

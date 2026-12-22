@@ -154,10 +154,9 @@ static int cmp_recent(const void *a, const void *b) {
 
 static int j_libraries(const PzServer *s, int si, PzLib **out);
 
-static int j_rows(const PzServer *s, int si, PzRow **out) {
+/* continue watching: started items + the next episode of shows you watch */
+static int j_cont(const PzServer *s, int si, PzItem **out) {
     *out = NULL;
-    int n = 0;
-    /* continue watching: started items + the next episode of shows you watch */
     PzRow cont = {0};
     char *p = s->kind == PZ_EMBY ? str_printf("/Users/%s/Items/Resume?Limit=24&MediaTypes=Video&" FIELDS, s->user)
                                  : str_printf("/UserItems/Resume?userId=%s&Limit=24&MediaTypes=Video&" FIELDS, s->user);
@@ -184,6 +183,15 @@ static int j_rows(const PzServer *s, int si, PzRow **out) {
                 break;
             }
     if (cont.n > 1) qsort(cont.it, (size_t)cont.n, sizeof cont.it[0], cmp_recent);
+    *out = cont.it;
+    return cont.n;
+}
+
+static int j_rows(const PzServer *s, int si, PzRow **out) {
+    *out = NULL;
+    int n = 0;
+    PzRow cont = {0};
+    cont.n = j_cont(s, si, &cont.it);
     if (cont.n) {
         snprintf(cont.title, sizeof cont.title, "%s", T("Continue Watching"));
         cont.cont = true;
@@ -195,8 +203,8 @@ static int j_rows(const PzServer *s, int si, PzRow **out) {
     int nl = j_libraries(s, si, &libs);
     for (int l = 0; l < nl; l++) {
         if (libs[l].kind != PL_MOVIES && libs[l].kind != PL_SHOWS) continue;
-        p = str_printf("/Users/%s/Items/Latest?ParentId=%s&Limit=20&" FIELDS, s->user, libs[l].id);
-        j = get(s, p);
+        char *p = str_printf("/Users/%s/Items/Latest?ParentId=%s&Limit=20&" FIELDS, s->user, libs[l].id);
+        cJSON *j = get(s, p);
         free(p);
         PzRow r = {0};
         r.n = parse_list(s, si, items_of(j), &r.it, 0);
@@ -686,7 +694,7 @@ static char *j_sub_fetch(const PzServer *s, const PzItem *it, const PzSubHit *hi
     return file;
 }
 
-const PzBackend pz_jf_backend = {j_rows, j_libraries, j_items, j_genres, j_children, j_full, j_search,
+const PzBackend pz_jf_backend = {j_rows, j_cont, j_libraries, j_items, j_genres, j_children, j_full, j_search,
                                  j_play, j_progress, j_mark, j_cast, j_lib_rows, j_collections, j_playlists, j_letters,
                                  j_related, j_extras, j_tracks, j_set_tracks, j_sub_search, j_sub_fetch};
 

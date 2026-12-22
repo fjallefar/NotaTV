@@ -21,7 +21,7 @@ extern const NotaApp nota_app;
 #define MAXN 20000
 #define PAGE 250
 
-typedef struct { char id[40]; bool video; char label[64]; } Asset;
+typedef struct { char id[40]; bool video; char label[64], date[16]; } Asset;
 typedef struct { char id[40], name[96], thumb[40]; int count; bool person; } Coll;
 
 enum { T_MEMORIES, T_RECENT, T_ALBUMS, T_PEOPLE, T_COUNT };
@@ -95,8 +95,8 @@ static void add_asset(Asset **a, int *n, const cJSON *o, const char *label) {
     snprintf(x->id, sizeof x->id, "%s", id);
     const char *t = cJSON_GetStringValue(cJSON_GetObjectItem(o, "type"));
     x->video = t && !strcmp(t, "VIDEO");
-    if (label) snprintf(x->label, sizeof x->label, "%s", label);
-    else fmt_date(cJSON_GetStringValue(cJSON_GetObjectItem(o, "localDateTime")), x->label, sizeof x->label);
+    fmt_date(cJSON_GetStringValue(cJSON_GetObjectItem(o, "localDateTime")), x->date, sizeof x->date);
+    snprintf(x->label, sizeof x->label, "%s", label ? label : x->date);
 }
 
 typedef struct {
@@ -626,8 +626,80 @@ static void random_photos(int n, void (*cb)(void *ud, const char *const *urls, i
 }
 static const ImmichIface im_iface = {signed_in, random_photos};
 
+/* ---------- the row on the home screen: on this day, or the newest photos ----------
+   Off until it is turned on (APP_ROW_ASK): not everyone wants their photos on the TV by themselves */
+static HomeRow home_row;
+static Asset *home_a;
+static int home_na, home_gen;
+static bool home_busy;
+typedef struct { Job j; int gen; } HomeJob;
+static void home_work(void *arg) {
+    HomeJob *h = arg;
+    h->j.kind = K_MEMORIES;
+    job_work(&h->j);
+    int photos = 0;
+    for (int i = 0; i < h->j.na; i++) photos += !h->j.a[i].video;
+    if (photos || h->j.failed) return;
+    h->j.kind = K_RECENT;
+    job_work(&h->j);
+}
+static void home_done(void *arg) {
+    HomeJob *h = arg;
+    if (h->gen == home_gen) {
+        home_busy = false;
+        if (!h->j.failed) {
+            home_row_clear(&home_row);
+            free(home_a);
+            home_a = xcalloc(16, sizeof *home_a);
+            home_na = 0;
+            int photos = 0;
+            for (int i = 0; i < h->j.na; i++) photos += !h->j.a[i].video;
+            /* memories: spread over all the years. The newest: as they come */
+            double step = h->j.kind == K_MEMORIES && photos > 12 ? photos / 12.0 : 1;
+            int k = 0;
+            for (int i = 0; i < h->j.na && home_na < 12; i++) {
+                const Asset *a = &h->j.a[i];
+                if (a->video || k++ < (int)(home_na * step)) continue;
+                char *img = asset_img(a->id);
+                bool memory = strcmp(a->label, a->date);
+                home_row_add(&home_row, memory ? a->label : T("Recent"), a->date, img, a->id, 0);
+                free(img);
+                home_a[home_na++] = *a;
+            }
+        }
+    }
+    free(h->j.a);
+    free(h->j.c);
+    explicit_bzero(h->j.key, sizeof h->j.key);
+    free(h);
+}
+static void im_row_refresh(void) {
+    if (!home_row_on || !signed_in() || home_busy) return; /* an older NotaTV would show the photos without asking */
+    home_busy = true;
+    HomeJob *h = xcalloc(1, sizeof *h);
+    h->gen = home_gen;
+    snprintf(h->j.base, sizeof h->j.base, "%s", im_url());
+    snprintf(h->j.key, sizeof h->j.key, "%s", im_key());
+    job_submit_q(JQ_SLOW, home_work, home_done, h);
+}
+static int im_row(HomeItem **items) {
+    *items = home_row.it;
+    return signed_in() ? home_row.n : 0;
+}
+static void im_row_open(const HomeItem *it, int idx) {
+    (void)idx;
+    for (int i = 0; it->key && i < home_na; i++)
+        if (!strcmp(home_a[i].id, it->key)) { app_push(view_screen(home_a, home_na, i, false)); return; }
+}
+
 /* ---------- the app ---------- */
 static void im_forget(void) {
+    home_gen++;
+    home_busy = false;
+    home_row_clear(&home_row);
+    free(home_a);
+    home_a = NULL;
+    home_na = 0;
     cfg_set("im_url", "");
     cfg_set("im_key", "");
     pending_url[0] = 0;
@@ -644,9 +716,10 @@ static const Item im_settings[] = {
 };
 
 const NotaApp nota_app = {
-    NOTA_API, "immich", "Immich", N_("Your photos and videos from your own Immich server"), APP_VERSION, 88, 0,
+    NOTA_API, "immich", "Immich", N_("Your photos and videos from your own Immich server"), APP_VERSION, 88, APP_ROW_ASK | APP_ROW_OPENS,
     ICON_STAR, {66, 80, 175, 255}, {30, 38, 110, 255}, {255, 255, 255, 255},
     .open = immich_screen, .forget = im_forget,
     .settings = im_settings, .n_settings = sizeof im_settings / sizeof im_settings[0],
     .iface = &im_iface,
+    .row_title = N_("Photos"), .row = im_row, .row_refresh = im_row_refresh, .row_open = im_row_open,
 };

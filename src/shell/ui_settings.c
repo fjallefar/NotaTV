@@ -502,6 +502,8 @@ static const char *const view_o[] = {"list", "grid", NULL}, *const view_l[] = {N
 static const Item home_items[] = {
     {N_("Layout"), IT_CYCLE, "home_view", "list", view_o, view_l,
      .help = N_("List: the apps down the left side. Grid: six apps in a row, with the app in focus told about above")},
+    {N_("Keep the film on the home screen"), IT_TOGGLE, "home_film", "0", onoff,
+     .help = N_("Home during a film: it goes on behind the home screen for a moment and then waits there, ready to continue. Off: it stops at once")},
     {N_("Edit home screen"), IT_ACTION, .action = act_home_edit,
      .help = N_("Move apps or remove them from the home screen. Also from the control center")},
 };
@@ -697,17 +699,30 @@ static bool any_shown(const Item *items, int n) {
         if (!item_hidden(&items[i])) return true;
     return false;
 }
+/* "Show on the home screen" comes first in the settings of every app that has something to show there. An app's list
+   is then a copy with that line in front */
+static struct { Item items[MAX_ITEMS]; char key[48]; } app_lists[MAX_APP_SECS];
+static const NotaApp *app_sub_of[MAX_APP_SECS]; /* whose settings app_subs[i] is */
 static void build_app_sections(void) {
     int n = 0;
     for (int i = 0; i < app_count() && n < MAX_APP_SECS; i++) {
         const NotaApp *a = app_at(i);
         /* an app whose items are all hidden right now (e.g. only "Sign out", and nobody is signed in) is left out */
-        if (!app_installed(a) || !a->settings || a->n_settings <= 0 || !any_shown(a->settings, a->n_settings)) continue;
+        if (!app_installed(a) || (!a->row && (!a->settings || a->n_settings <= 0 || !any_shown(a->settings, a->n_settings)))) continue;
         apps_links[n] = (Item){a->name, IT_SUB, .sub = n};
         /* the list has room for MAX_ITEMS (an app with more would be read past the end): the rest is left out */
-        int ni = a->n_settings > MAX_ITEMS ? MAX_ITEMS : a->n_settings;
-        if (ni < a->n_settings) SDL_Log("app %s: %d indstillinger, kun de første %d vises", a->id, a->n_settings, ni);
-        app_subs[n] = (Section){a->name, a->icon, a->settings, ni};
+        Item *l = app_lists[n].items;
+        int row = 0, own = a->settings ? a->n_settings : 0;
+        if (a->row) {
+            snprintf(app_lists[n].key, sizeof app_lists[n].key, "home_row_%s", a->id);
+            l[row++] = (Item){N_("Show on the home screen"), IT_TOGGLE, app_lists[n].key, a->flags & APP_ROW_ASK ? "0" : "1", set_onoff,
+                .help = N_("What you can continue or what is new in the app, when it is in focus on the home screen. Off: only its name and picture")};
+        }
+        int ni = own > MAX_ITEMS - row ? MAX_ITEMS - row : own;
+        if (ni) memcpy(l + row, a->settings, sizeof *l * (size_t)ni);
+        if (ni < own) SDL_Log("app %s: %d indstillinger, kun de første %d vises", a->id, a->n_settings, ni);
+        app_subs[n] = (Section){a->name, a->icon, l, row + ni};
+        app_sub_of[n] = a;
         n++;
     }
     if (!n) apps_links[n++] = (Item){N_("None of the installed apps have settings"), IT_INFO}; /* never an empty list */
@@ -1110,13 +1125,13 @@ Screen *settings_screen(void) {
    to the app. false = the app has nothing to show right now */
 bool app_settings_open(const char *id) {
     const NotaApp *a = app_find(id);
-    if (!a || !a->settings) return false;
+    if (!a || (!a->settings && !a->row)) return false;
     Screen *s = settings_screen(); /* builds the Apps list */
     Settings *st = s->st;
     for (int i = 0; i < N_SEC; i++) {
         if (sections[i].items != apps_links) continue;
         for (int k = 0; k < n_app_links; k++) {
-            if (app_subs[k].items != a->settings) continue;
+            if (app_sub_of[k] != a) continue;
             st->sec = i;
             st->sub = k;
             st->col = 1;

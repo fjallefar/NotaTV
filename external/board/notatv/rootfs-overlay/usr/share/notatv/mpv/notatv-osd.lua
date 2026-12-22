@@ -38,6 +38,7 @@ local ov = mp.create_osd_overlay("ass-events")
 local ovz = mp.create_osd_overlay("ass-events") -- the browse panel (animated on its own)
 ovz.z = 1
 local render
+local away = false       -- going to the home screen: nothing of our own on the picture
 local menu = nil       -- {level=0|1, sel=1, section=nil}
 local subresults = nil
 ov.res_x, ov.res_y = W, H
@@ -463,6 +464,7 @@ end
 
 local render_menu
 function render()
+    if away then set_ov(ov, ""); set_ov(ovz, ""); return end
     local paused = mp.get_property_native("pause")
     local now = mp.get_time()
     if menu and not paused then
@@ -1163,6 +1165,62 @@ mp.register_event("playback-restart", function() started = true; seek_t = nil; s
 mp.register_event("seek", function() if started then seek_t = mp.get_time(); status_draw() end end)
 mp.register_event("end-file", function() set_ov(ovs, ""); status_timer:kill() end)
 status_leave = function() leaving = true; status_draw() end
+
+-- ---- Home during a film (tvshell, player.c): the film goes on behind the home screen ----
+-- tvshell draws the home screen with the film as its background and sends it as pictures that get less and less
+-- see-through (notatv-home <file> <n> <of>). Meanwhile the film grows to fill the screen, as every background there does.
+local grow_timer, grow_from, grow_to, grow_t0, grow_len = nil, 0, 0, 0, 0.45
+local function grow_step()
+    local k = math.min(1, (mp.get_time() - grow_t0) / grow_len)
+    mp.set_property_number("panscan", grow_from + (grow_to - grow_from) * ease(k))
+    if k >= 1 then grow_timer:kill() end
+end
+grow_timer = mp.add_periodic_timer(1 / 30, grow_step)
+grow_timer:kill()
+local function grow(to)
+    grow_from, grow_to, grow_t0 = mp.get_property_number("panscan", 0), to, mp.get_time()
+    grow_timer:resume()
+end
+local pan_before = 0
+mp.register_script_message("notatv-leave", function()
+    if menu then close_menu() end
+    away = true
+    leaving = true
+    pan_before = mp.get_property_number("panscan", 0)
+    hide_poster()
+    set_ov(ovp, "")
+    render()
+    status_draw()
+    mp.commandv("script-message", "notatv-leaving", hdr and "1" or "0") -- which colours the picture needs
+end)
+mp.register_script_message("notatv-home", function(file, n)
+    if not away then return end
+    local d = mp.get_property_native("osd-dimensions")
+    if not d or not d.w or d.w <= 0 then return end
+    mp.command_native({"overlay-add", 62, 0, 0, file, 0, "bgra", W, H, W * 4, d.w, d.h})
+    if tonumber(n) == 1 then grow(1) end
+end)
+-- the sound fades out just before the film stops
+local hush_v, hush_t0, hush_timer = nil, 0, nil
+hush_timer = mp.add_periodic_timer(1 / 30, function()
+    local k = math.min(1, (mp.get_time() - hush_t0) / 0.4)
+    mp.set_property_number("volume", hush_v * (1 - k))
+    if k >= 1 then hush_timer:kill() end
+end)
+hush_timer:kill()
+mp.register_script_message("notatv-hush", function()
+    hush_v, hush_t0 = mp.get_property_number("volume", 100), mp.get_time()
+    hush_timer:resume()
+end)
+-- back into the film
+mp.register_script_message("notatv-stay", function()
+    if not away then return end
+    mp.command_native({"overlay-remove", 62})
+    away, leaving = false, false
+    if hush_v then hush_timer:kill(); mp.set_property_number("volume", hush_v); hush_v = nil end
+    grow(pan_before)
+    show(3)
+end)
 mp.observe_property("paused-for-cache", "bool", function() status_draw() end)
 mp.observe_property("pause", "bool", function(_, p)
     if started and p ~= nil then flash, flash_t = p and "pause" or "play", mp.get_time() end
