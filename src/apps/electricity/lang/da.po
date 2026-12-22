@@ -138,11 +138,11 @@ msgstr "kr/kWh  ·  %s %s-%s"
 msgid "Use the arrows to see the price hour by hour"
 msgstr "Brug pilene for at se prisen time for time"
 
-msgid "Prices from a second source when the usual one fails"
-msgstr "Priser fra en anden kilde, når den sædvanlige fejler"
+msgid "The right grid tariff"
+msgstr "Den rigtige nettarif"
 
-msgid "If Energi Data Service fails, the prices come from ElprisAPI instead"
-msgstr "Fejler Energi Data Service, hentes priserne fra ElprisAPI i stedet"
+msgid "Tariffs that have been valid for more than a year are found"
+msgstr "Tariffer, der har været gældende i over et år, findes nu (Læsø)"
 
-msgid "Your grid company's tariffs are checked against ElprisAPI"
-msgstr "Dit netselskabs tariffer tjekkes mod ElprisAPI"
+msgid "Without a valid tariff from your grid company the prices come from ElprisAPI instead of being too low"
+msgstr "Uden en gyldig tariff fra dit netselskab kommer priserne fra ElprisAPI i stedet for at være for lave"

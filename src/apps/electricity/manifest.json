@@ -1,6 +1,6 @@
 {
   "id": "electricity",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "api": 2,
   "name": "Electricity price",
   "desc": "The electricity price hour by hour, today and tomorrow",
@@ -11,10 +11,10 @@
   "order": 78,
   "default": false,
   "changes": {
-    "summary": "Prices from a second source when the usual one fails",
+    "summary": "The right grid tariff",
     "points": [
-      "If Energi Data Service fails, the prices come from ElprisAPI instead",
-      "Your grid company's tariffs are checked against ElprisAPI"
+      "Tariffs that have been valid for more than a year are found",
+      "Without a valid tariff from your grid company the prices come from ElprisAPI instead of being too low"
     ]
   }
 }

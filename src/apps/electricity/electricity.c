@@ -196,7 +196,7 @@ static void el_recalc(void) {
     for (int i = 0; i < P.n; i++) P.h[i].kr = price_of(P.h[i].spot, P.h[i].t);
 }
 
-typedef struct { int gen; char gln[16], code[16], code2[16]; Tariff *out; int n; bool ok; } TrJob;
+typedef struct { int gen; char gln[16], code[16], code2[16]; Tariff *out; int n; bool ok, answered; } TrJob;
 static bool code_in(const char *c, const char *const *list) {
     for (; *list; list++) if (!strcmp(c, *list)) return true;
     return false;
@@ -209,9 +209,10 @@ static void tr_work(void *arg) {
              "\"ChargeTypeCode\":[\"%s\"%s%s%s,\"40000\",\"41000\",\"EA-001\"]}",
              j->gln, j->code, j->code2[0] ? ",\"" : "", j->code2, j->code2[0] ? "\"" : "");
     char *ef = url_encode(filt);
-    /* the entries that started within the last year or start in the next days (ValidFrom is the time column) */
-    char *url = str_printf(EDS_BASE "/dataset/DatahubPricelist?start=now-P1Y&end=now%%2BP3D"
-                           "&filter=%s&sort=ValidFrom%%20asc&limit=%d", ef, MAX_TR);
+    /* newest first, up to the ones that start in the next days (ValidFrom is the time column). From far back: some
+       entries are valid for years (Læsø's 43100 ran from January 2025 to January 2027) */
+    char *url = str_printf(EDS_BASE "/dataset/DatahubPricelist?start=2015-01-01&end=now%%2BP3D"
+                           "&filter=%s&sort=ValidFrom%%20desc&limit=%d", ef, MAX_TR);
     free(ef);
     HttpBuf b;
     memset(&b, 0, sizeof b);
@@ -220,7 +221,14 @@ static void tr_work(void *arg) {
     http_free(&b);
     free(url);
     if (!d) return;
+    j->answered = cJSON_IsArray(cJSON_GetObjectItem(d, "records"));
     j->out = xcalloc(MAX_TR, sizeof *j->out);
+    char ts[20];
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    strftime(ts, sizeof ts, "%Y-%m-%dT%H:%M:%S", &lt);
+    const char *miss[] = {en_codes[0], en_codes[1], en_codes[2]};
     cJSON *r;
     cJSON_ArrayForEach(r, cJSON_GetObjectItem(d, "records")) {
         const char *gln = cJSON_GetStringValue(cJSON_GetObjectItem(r, "GLN_Number")),
@@ -243,11 +251,16 @@ static void tr_work(void *arg) {
             cJSON *ph = cJSON_GetObjectItem(r, k);
             t->p[h] = (float)(cJSON_IsNumber(ph) ? ph->valuedouble : p1->valuedouble);
         }
+        if (strcmp(t->from, ts) > 0 || (t->to[0] && strcmp(ts, t->to) >= 0)) continue; /* not valid now */
+        if (mine) j->ok = true;
+        else for (int i = 0; i < 3; i++) if (miss[i] && !strcmp(miss[i], code)) miss[i] = NULL;
     }
     cJSON_Delete(d);
-    /* newest first, so a code's latest entry wins where two overlap */
-    for (int a = 0, z = j->n - 1; a < z; a++, z--) { Tariff x = j->out[a]; j->out[a] = j->out[z]; j->out[z] = x; }
-    j->ok = j->n > 0;
+    /* the newest is first in the list, so a code's latest entry wins where two overlap. Without a price from the grid
+       company itself the sum would be far too low: then it does not count, and ElprisAPI's tariffs are used */
+    if (!j->answered) return;
+    if (!j->ok) tlog("electricity: no valid grid tariff for %s (%s) - check the ChargeTypeCode in grids[]", j->gln, j->code);
+    for (int i = 0; i < 3; i++) if (miss[i]) tlog("electricity: no valid Energinet tariff %s", miss[i]);
 }
 static void tr_done(void *arg) {
     TrJob *j = arg;
@@ -262,7 +275,7 @@ static void tr_done(void *arg) {
             tr_ok = true;
             tr_next = app_time() + TR_REFRESH_S;
         } else {
-            tr_next = app_time() + 75; /* the service limits requests per minute */
+            tr_next = app_time() + (j->answered ? 3600 : 75); /* the service limits requests per minute */
         }
         el_recalc();
     }
