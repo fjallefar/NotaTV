@@ -1,6 +1,6 @@
 {
   "id": "flimmer",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 2,
   "name": "Flimmer",
   "desc": "Find and request movies and series on your Flimmertv server",
@@ -11,9 +11,9 @@
   "order": 61,
   "default": false,
   "changes": {
-    "summary": "Easier to read",
+    "summary": "Search with Danish letters",
     "points": [
-      "Messages on empty screens are centered under their heading"
+      "Search: a Danish or accented letter can also be the first one you type"
     ]
   }
 }

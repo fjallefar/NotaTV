@@ -282,8 +282,8 @@ msgstr "Afslutter login hos Flimmertv og sletter adressen og login fra boksen"
 msgid "Find and request movies and series on your Flimmertv server"
 msgstr "Find og anmod om film og serier på din Flimmertv-server"
 
-msgid "Easier to read"
-msgstr "Lettere at læse"
+msgid "Search with Danish letters"
+msgstr "Søg med æ, ø og å"
 
-msgid "Messages on empty screens are centered under their heading"
-msgstr "Beskeder på tomme skærme står centreret under overskriften"
+msgid "Search: a Danish or accented letter can also be the first one you type"
+msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"

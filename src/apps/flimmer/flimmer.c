@@ -866,7 +866,7 @@ static bool fl_input(Screen *s, const InputEvent *ev) {
     if (ev->a == A_MENU) { side_open(&v->side); return true; }
     if (ev->a == A_SEARCH || ev->a == A_CHAR) {
         char init[8] = {0};
-        if (ev->a == A_CHAR && ev->ch > ' ' && ev->ch < 128) init[0] = (char)ev->ch;
+        if (ev->a == A_CHAR && ev->ch > ' ') ch_text(ev->ch, init);
         keyboard_open(T("Search Flimmer"), init, false, search_done, v);
         return true;
     }
