@@ -132,6 +132,7 @@ static void fetch_apps(Games *g, unsigned gen, const char *host) {
             snprintf(r->name, sizeof r->name, "%s", field(&p));
         } else if (!strcmp(kind, "error")) snprintf(g->msg, sizeof g->msg, "%s", field(&p));
     }
+    if (g->sel >= g->n) g->sel = g->n > 0 ? g->n - 1 : 0;
     g->busy = false;
     pthread_mutex_unlock(&g->mu);
     free(out);
@@ -241,8 +242,12 @@ static void games_update(Screen *s, float dt) {
 }
 
 static void draw_rows(Games *g, const char *const *labels, const char *const *right, int n) {
-    for (int i = 0; i < n; i++) {
-        float y = 170 + i * 84;
+    const int visible = (UI_H - 62 - 170) / 84;
+    int first = g->sel - visible / 2;
+    if (first > n - visible) first = n - visible;
+    if (first < 0) first = 0;
+    for (int i = first; i < n && i < first + visible; i++) {
+        float y = 170 + (i - first) * 84;
         bool f = i == g->sel && !keybar_focused(); /* the bar at the bottom has the focus */
         if (f) fill_rrect(96, y, UI_W - 192, 74, 14, C_FOCUS);
         text_draw_clip(F_SEMI, 28, 146, y + 20, 1200, f ? RGB(10, 10, 10) : C_TEXT, AL_LEFT, labels[i]);

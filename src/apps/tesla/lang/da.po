@@ -464,3 +464,9 @@ msgstr "Batteri på den nye forside"
 
 msgid "See the charge level of the first car pinned to the home screen"
 msgstr "Se batteriniveauet for den første bil, du har valgt til forsiden"
+
+msgid "Scroll through TeslaMate servers"
+msgstr "Rul gennem TeslaMate-servere"
+
+msgid "The selected server and manual address option stay within reach on long lists"
+msgstr "På lange lister kan du se den valgte server og rulle ned til manuel indtastning af adressen"

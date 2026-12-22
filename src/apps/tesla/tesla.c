@@ -178,9 +178,14 @@ static void draw_list(Tesla *g) {
     draw_topbar(T("Tesla - choose TeslaMate"));
     text_draw(F_REG, 24, 96, 118, C_TEXT3, AL_LEFT, T("TeslaMate servers on the network"));
     int rows = g->n + 1;
-    for (int i = 0; i < rows; i++) {
-        float y = 170 + i * 84;
-        bool f = i == g->sel && !g->probing;
+    const int visible = (UI_H - 62 - 170) / 84;
+    int first = g->sel - visible / 2;
+    if (first > rows - visible) first = rows - visible;
+    if (first < 0) first = 0;
+    int shown = rows < visible ? rows : visible;
+    for (int i = first; i < first + shown; i++) {
+        float y = 170 + (i - first) * 84;
+        bool f = i == g->sel && !g->probing && !keybar_focused();
         if (f) fill_rrect(96, y, UI_W - 192, 74, 14, C_FOCUS);
         Color tc = f ? RGB(10, 10, 10) : C_TEXT, rc = f ? RGB(60, 60, 60) : C_TEXT3;
         char l[220];
@@ -202,7 +207,7 @@ static void draw_list(Tesla *g) {
         text_draw_clip(F_SEMI, 28, 146, y + 20, 1000, tc, AL_LEFT, l);
         text_draw_clip(F_REG, 24, UI_W - 130, y + 23, 640, rc, AL_RIGHT, r);
     }
-    float y = 170 + rows * 84 + 30;
+    float y = 170 + shown * 84 + 30;
     if (g->searching) {
         draw_spinner(130, y + 18, 16, C_TEXT2);
         text_draw(F_REG, 24, 160, y + 4, C_TEXT3, AL_LEFT, T("Searching the network…"));

@@ -1,6 +1,6 @@
 {
   "id": "games",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "api": 2,
   "name": "Games",
   "desc": "Play games from your PC via Sunshine (Moonlight)",
@@ -11,9 +11,9 @@
   "order": 80,
   "default": true,
   "changes": {
-    "summary": "The list of PCs stays right",
+    "summary": "Scroll through long lists",
     "points": [
-      "Going back quickly no longer mixes up the lists of PCs and games"
+      "The list follows your selection even with more than ten games or PCs"
     ]
   }
 }

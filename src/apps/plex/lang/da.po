@@ -374,3 +374,12 @@ msgstr "Mange servere eller biblioteker: listen ruller"
 
 msgid "Continue watching is fetched after signing out and in again"
 msgstr "Fortsæt med at se hentes, når du har logget ud og ind igen"
+
+msgid "Keep the selected title in view"
+msgstr "Den valgte titel bliver på skærmen"
+
+msgid "The selection stays visible as you scroll through long movie libraries and search results"
+msgstr "Markeringen følger med, når du ruller gennem store filmbiblioteker og lange søgeresultater"
+
+msgid "After playback, the list returns directly to your selection"
+msgstr "Efter afspilning går listen direkte tilbage til dit valg"

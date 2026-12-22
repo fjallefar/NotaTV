@@ -122,3 +122,9 @@ msgstr "Listen over pc'er passer"
 
 msgid "Going back quickly no longer mixes up the lists of PCs and games"
 msgstr "Et hurtigt tryk på tilbage blander ikke længere listerne med pc'er og spil sammen"
+
+msgid "Scroll through long lists"
+msgstr "Rul gennem lange lister"
+
+msgid "The list follows your selection even with more than ten games or PCs"
+msgstr "Listen følger markeringen, også når du har mere end ti spil eller pc’er"

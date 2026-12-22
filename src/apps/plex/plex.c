@@ -2356,17 +2356,23 @@ static void build_side(Browse *b) {
 
 static bool is_landscape(PItem *it) { return it->type && (!strcmp(it->type, "episode") || !strcmp(it->type, "clip")); }
 
-/* the height a row takes up in browse_draw (title + tiles + spacing) */
-static float row_h(const Browse *b, int r) {
+/* Use the same dimensions for scrolling and drawing, including mixed search results. */
+typedef struct { bool landscape; float w, h, heading, pitch; } RowLayout;
+
+static RowLayout row_layout(const Browse *b, int r) {
     const Row *row = &b->rows[r];
     bool land = row->n && (row->cont || is_landscape(&row->items[0]));
-    return (row->title && row->title[0] ? 56 : 0) + (land ? 248 : 375) + (b->grid ? 90 : 110);
+    float h = land ? 248 : 375, heading = row->title && row->title[0] ? 56 : 0;
+    return (RowLayout){land, land ? 440 : 250, h, heading, heading + h + (b->grid ? 90 : 110)};
 }
+
+#define GRID_TOP 170
 
 static void browse_update(Screen *s, float dt) {
     Browse *b = s->st;
     if (b->gen != play_gen) browse_reload(b);
-    if (b->restore && b->pending == 0) {
+    bool restoring = b->restore && b->pending == 0;
+    if (restoring) {
         b->restore = false;
         b->row = b->want_row < b->n_rows ? b->want_row : (b->n_rows ? b->n_rows - 1 : 0);
         int rl = b->n_rows ? b->rows[b->row].n : 0;
@@ -2374,11 +2380,20 @@ static void browse_update(Screen *s, float dt) {
     }
     if (b->is_home) side_update(&b->side, dt);
     if (b->row >= b->n_rows) b->row = b->n_rows ? b->n_rows - 1 : 0;
-    float rowh = b->grid ? 440 : 470;
-    float ty = b->row * rowh - (b->grid ? rowh : 0);
-    if (b->is_home && !b->grid) { /* the rows have different heights (wide/tall tiles) */
-        ty = 0;
-        for (int r = 0; r < b->row; r++) ty += row_h(b, r);
+    float ty = 0, tile_center = 0, avail = UI_W - b->x0 - 140;
+    for (int r = 0; r < b->n_rows; r++) {
+        RowLayout layout = row_layout(b, r);
+        if (r < b->row) ty += layout.pitch;
+        float target = 0;
+        if (r == b->row) {
+            if (b->grid) {
+                tile_center = GRID_TOP + ty + layout.heading + layout.h / 2;
+                ty -= (UI_H - GRID_TOP - layout.pitch) / 2;
+            }
+            float sel = b->col * (layout.w + 30);
+            target = fmaxf(0, sel + layout.w - avail);
+        }
+        b->scroll_x[r] = restoring ? target : anim_to(b->scroll_x[r], target, dt, 12);
     }
     if (hero_on(b)) {
         ty = b->hero ? 0 : HERO_H + ty;
@@ -2387,17 +2402,10 @@ static void browse_update(Screen *s, float dt) {
     }
     if (focus_on(b)) b->hero_fade = anim_to(b->hero_fade, 1, dt, 7);
     if (ty < 0) ty = 0;
-    b->scroll_y = anim_to(b->scroll_y, ty, dt, 12);
-    float avail = UI_W - b->x0 - 140;
-    for (int r = 0; r < b->n_rows; r++) {
-        float iw = b->rows[r].n && (b->rows[r].cont || is_landscape(&b->rows[r].items[0])) ? 440 : 250;
-        float target = 0;
-        if (r == b->row && !b->grid) {
-            float sel = b->col * (iw + 30);
-            if (sel > avail - iw) target = sel - (avail - iw);
-        }
-        b->scroll_x[r] = anim_to(b->scroll_x[r], target, dt, 12);
-    }
+    b->scroll_y = restoring ? ty : anim_to(b->scroll_y, ty, dt, 12);
+    /* If several key repeats arrive in one frame, keep at least half the tile in view. */
+    if (b->grid && b->n_rows)
+        b->scroll_y = fmaxf(tile_center - UI_H, fminf(b->scroll_y, tile_center - GRID_TOP));
 }
 
 static void draw_item(PItem *it, float x, float y, float w, float h, bool f, bool landscape, bool show_srv, bool cont) {
@@ -2452,7 +2460,7 @@ static void browse_draw(Screen *s) {
     }
     bool multi = n_enabled() > 1;
     bool rail = b->is_home && b->side.open;
-    float y = (b->is_home ? 150 : 170) - b->scroll_y;
+    float y = (b->is_home ? 150 : GRID_TOP) - b->scroll_y;
     if (hero_on(b)) {
         PItem *hs[8];
         int nh = hero_items(b, hs, 8);
@@ -2535,21 +2543,20 @@ static void browse_draw(Screen *s) {
     clip_push(b->is_home ? SIDE_W : 0, clip_y, UI_W, UI_H - clip_y);
     for (int r = 0; r < b->n_rows; r++) {
         Row *row = &b->rows[r];
-        bool land = row->n && (row->cont || is_landscape(&row->items[0]));
-        float iw = land ? 440 : 250, ih = land ? 248 : 375;
-        if (row->title && row->title[0]) {
+        RowLayout layout = row_layout(b, r);
+        if (layout.heading)
             text_draw(F_SEMI, 30, b->x0, y, r == b->row && !rail && !b->hero ? C_TEXT : C_TEXT2, AL_LEFT, row->title);
-            y += 56;
-        }
-        if (y > UI_H + 50) break;
-        if (y + ih > 0) {
+        float tile_y = y + layout.heading;
+        if (tile_y > UI_H + 50) break;
+        if (tile_y + layout.h > 0) {
             for (int i = 0; i < row->n; i++) {
-                float x = b->x0 + i * (iw + 30) - b->scroll_x[r];
-                if (x > UI_W || x + iw < 0) continue;
-                draw_item(&row->items[i], x, y, iw, ih, !rail && !b->hero && r == b->row && b->col == i, land, row->cont && multi, row->cont);
+                float x = b->x0 + i * (layout.w + 30) - b->scroll_x[r];
+                if (x > UI_W || x + layout.w < 0) continue;
+                draw_item(&row->items[i], x, tile_y, layout.w, layout.h, !rail && !b->hero && r == b->row && b->col == i,
+                          layout.landscape, row->cont && multi, row->cont);
             }
         }
-        y += ih + (b->grid ? 90 : 110);
+        y += layout.pitch;
     }
     clip_pop();
     if (b->is_home) side_draw(&b->side);

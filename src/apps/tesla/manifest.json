@@ -1,6 +1,6 @@
 {
   "id": "tesla",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": 2,
   "name": "Tesla",
   "desc": "Your Tesla on the TV: battery, charging and status from your TeslaMate",
@@ -11,9 +11,9 @@
   "order": 85,
   "default": false,
   "changes": {
-    "summary": "Battery on the new home screen",
+    "summary": "Scroll through TeslaMate servers",
     "points": [
-      "See the charge level of the first car pinned to the home screen"
+      "The selected server and manual address option stay within reach on long lists"
     ]
   }
 }

@@ -1,6 +1,6 @@
 {
   "id": "plex",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api": 2,
   "name": "Plex",
   "desc": "Movies and shows from your Plex server",
@@ -11,11 +11,10 @@
   "order": 20,
   "default": true,
   "changes": {
-    "summary": "Easier sign-in and long lists",
+    "summary": "Keep the selected title in view",
     "points": [
-      "The sign-in code is replaced by a new one when it expires or the network was away",
-      "Many servers or libraries: the list scrolls",
-      "Continue watching is fetched after signing out and in again"
+      "The selection stays visible as you scroll through long movie libraries and search results",
+      "After playback, the list returns directly to your selection"
     ]
   }
 }
