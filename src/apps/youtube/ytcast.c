@@ -780,16 +780,18 @@ static void play_current(void);
 
 /* the viewer allowed or denied a new cast device */
 static void cast_allow_cb(void *ud, bool yes) {
-    (void)ud;
+    char *ip = ud; /* the device this question was about (ask_ip may be a newer one by now) */
     SDL_LockMutex(mu);
-    Y.asked_t = 0; /* answered: a new POST may ask again */
-    if (Y.ask_ip[0]) {
-        if (yes) {
-            if (Y.napproved < CAST_APPROVED_MAX)
-                snprintf(Y.approved[Y.napproved++], sizeof Y.approved[0], "%s", Y.ask_ip);
-        } else cast_deny(Y.ask_ip);
-    }
+    if (!strcmp(Y.ask_ip, ip)) Y.asked_t = 0; /* answered: a new POST may ask again */
+    if (yes) {
+        if (Y.napproved == CAST_APPROVED_MAX) { /* full: the oldest is forgotten (phones change address now and then) */
+            memmove(Y.approved[0], Y.approved[1], sizeof Y.approved[0] * (CAST_APPROVED_MAX - 1));
+            Y.napproved--;
+        }
+        snprintf(Y.approved[Y.napproved++], sizeof Y.approved[0], "%s", ip);
+    } else cast_deny(ip);
     SDL_UnlockMutex(mu);
+    free(ip);
 }
 
 void ytcast_tick(void) {
@@ -837,7 +839,7 @@ void ytcast_tick(void) {
     if (ask) {
         char msg[160];
         snprintf(msg, sizeof msg, T("Allow %s to cast YouTube?"), ask_ip);
-        confirm_open(T("YouTube cast"), msg, T("Allow"), T("Deny"), cast_allow_cb, NULL);
+        confirm_open(T("YouTube cast"), msg, T("Allow"), T("Deny"), cast_allow_cb, str_dup(ask_ip));
     }
     if (announce) app_toast(T("YouTube: %s is connected"), remote);
     (void)q;
@@ -870,15 +872,18 @@ void ytcast_play_tick(void) {
             snprintf(a, sizeof a, "%.1f", q[i].arg);
             player_cmd((const char *[]){"seek", a, "absolute", NULL});
             break;
-        case Y_NEXT: case Y_PREV:
+        case Y_NEXT: case Y_PREV: {
+            bool go = false;
             SDL_LockMutex(mu);
             if (Y.cur >= 0) {
                 int nc = Y.cur + (q[i].cmd == Y_NEXT ? 1 : -1);
-                if (nc >= 0 && nc < Y.nids) { Y.cur = nc; Y.start = 0; Y.want_play = true; }
+                if (nc >= 0 && nc < Y.nids) { Y.cur = nc; Y.start = 0; Y.want_play = go = true; }
             }
             SDL_UnlockMutex(mu);
-            player_cmd((const char *[]){"quit", NULL});
-            break;
+            if (go) player_cmd((const char *[]){"quit", NULL});
+            else if (q[i].cmd == Y_PREV) player_cmd((const char *[]){"seek", "0", "absolute", NULL}); /* the first one: from its start */
+            break; /* Next on the last one: it plays on */
+        }
         case Y_VOLUME:
             snprintf(a, sizeof a, "%d", (int)q[i].arg);
             player_cmd((const char *[]){"set", "volume", a, NULL});
@@ -918,12 +923,11 @@ static void play_current(void) {
     bool ended = youtube_cast_play(id, start);
     SDL_LockMutex(mu);
     Y.playing_now = false;
-    bool next = false;
     if (Y.want_play) { /* the phone chose something new / next / previous: ytcast_tick starts it */
     } else if (ended && Y.cur >= 0 && Y.cur + 1 < Y.nids) {
         Y.cur++;
         Y.start = 0;
-        next = true;
+        Y.want_play = true; /* ytcast_tick starts it */
     } else {
         Y.state = ended ? 0 : -1;
         send_state();
@@ -931,5 +935,4 @@ static void play_current(void) {
         send_now_playing();
     }
     SDL_UnlockMutex(mu);
-    if (next) play_current();
 }

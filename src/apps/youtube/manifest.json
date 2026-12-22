@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,10 +11,11 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "One clear message when YouTube cannot be reached",
+    "summary": "Rows load again after visiting a channel",
     "points": [
-      "No connection: one message with Try again instead of an error in every row",
-      "An empty subscription list is handled safely"
+      "Home: rows that were still loading are fetched when you come back from a channel",
+      "Casting: Next on the last video no longer stops it",
+      "Casting: your answer to \"allow this phone\" always counts for the phone it was about"
     ]
   }
 }

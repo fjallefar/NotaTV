@@ -321,11 +321,14 @@ msgstr "Prøv igen"
 msgid "No connection to YouTube - check the network"
 msgstr "Ingen forbindelse til YouTube - tjek netværket"
 
-msgid "One clear message when YouTube cannot be reached"
-msgstr "Én tydelig besked, når YouTube ikke kan nås"
+msgid "Rows load again after visiting a channel"
+msgstr "Rækkerne hentes igen efter et besøg på en kanal"
 
-msgid "No connection: one message with Try again instead of an error in every row"
-msgstr "Ingen forbindelse: én besked med Prøv igen i stedet for en fejl i hver række"
+msgid "Home: rows that were still loading are fetched when you come back from a channel"
+msgstr "Hjem: rækker, der stadig blev hentet, kommer, når du går tilbage fra en kanal"
 
-msgid "An empty subscription list is handled safely"
-msgstr "En tom abonnementsliste håndteres sikkert"
+msgid "Casting: Next on the last video no longer stops it"
+msgstr "Casting: Næste på den sidste video stopper den ikke længere"
+
+msgid "Casting: your answer to \"allow this phone\" always counts for the phone it was about"
+msgstr "Casting: dit svar på \"tillad denne telefon\" gælder altid den telefon, der blev spurgt om"

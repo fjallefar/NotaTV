@@ -17,7 +17,9 @@ enum { PAGE_HOME, PAGE_GRID };
 enum { M_HOME, M_SEARCH, M_SUBS, M_CHANNELS, M_REC, M_LATER, M_HIST, M_ACCOUNT,
        M_CH_VIDEOS, M_CH_LIVE, M_CH_SHORTS, M_CH_SUB, M_SETTINGS, M_COUNT };
 
-typedef struct {
+typedef struct Yt {
+    struct Yt *next_open; /* the open YouTube screens (the front page and a channel page over it) */
+    int token;            /* its own number, so a reply for a screen that has closed is dropped */
     YRow rows[8];
     int n_rows;
     int page;
@@ -45,7 +47,14 @@ static void info_set_resume(Screen *s, double t);
 static bool yt_play_at(Video *v, double start);
 #define yt_play(v) yt_play_at((v), 0)
 
-static int yt_token; /* increased when the screen closes, so late replies are ignored */
+static Yt *yt_open;
+/* the screen a row belongs to (0 = it has closed). The number is kept with the request: a new screen can get the same
+   memory */
+static int row_token(const YRow *row) {
+    for (Yt *y = yt_open; y; y = y->next_open)
+        if ((const char *)row >= (const char *)y && (const char *)row < (const char *)(y + 1)) return y->token;
+    return 0;
+}
 static int yt_gen;   /* increased on sign-out, so replies from before are ignored */
 
 /* YouTube accounts: cookies.txt per profile in <data>/youtube/<name>.cookies (uploaded via the phone page) */
@@ -224,13 +233,28 @@ static int n_subs;
 
 static void subs_path(char *p, size_t n) { snprintf(p, n, "%s/yt-subs.txt", data_dir()); }
 
+/* a file in the data folder is written next to the old one and takes its place when all of it is there: a power cut or
+   a full disk leaves the old one */
+static FILE *save_open(const char *path) {
+    char t[540];
+    snprintf(t, sizeof t, "%s.new", path);
+    return fopen(t, "w");
+}
+static void save_close(FILE *f, const char *path) {
+    char t[540];
+    snprintf(t, sizeof t, "%s.new", path);
+    bool ok = !ferror(f) && fflush(f) == 0 && fsync(fileno(f)) == 0;
+    if (fclose(f) != 0) ok = false;
+    if (!ok || rename(t, path) != 0) { SDL_Log("youtube: could not save %s", path); unlink(t); }
+}
+
 static void subs_save(void) {
     char p[512];
     subs_path(p, sizeof p);
-    FILE *f = fopen(p, "w");
+    FILE *f = save_open(p);
     if (!f) return;
     for (int i = 0; i < n_subs; i++) fprintf(f, "%s\t%s\n", subs[i].id, subs[i].name);
-    fclose(f);
+    save_close(f, p);
 }
 
 static bool subs_has(const char *id) {
@@ -363,7 +387,7 @@ static void rss_done(void *arg) {
     if (g->gen != yt_gen) { free_videos(g->v, g->n); free(g); return; } /* signed out: the list is not kept */
     qsort(g->v, g->n, sizeof(Video), by_published);
     int keep = g->n > 60 ? 60 : g->n;
-    if (g->token == yt_token && g->seq == g->row->seq) {
+    if (g->token && g->token == row_token(g->row) && g->seq == g->row->seq) {
         free_videos(g->row->v, g->row->n);
         g->row->v = g->v;
         g->row->n = keep;
@@ -381,7 +405,7 @@ static void rss_load(YRow *row) {
     RssAgg *g = xcalloc(1, sizeof *g);
     g->row = row;
     g->seq = ++row->seq;
-    g->token = yt_token;
+    g->token = row_token(row);
     g->gen = yt_gen;
     g->pending = n_subs;
     for (int i = 0; i < n_subs; i++) {
@@ -401,7 +425,7 @@ static void search_done(void *arg) {
         free(j);
         return;
     }
-    if (j->token == yt_token && j->seq == j->row->seq) {
+    if (j->token && j->token == row_token(j->row) && j->seq == j->row->seq) {
         free_videos(j->row->v, j->row->n);
         j->row->v = j->v;
         j->row->n = j->n;
@@ -418,7 +442,7 @@ static void row_load(YRow *row, int count) {
     row->failed = false;
     SearchJob *j = xcalloc(1, sizeof *j);
     j->query = str_dup(row->query);
-    j->token = yt_token;
+    j->token = row_token(row);
     j->seq = ++row->seq;
     j->row = row;
     j->count = count;
@@ -450,12 +474,12 @@ static void hist_load(Yt *y) {
 static void hist_add(Yt *y, const char *q) {
     char path[512];
     snprintf(path, sizeof path, "%s/yt-history.txt", data_dir());
-    FILE *f = fopen(path, "w");
+    FILE *f = save_open(path);
     if (!f) return;
     fprintf(f, "%s\n", q);
     for (int i = 0; i < y->n_hist; i++)
         if (strcmp(y->hist[i], q)) fprintf(f, "%s\n", y->hist[i]);
-    fclose(f);
+    save_close(f, path);
     hist_load(y);
 }
 
@@ -639,7 +663,10 @@ static void side_activate(Yt *y, int idx) {
 
 static void yt_enter(Screen *s) {
     Yt *y = s->st;
-    yt_token++;
+    static int last_token;
+    y->token = ++last_token;
+    y->next_open = yt_open;
+    yt_open = y;
     hist_load(y);
     if (!y->chan_id[0]) subs_load();
     side_init(&y->side, y->chan_id[0] ? y->chan_name : "YouTube", ICON_YOUTUBE, RGB(255, 255, 255));
@@ -664,7 +691,7 @@ static Yt *sheet_yt; /* the screen whose video sheet is open */
 static void yt_destroy(Screen *s) {
     if (sheet_yt == s->st) sheet_yt = NULL;
     Yt *y = s->st;
-    yt_token++;
+    for (Yt **p = &yt_open; *p; p = &(*p)->next_open) if (*p == y) { *p = y->next_open; break; }
     clear_rows(y);
     clear_chans(y);
     for (int i = 0; i < y->n_hist; i++) free(y->hist[i]);
@@ -942,7 +969,7 @@ static void watched_add(const Video *v) {
     watched_load();
     char path[512];
     snprintf(path, sizeof path, "%s/yt-watched.txt", data_dir());
-    FILE *f = fopen(path, "w");
+    FILE *f = save_open(path);
     if (!f) return;
     fprintf(f, "%s\t%s\t%s\t%s\n", v->id, v->title ? v->title : "", v->channel ? v->channel : "", v->channel_id ? v->channel_id : "");
     for (int i = 0, w = 1; i < n_watched && w < N_WATCHED; i++) {
@@ -951,7 +978,7 @@ static void watched_add(const Video *v) {
                 watched[i].channel_id ? watched[i].channel_id : "");
         w++;
     }
-    fclose(f);
+    save_close(f, path);
 }
 
 int youtube_recent(HomeItem **items) {
@@ -1169,7 +1196,8 @@ static bool yt_input(Screen *s, const InputEvent *ev) {
     case A_PLAYPAUSE: case A_PLAY: { Video *fv = focused_video(y); if (fv) play_or_wait(y, fv); return true; }
     case A_INFO: { Video *fv = focused_video(y); if (fv) app_push(info_screen(fv)); return true; }
     case A_CHAR: {
-        char init[8] = {(char)ev->ch, 0};
+        char init[8];
+        ch_text(ev->ch, init);
         keyboard_open(T("Search YouTube"), init, false, query_done, y);
         return true;
     }
