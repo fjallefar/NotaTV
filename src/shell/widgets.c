@@ -134,8 +134,8 @@ static void kb_draw(Screen *s) {
     float a = s->anim;
     /* the screen below stays visible, dimmed; the band at the top is dark so the text stands out */
     overlay_dim(a);
-    fill_rect(0, 0, UI_W, 520, RGBA(6, 8, 12, (uint8_t)(250 * a)));
-    fill_vgrad(0, 520, UI_W, 200, RGBA(6, 8, 12, (uint8_t)(250 * a)), RGBA(6, 8, 12, 0));
+    fill_rect(0, 0, UI_W, 520, bg_fade(.98f * a));
+    fill_vgrad(0, 520, UI_W, 200, bg_fade(.98f * a), bg_fade(0));
     float fw = UI_W - 2 * KB_M;
     text_draw(F_BOLD, 40, KB_M, 64, C_TEXT, AL_LEFT, k->title);
 
@@ -174,7 +174,7 @@ static void kb_draw(Screen *s) {
     if (k->row == 0) {
         hx = slide_to(&k->fkey[94], k->col[0] * KB_CELL) + KB_M + off - 5;
         draw_glow(hx, ry, hw, rh, 16, 18, C_FOCUS, 0.35f * a);
-        fill_rrect(hx, ry, hw, rh, 16, RGBA(255, 255, 255, (uint8_t)(255 * a)));
+        fill_rrect(hx, ry, hw, rh, 16, color_alpha(C_FOCUS, a));
     }
     const char *p = chars;
     for (int c = 0; c < n; c++) {
@@ -188,13 +188,13 @@ static void kb_draw(Screen *s) {
         float cx = x + KB_CELL / 2;
         bool under = k->row == 0 && cx > hx && cx < hx + hw;
         bool on = k->row == 0 && k->col[0] == c;
-        text_draw(F_SEMI, on ? 42 : 36, cx, ry + (on ? 13 : 16), under ? RGB(10, 10, 10) : C_TEXT2, AL_CENTER, buf);
+        text_draw(F_SEMI, on ? 42 : 36, cx, ry + (on ? 13 : 16), under ? C_INK : C_TEXT2, AL_CENTER, buf);
     }
     clip_pop();
     /* fades at the edges show there is more to the side */
     if (rw > fw) {
-        if (off < -1) fill_hgrad(KB_M - 10, ry - 4, 60, rh + 8, RGBA(6, 8, 12, 235), RGBA(6, 8, 12, 0));
-        if (off > fw - rw + 1) fill_hgrad(KB_M + fw - 50, ry - 4, 60, rh + 8, RGBA(6, 8, 12, 0), RGBA(6, 8, 12, 235));
+        if (off < -1) fill_hgrad(KB_M - 10, ry - 4, 60, rh + 8, bg_fade(.92f), bg_fade(0));
+        if (off > fw - rw + 1) fill_hgrad(KB_M + fw - 50, ry - 4, 60, rh + 8, bg_fade(0), bg_fade(.92f));
     }
 
     /* the buttons: the character sets, then Space, Delete, Clear, Done */
@@ -212,14 +212,14 @@ static void kb_draw(Screen *s) {
         bool on = k->row == 1 && k->col[1] == i && !keybar_focused();
         float f = focus_amt(&k->fkey[80 + i], on);
         bool cur = i <= KB_B_SYM && k->set == i;
-        Color bg = i == KB_B_DONE ? C_ACCENT : cur ? RGBA(255, 255, 255, 70) : RGBA(255, 255, 255, 26);
+        Color bg = i == KB_B_DONE ? C_SURFACE2 : cur ? RGBA(255, 255, 255, 70) : RGBA(255, 255, 255, 26);
         float grow = 6 * f;
         fill_rrect(bx - grow / 2, by - grow / 2, bw[i] + grow, bh + grow, bh / 2, bg);
         if (f > 0.01f) {
             draw_glow(bx - grow / 2, by - grow / 2, bw[i] + grow, bh + grow, bh / 2, 16, C_FOCUS, 0.35f * f * a);
-            fill_rrect(bx - grow / 2, by - grow / 2, bw[i] + grow, bh + grow, bh / 2, RGBA(255, 255, 255, (uint8_t)(255 * f * a)));
+            fill_rrect(bx - grow / 2, by - grow / 2, bw[i] + grow, bh + grow, bh / 2, color_alpha(C_FOCUS, f * a));
         }
-        text_draw(F_SEMI, 28, bx + bw[i] / 2, by + 14, f > 0.5f ? RGB(10, 10, 10) : C_TEXT, AL_CENTER, kb_button_label(k, i));
+        text_draw(F_SEMI, 28, bx + bw[i] / 2, by + 14, f > 0.5f ? C_INK : C_TEXT, AL_CENTER, kb_button_label(k, i));
         bx += bw[i] + gap;
     }
 
@@ -354,7 +354,7 @@ static void kbg_draw(Screen *s) {
     draw_panel(px, py, pw, ph, 32, 1);
     text_draw(F_BOLD, 34, px + 50, py + 38, C_TEXT, AL_LEFT, k->title);
     /* tekstfelt */
-    fill_rrect(px + 50, py + 100, pw - 100, 78, 14, RGB(12, 14, 19));
+    fill_rrect(px + 50, py + 100, pw - 100, 78, 14, C_INK);
     char shown[1100];
     if (k->password && !k->show_pw) {
         int n = utf8_len(k->text);
@@ -384,8 +384,8 @@ static void kbg_draw(Screen *s) {
             memcpy(buf, ch, bl);
             bool f = k->grow == r && k->gcol == c;
             float x = kx + c * (key + gap), y = ky + r * (key * 0.78f + gap);
-            fill_rrect(x, y, key, key * 0.78f, 12, f ? C_FOCUS : RGB(44, 50, 64));
-            text_draw(F_SEMI, 30, x + key / 2, y + 14, f ? RGB(10, 10, 10) : C_TEXT, AL_CENTER, buf);
+            fill_rrect(x, y, key, key * 0.78f, 12, f ? C_FOCUS : C_SURFACE);
+            text_draw(F_SEMI, 30, x + key / 2, y + 14, f ? C_INK : C_TEXT, AL_CENTER, buf);
         }
     }
     static const char *sp[KB_SPECIAL] = {"ABC", N_("Space"), N_("Delete"), N_("Clear"), N_("Done")};
@@ -395,12 +395,12 @@ static void kbg_draw(Screen *s) {
     float sx = UI_W / 2 - total / 2, sy = ky + KB_ROWS * (key * 0.78f + gap) + 6;
     for (int i = 0; i < KB_SPECIAL; i++) {
         bool f = k->grow == KB_ROWS && k->gcol == i;
-        Color bg = i == 4 ? C_ACCENT : RGB(44, 50, 64);
-        if (i == 0 && k->shift) bg = RGB(70, 80, 100);
+        Color bg = i == 4 ? C_SURFACE2 : C_SURFACE;
+        if (i == 0 && k->shift) bg = C_SURFACE2;
         fill_rrect(sx, sy, sw[i], key * 0.78f, 12, f ? C_FOCUS : bg);
         const char *lbl = T(sp[i]);
         if (i == 0) lbl = k->shift ? "abc" : "ABC";
-        text_draw(F_SEMI, 26, sx + sw[i] / 2, sy + 17, f ? RGB(10, 10, 10) : C_TEXT, AL_CENTER, lbl);
+        text_draw(F_SEMI, 26, sx + sw[i] / 2, sy + 17, f ? C_INK : C_TEXT, AL_CENTER, lbl);
         sx += sw[i] + gap;
     }
     if (k->password) draw_keybar(px + 50, py + ph - 56, NULL, NULL, k->show_pw ? T("Hide password") : T("Show password"), NULL, NULL);
@@ -753,12 +753,12 @@ static void choice_draw(Screen *s) {
     if (c->sel < c->scroll) c->scroll = c->sel;
     if (c->sel >= c->scroll + vis) c->scroll = c->sel - vis + 1;
     float hy = slide_to(c, py + top + (c->sel - c->scroll) * 72); /* the pill glides to the chosen row */
-    fill_rrect(px + 30, hy, pw - 60, 62, 31, C_FOCUS);
+    draw_selection(px + 30, hy, pw - 60, 64, 1);
     for (int i = 0; i < vis; i++) {
         int idx = c->scroll + i;
         float y = py + top + i * 72;
         float ov = 1 - fabsf(y - hy) / 72;
-        text_draw_clip(F_SEMI, 28, px + 60, y + 15, pw - 120, color_mix(C_TEXT, RGB(10, 10, 10), ov < 0 ? 0 : ov), AL_LEFT, c->items[idx]);
+        text_draw_clip(F_SEMI, 28, px + 60, y + 15, pw - 120, color_mix(C_TEXT, C_INK, ov < 0 ? 0 : ov), AL_LEFT, c->items[idx]);
     }
     if (c->n > vis) {
         char pos[48];
@@ -890,8 +890,8 @@ void side_draw(SideMenu *m) {
     float w = SIDE_W + (SIDE_OPEN_W - SIDE_W) * t;
     /* dim the content when the menu is open */
     if (t > 0.01f) fill_rect(0, 0, UI_W, UI_H, RGBA(0, 0, 0, (uint8_t)(150 * t)));
-    fill_hgrad(0, 0, w + 60 * t, UI_H, RGBA(16, 18, 25, (uint8_t)(235 + 20 * t)), RGBA(16, 18, 25, (uint8_t)(235 * t)));
-    fill_rect(0, 0, w, UI_H, RGBA(16, 18, 25, (uint8_t)(200 + 55 * t)));
+    fill_hgrad(0, 0, w + 60 * t, UI_H, bg_fade(.92f + .08f * t), bg_fade(.92f * t));
+    fill_rect(0, 0, w, UI_H, bg_fade(.78f + .22f * t));
     float cx = SIDE_W / 2;
     draw_icon(m->logo, cx, 82, 40, m->accent);
     if (t > 0.05f) {
@@ -903,19 +903,19 @@ void side_draw(SideMenu *m) {
     float item_h = 72, top = 190;
     clip_push(0, top - 10, w, UI_H - top - 30);
     float y = top - m->scroll, pw = w - 36;
-    /* the white pill glides to the chosen row while the menu is open (where the rows are first) */
+    /* the focus bar glides to the chosen row while the menu is open (where the rows are first) */
     float sy = y;
     for (int i = 0; i < m->n && i <= m->sel; i++) { if (m->items[i].gap_before) sy += 28; if (i < m->sel) sy += item_h; }
     float hy = slide_to(m, sy);
-    if (m->open && m->n) { draw_shadow(18, hy, pw, 62, 31, 18, 0.6f * t); fill_rrect(18, hy, pw, 62, 31, color_alpha(C_FOCUS, t < 0.3f ? t / 0.3f : 1)); }
+    if (m->open && m->n) draw_selection(18, hy, pw, 62, t < .3f ? t / .3f : 1);
     for (int i = 0; i < m->n; i++) {
         SideItem *it = &m->items[i];
         if (it->gap_before) y += 28;
         bool act = i == m->active;
         float ov = m->open ? 1 - fabsf(y - hy) / item_h : 0;
         if (ov < 0) ov = 0;
-        if (act && ov < 0.99f) fill_rrect(18, y, pw, 62, 31, color_alpha(m->accent, (0.28f + 0.1f * t) * (1 - ov)));
-        Color c = color_mix(act ? C_TEXT : (m->open ? C_TEXT : C_TEXT2), RGB(10, 10, 10), ov);
+        if (act && ov < .99f) fill_rrect(10, y + 9, 4, 44, 2, color_alpha(C_TEXT, 1 - ov));
+        Color c = color_mix(act ? C_TEXT : (m->open ? C_TEXT : C_TEXT2), C_INK, ov);
         draw_icon(it->icon, cx, y + 31, 28, c);
         if (t > 0.05f) {
             clip_push(SIDE_W - 10, y, w - SIDE_W - 10, 62);

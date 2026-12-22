@@ -1019,7 +1019,20 @@ static void electricity_forget(void) {
 }
 static const char *area_value(void) { return area_name(area()); }
 static const char *const el_onoff_v[] = {"0", "1", NULL}, *const el_onoff_l[] = {N_("Off"), N_("On"), NULL};
+static void price_preview(HomePreview *p) {
+    int i = now_idx();
+    if (!P.ok || i < 0) return;
+    char kr[24], hour[8];
+    fmt_kr(now_kr(i), kr, sizeof kr);
+    snprintf(p->value, sizeof p->value, T("%s kr"), kr);
+    for (int j = 1; j <= 3 && i + j < P.n; j++) {
+        fmt_hour(P.h[i+j].t, hour, sizeof hour);
+        fmt_kr(P.h[i+j].kr, kr, sizeof kr);
+        snprintf(p->next[j-1], sizeof p->next[0], "%s:  %s", hour, kr);
+    }
+}
 static void el_init(void) {
+    if (app_set_preview) app_set_preview("electricity", price_preview);
     prices_load();
     if (app_set_overlay) app_set_overlay("electricity", el_overlay);
 }

@@ -32,6 +32,7 @@ typedef struct {
     Kind kind;
     int bright;            /* light: 0..255, -1 = not dimmable */
     double cur, target;    /* climate */
+    bool has_cur;
 } Ent;
 typedef struct { char name[64]; char (*ids)[96]; int n; } Area;
 
@@ -107,6 +108,7 @@ static bool parse_ent(const cJSON *o, Ent *e) {
     if (!strcmp(e->domain, "scene") || !strcmp(e->domain, "script")) e->kind = K_SCENE;
     else if (!strcmp(e->domain, "climate")) {
         e->kind = K_CLIMATE;
+        e->has_cur = cJSON_IsNumber(cJSON_GetObjectItem(at, "current_temperature"));
         e->cur = json_num(at, "current_temperature");
         e->target = json_num(at, "temperature");
     } else if (!strcmp(e->domain, "sensor") || !strcmp(e->domain, "binary_sensor") || !strcmp(e->domain, "lock")) e->kind = K_SENSOR;
@@ -185,6 +187,31 @@ static void job_work(void *arg) {
     free(t);
 }
 
+/* Reuse the last successful states response. No extra polling from Home.
+   A single thermostat is unambiguous. Never guess which of several rooms to show. */
+static char temperature[32];
+static double temperature_until;
+static void ha_preview(HomePreview *p) {
+    if (signed_in() && app_time() < temperature_until)
+        snprintf(p->value, sizeof p->value, "%s", temperature);
+}
+static void ha_init(void) {
+    if (app_set_preview) app_set_preview("homeassistant", ha_preview);
+}
+static void remember_temperature(const Ha *v) {
+    temperature_until = 0;
+    const Ent *thermostat = NULL;
+    for (int i = 0; i < v->ne; i++) {
+        const Ent *e = &v->e[i];
+        if (e->kind != K_CLIMATE) continue;
+        if (thermostat) return;
+        thermostat = e;
+    }
+    if (!thermostat || !thermostat->has_cur || !strcmp(thermostat->state, "unavailable") ||
+        !strcmp(thermostat->state, "unknown")) return;
+    snprintf(temperature, sizeof temperature, "%.0f°", thermostat->cur);
+    temperature_until = app_time() + 300;
+}
 static Ha *live;
 static unsigned load_gen;
 static bool polling; /* the states are on their way: no new poll before they are here (a big or slow Home Assistant
@@ -204,6 +231,7 @@ static void job_done(void *arg) {
         if (j->login) {
             if (j->failed) app_toast(j->status == 401 ? T("The access token was not accepted") : T("Cannot reach Home Assistant"));
             else {
+                temperature_until = 0;
                 cfg_set("ha_url", j->base);
                 cfg_set("ha_token", j->token);
                 v->next_poll = 0;
@@ -213,6 +241,7 @@ static void job_done(void *arg) {
             if (!j->failed) {
                 free(v->e);
                 v->e = j->e; v->ne = j->ne; j->e = NULL;
+                remember_temperature(v);
                 if (j->areas && !j->areas_ok) v->areas_done = ++v->area_tries >= 5; /* asked again with the next states */
                 else if (j->areas) {
                     free_areas(v->a, v->na);
@@ -563,6 +592,7 @@ static void ha_tick(void) {
 static const HomeAssistantIface ha_iface = {signed_in, iface_call, ha_url};
 
 static void ha_forget(void) {
+    temperature_until = 0;
     cfg_set("ha_url", "");
     cfg_set("ha_token", "");
     pending_url[0] = 0;
@@ -586,7 +616,7 @@ static const Item ha_settings[] = {
 const NotaApp nota_app = {
     NOTA_API, "homeassistant", "Home Assistant", N_("Lights, heat and scenes in your home - and its messages on the TV"), APP_VERSION, 86, 0,
     ICON_TV, {65, 189, 245, 255}, {20, 110, 180, 255}, {255, 255, 255, 255},
-    .open = ha_screen, .tick = ha_tick, .forget = ha_forget,
+    .open = ha_screen, .init = ha_init, .tick = ha_tick, .forget = ha_forget,
     .settings = ha_settings, .n_settings = sizeof ha_settings / sizeof ha_settings[0],
     .iface = &ha_iface,
 };

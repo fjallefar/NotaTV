@@ -72,7 +72,10 @@ typedef struct { uint8_t r, g, b, a; } Color;
 #define RGB(r, g, b) RGBA(r, g, b, 255)
 extern const Color C_BG, C_BG2, C_SURFACE, C_SURFACE2, C_TEXT, C_TEXT2, C_TEXT3,
     C_ACCENT, C_FOCUS, C_DANGER, C_OK;
+#define C_INK RGB(2, 32, 38)
+#define C_APP(app) ((app)->c1)
 Color color_alpha(Color c, float a);
+static inline Color bg_fade(float alpha) { return color_alpha(C_BG, alpha); }
 Color color_mix(Color a, Color b, float t);
 
 /* ---------- Input ---------- */
@@ -457,6 +460,15 @@ NOTA_NEW bool app_settings_open(const char *id);
 /* "Sign out of <app>?" - confirmed, forget() runs and a toast says so */
 void app_ask_signout(const char *app, void (*forget)(void));
 
+/* Optional snapshots for the home tiles. Called on the UI thread, no I/O.
+   Copy into the supplied storage. Keep NotaApp and HomeItem binary compatible. */
+typedef struct {
+    char value[48], next[3][48], image[512];
+    char headline[192], detail[256];
+} HomePreview;
+typedef void (*HomePreviewFn)(HomePreview *out);
+NOTA_NEW void app_set_preview(const char *id, HomePreviewFn fn);
+
 typedef struct HomeItem HomeItem;
 enum {
     APP_SYSTEM = 1,      /* part of the system: always installed, not in the App Store (Settings, App Store) */
@@ -614,6 +626,10 @@ NOTA_NEW float slide_to(const void *key, float target); /* a position gliding to
 NOTA_NEW void draw_panel(float x, float y, float w, float h, float r, float alpha); /* dialog: dark glass */
 NOTA_NEW void focus_under(float x, float y, float w, float h, float r, float f);
 NOTA_NEW void focus_over(float x, float y, float w, float h, float r, float f);
+NOTA_NEW void draw_selection(float x, float y, float w, float h, float alpha);
+NOTA_NEW void draw_brand(float x, float y, float scale, float alpha);
+NOTA_NEW void draw_layout_sample(float x, float y, float w, float h, bool carousel, float focus, float alpha);
+NOTA_NEW Image *home_art(const char *name);
 void draw_background(void);
 void draw_topbar(const char *title);
 void draw_hint(float x, float y, const char *keys, const char *label);

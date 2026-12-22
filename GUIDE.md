@@ -46,13 +46,17 @@ The TV's own remote works over HDMI-CEC. Everything can be done with **the arrow
 - In Live TV, ↑/↓ or CH± changes channel, and → opens the menu.
 - Game streaming is the exception: the arrows, OK and Back go to the game, so 🔴 Red opens the menu (a controller quits with Select + Start + LB + RB).
 
-**Home screen:** the apps are a grid of seven per row (the default) or a **carousel**: one row where the app in focus is the biggest. Choose under *Settings → Home screen → Layout*. In the grid, a banner at the top shows what you can continue in the app in focus. In the carousel, *Continue watching* or *Recent channels* for the app in focus peeks in below the names: ↓ goes into the row, ↑ back. *Edit home screen* is in the control center: the tile in focus shakes a little, and OK picks it up.
+**Home screen** · Choose *Settings → Home screen → Layout*. Use ← and → to switch between the two previews. The grid shows seven apps across and up to three rows at a time. Scroll down for more. In the carousel, the selected app expands. Press ↓ for the row below it and ↑ to return. Apps without their own row can show the first available media row in home screen order.
+
+The yellow outline shows which app will open. The background follows your selection after a short pause. The tiles can show recent programmes, tracks, station logos, the weather and the electricity price. When there is no data, you see artwork or the app name. The pictures on Cameras and Immich are illustrations. Nobody sees your camera feed or photo library on the home screen.
+
+Use *Edit home screen* in the control center to rearrange apps. Press OK to pick up the highlighted app, move with the arrows and press OK to put it down. Back exits editing.
 
 **Control center:** the button by the clock (↑ from the first row of apps), 🔴 Red on the home screen or the Power key. It shows the time, the box's name and address, a **sleep timer** (OK steps through off, 15, 30, 60, 90 and 120 minutes; a message one minute before, then the box goes to sleep), shortcuts to Bluetooth, Picture, Network, *Edit home screen* and All settings, and Sleep, Restart and Power off.
 
 **Sleep** (from 1.0.26): the Raspberry Pi cannot suspend, so sleep stops what is playing and turns the TV off over HDMI-CEC; the box itself stays on. A key on the remote, *Turn on* on the phone page or switching the TV to the box's input wakes it again. Turning the TV off with its own remote puts the box to sleep (*Settings → Remotes and devices → Sleep when the TV turns off*), and *Automatic sleep* (*Settings → System*) does it after a few hours without a key press.
 
-**Settings** has ten sections, the everyday ones first: Home screen, Network, Picture, Sound, Language and subtitles, Remotes and devices (HDMI-CEC and Bluetooth), Cast and sharing, Apps, System and Advanced (overclock, HDR metadata, beta updates, troubleshooting log, developer mode).
+**Settings** uses a yellow bar for focus and a vertical line for the current section. Press → to enter the list and Back to return to the menu. The help below the list follows the selection. Settings has ten sections, the everyday ones first: Home screen, Network, Picture, Sound, Language and subtitles, Remotes and devices (HDMI-CEC and Bluetooth), Cast and sharing, Apps, System and Advanced (overclock, HDR metadata, beta updates, troubleshooting log, developer mode).
 
 ### Phone page
 
@@ -127,7 +131,7 @@ Game streaming from a PC running Sunshine with our own client `tvmoon`: HEVC dec
 
 ### Weather
 
-Now, the next 24 hours and 7 days from Open-Meteo (open data, no account). The temperature is shown in the home screen's top bar. The town comes from the time zone until you choose one at the top of the app.
+Now, the next 24 hours and 7 days from Open-Meteo (open data, no account). The temperature can appear next to the clock. Select Weather in the carousel to see the next three hours. The town comes from the time zone until you choose one at the top of the app.
 
 ### Electricity price
 

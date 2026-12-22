@@ -185,3 +185,9 @@ msgstr "Tasthjælpen ligger ikke længere oven på stationerne"
 
 msgid "Search: a Danish or accented letter can also be the first one you type"
 msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"
+
+msgid "Stations on the new home screen"
+msgstr "Stationer på den nye forside"
+
+msgid "Radio shows the station logo or a tuning dial"
+msgstr "Radio viser stationens logo eller en radioskala"

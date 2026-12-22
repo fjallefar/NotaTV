@@ -13,15 +13,15 @@
 #include "vendor/stb_image.h"
 #include "vendor/stb_truetype.h"
 
-const Color C_BG = {10, 12, 17, 255};
-const Color C_BG2 = {20, 24, 33, 255};
-const Color C_SURFACE = {28, 32, 42, 255};
-const Color C_SURFACE2 = {40, 46, 60, 255};
-const Color C_TEXT = {242, 244, 248, 255};
-const Color C_TEXT2 = {160, 168, 184, 255};
-const Color C_TEXT3 = {140, 148, 165, 255}; /* U1: about 6:1 on the background (was 105,112,128: 4-4.5:1) */
-const Color C_ACCENT = {79, 140, 255, 255};
-const Color C_FOCUS = {255, 255, 255, 255};
+const Color C_BG = {2, 37, 43, 255};
+const Color C_BG2 = {3, 47, 54, 255};
+const Color C_SURFACE = {9, 57, 64, 255};
+const Color C_SURFACE2 = {20, 76, 82, 255};
+const Color C_TEXT = {252, 238, 214, 255};
+const Color C_TEXT2 = {204, 216, 210, 255};
+const Color C_TEXT3 = {158, 187, 184, 255};
+const Color C_ACCENT = {102, 194, 187, 255};
+const Color C_FOCUS = {254, 202, 99, 255};
 const Color C_DANGER = {235, 87, 87, 255};
 const Color C_OK = {72, 199, 116, 255};
 

@@ -1,6 +1,6 @@
 {
   "id": "homeassistant",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 2,
   "name": "Home Assistant",
   "desc": "Lights, heat and scenes in your home - and its messages on the TV",
@@ -12,10 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Works with a slow Home Assistant",
+    "summary": "Temperature on the new home screen",
     "points": [
-      "The rooms also appear when Home Assistant takes several seconds to answer",
-      "Rooms that could not be fetched are asked for again"
+      "With one thermostat the tile shows its last reading for up to five minutes after you leave Home Assistant"
     ]
   }
 }

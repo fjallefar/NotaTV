@@ -1,6 +1,6 @@
 {
   "id": "tesla",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "api": 2,
   "name": "Tesla",
   "desc": "Your Tesla on the TV: battery, charging and status from your TeslaMate",
@@ -11,11 +11,9 @@
   "order": 85,
   "default": false,
   "changes": {
-    "summary": "A new, calmer look",
+    "summary": "Battery on the new home screen",
     "points": [
-      "Tabs at the top with all your cars - left and right change car",
-      "Battery, place and four tiles on one screen, without scrolling",
-      "The map is dark and sits in the place card"
+      "See the charge level of the first car pinned to the home screen"
     ]
   }
 }

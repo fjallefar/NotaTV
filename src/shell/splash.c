@@ -45,13 +45,13 @@ static double now_s(void) {
     return ts.tv_sec + ts.tv_nsec / 1e9;
 }
 
-/* ---------- drawing (same colours as the home screen: background 16,19,27 -> 7,8,12, accent 79,140,255) ---- */
+/* ---------- drawing (same colours as the home screen: petrol, warm type and lamp yellow) ---- */
 static const uint8_t bayer4[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
 
 static uint32_t bg_at(const Canvas *c, int x, int y) {
     float t = c->h > 1 ? (float)y / (c->h - 1) : 0;
     float d = (bayer4[y & 3][x & 3] + 0.5f) / 16.0f; /* ordered dither: no banding in the dark gradient */
-    int r = (int)(16 + (7 - 16) * t + d), g = (int)(19 + (8 - 19) * t + d), b = (int)(27 + (12 - 27) * t + d);
+    int r = (int)(2 - t + d), g = (int)(37 - 8 * t + d), b = (int)(43 - 9 * t + d);
     return (uint32_t)r << 16 | (uint32_t)g << 8 | (uint32_t)b;
 }
 
@@ -143,7 +143,20 @@ static Layout layout(const Canvas *c) {
 static void draw_static(Canvas *c, const unsigned char *font) {
     Layout L = layout(c);
     fill_bg(c, 0, 0, c->w, c->h);
-    draw_text(c, font, "NotaTV", L.title_px, L.cx, L.base, 242, 244, 248);
+    float k = c->h / 1080.f;
+    int cy = L.base - (int)(145 * k);
+    /* Signed distance from the outline of the small screen around the n. */
+    for (int y = cy - (int)(50*k); y <= cy + 50*k && y < c->h; y++)
+        for (int x = L.cx - (int)(80*k); x <= L.cx + 80*k && x < c->w; x++) {
+            if (x < 0 || y < 0) continue;
+            float dx = abs(x - L.cx) - 50*k, dy = abs(y - cy) - 20*k;
+            float d = hypotf(fmaxf(dx, 0), fmaxf(dy, 0)) + fminf(fmaxf(dx, dy), 0) - 22*k;
+            float a = fminf(1, 3*k + .5f - fabsf(d));
+            uint32_t *p = c->px + (size_t)y * c->stride + x;
+            if (a > 0) *p = blend(*p, 252, 238, 214, a);
+        }
+    draw_text(c, font, "n", 84*k, L.cx, cy + (int)(19*k), 252, 238, 214);
+    draw_text(c, font, "NotaTV", L.title_px, L.cx, L.base, 252, 238, 214);
 }
 
 /* three dots in a wave (one cycle per 1.2 s); only their small area is redrawn */
@@ -155,7 +168,7 @@ static void draw_dots(Canvas *c, double t) {
         float ph = (float)(t / 1.2 * 2 * M_PI) - i * 0.9f;
         float s = 0.5f + 0.5f * sinf(ph);
         float a = 0.25f + 0.75f * s * s;
-        draw_dot(c, L.cx + (i - 1) * L.gap, (float)L.dots_y, L.rad * (0.85f + 0.15f * s), 79, 140, 255, a);
+        draw_dot(c, L.cx + (i - 1) * L.gap, (float)L.dots_y, L.rad * (0.85f + 0.15f * s), 254, 202, 99, a);
     }
 }
 

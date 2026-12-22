@@ -404,43 +404,25 @@ static void draw_progress(const Setup *v) {
 }
 
 static void draw_row(float x, float y, float w, const Row *r, bool f, float a) {
-    if (f) draw_shadow(x, y, w, ROW_H, 18, 22, a);
-    fill_rrect(x, y, w, ROW_H, 18, f ? color_alpha(C_FOCUS, a) : color_alpha(C_SURFACE, a));
-    Color tc = f ? RGBA(10, 10, 10, (uint8_t)(255 * a)) : color_alpha(C_TEXT, a);
+    if (f) draw_selection(x, y, w, ROW_H, a);
+    else fill_rect(x + 36, y + ROW_H - 1, w - 72, 1, color_alpha(C_TEXT2, .4f * a));
+    Color tc = color_alpha(f ? C_INK : C_TEXT, a);
     text_draw_clip(F_SEMI, 30, x + 36, y + 24, w - 140, tc, AL_LEFT, r->label);
     float ix = x + w - 48, iy = y + ROW_H / 2;
     if (r->current) {
-        fill_circle(ix, iy, 18, f ? RGBA(10, 10, 10, (uint8_t)(255 * a)) : color_alpha(C_OK, a));
+        fill_circle(ix, iy, 18, f ? color_alpha(C_INK, a) : color_alpha(C_OK, a));
         draw_icon(ICON_CHECK, ix, iy, 20, f ? color_alpha(C_FOCUS, a) : color_alpha(C_TEXT, a));
     } else if (r->kind == R_ACTION) fill_tri(ix - 6, iy - 10, ix + 6, iy, ix - 6, iy + 10, tc);
 }
 
 static void draw_card(float x, float y, float w, float h, float a) {
-    fill_rrect(x, y, w, h, 22, color_alpha(RGB(24, 28, 37), a));
+    fill_rrect(x, y, w, h, 22, color_alpha(C_SURFACE, a));
     stroke_rrect(x, y, w, h, 22, 2, RGBA(255, 255, 255, (uint8_t)(18 * a)));
 }
 
 /* the home screen step: a small sketch of the layout in focus (grid: rows of tiles; carousel: one row, the middle one big) */
 static void draw_layout_preview(float x, float y, bool car, float a) {
-    float w = RIGHT_W, h = 250;
-    draw_card(x, y, w, h, a);
-    fill_rrect(x + 36, y + 30, 220, 18, 9, RGBA(255, 255, 255, (uint8_t)(70 * a))); /* the title at the top */
-    fill_rrect(x + 36, y + 58, 340, 10, 5, RGBA(255, 255, 255, (uint8_t)(35 * a)));
-    Color on = color_alpha(C_ACCENT, a), off = RGBA(255, 255, 255, (uint8_t)(40 * a));
-    if (!car) {
-        float tw = (w - 72 - 5 * 14) / 6, th = tw * 0.56f;
-        for (int r = 0; r < 2; r++)
-            for (int c = 0; c < 6; c++)
-                fill_rrect(x + 36 + c * (tw + 14), y + 96 + r * (th + 22), tw, th, 8, r == 0 && c == 1 ? on : off);
-    } else {
-        float tw = (w - 72) / 5.6f, th = tw * 0.56f, big = 1.3f, cy = y + 160;
-        float xx = x + 36;
-        for (int c = 0; c < 5; c++) {
-            float sc = c == 1 ? big : 1, ww = tw * sc, hh = th * sc;
-            fill_rrect(xx, cy - hh / 2, ww, hh, 8, c == 1 ? on : off);
-            xx += ww + 14;
-        }
-    }
+    draw_layout_sample(x, y, RIGHT_W, 250, car, 1, a);
 }
 
 static void draw_apps(const Setup *v, float x, float y, float a) {
@@ -487,7 +469,7 @@ static void draw_apps(const Setup *v, float x, float y, float a) {
         float cx = x + (i % APP_COLS) * (cw + APP_GAP), cy = sy + (i / APP_COLS) * (APP_H + APP_GAP);
         if (cy > y + view || cy + APP_H < y) continue;
         bool f = !v->on_continue && v->sel == i, on = is_chosen(g[i].id);
-        if (f) draw_shadow(cx, cy, cw, APP_H, 20, 22, a);
+        if (f) focus_under(cx, cy, cw, APP_H, 20, a);
         fill_rrect(cx, cy, cw, APP_H, 20, color_alpha(f ? C_SURFACE2 : C_SURFACE, a));
         if (on) stroke_rrect(cx, cy, cw, APP_H, 20, 3, color_alpha(C_OK, a * 0.9f));
         if (!draw_app_art(g[i].id, cx + 22, cy + 30, 76, 76, 18, a)) {
@@ -509,7 +491,8 @@ static void draw_apps(const Setup *v, float x, float y, float a) {
 static void setup_draw(Screen *s) {
     Setup *v = s->st;
     draw_background();
-    fill_hgrad(0, 0, UI_W * 0.55f, UI_H, RGBA(79, 140, 255, 14), RGBA(79, 140, 255, 0));
+    img_draw_cover(home_art("coast"), 0, 0, UI_W, 640, 0, .28f);
+    fill_vgrad(0, 0, UI_W, 640, bg_fade(0), C_BG);
     if (v->step < ST_DONE) draw_progress(v);
     float a = v->fade, dx = (1 - a) * 50 * v->dir;
     char buf[700];
@@ -556,8 +539,8 @@ static void setup_draw(Screen *s) {
     }
     /* left: what the step is about */
     float ly = 300;
-    fill_rrect_vgrad(LEFT_X + dx, ly, 120, 120, 30, color_alpha(RGB(79, 140, 255), a), color_alpha(RGB(40, 80, 190), a));
-    draw_icon(icon, LEFT_X + 60 + dx, ly + 60, 60, color_alpha(C_TEXT, a));
+    if (icon == ICON_TV) draw_brand(LEFT_X + dx, ly + 20, 2, a);
+    else draw_icon(icon, LEFT_X + 48 + dx, ly + 60, 92, color_alpha(C_TEXT, a));
     if (*kicker) text_draw(F_SEMI, 22, LEFT_X + dx, ly + 170, color_alpha(C_ACCENT, a), AL_LEFT, kicker);
     int tl = text_draw_wrap(F_BOLD, 60, LEFT_X + dx, ly + 206, LEFT_W, 2, 70, color_alpha(C_TEXT, a), T(title));
     text_draw_wrap(F_REG, 30, LEFT_X + dx, ly + 226 + tl * 70, LEFT_W, 5, 42, color_alpha(C_TEXT2, a), v->step == ST_LANG ? body : T(body));

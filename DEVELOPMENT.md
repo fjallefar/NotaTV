@@ -60,12 +60,13 @@ error or undefined behaviour. On GitHub it only runs by hand (Actions > Test, `.
 
 **Debug inbox:** `echo ok > /tmp/notatv-inbox/_key` sends a key (up/down/left/right/ok/back/home/menu/playpause), and `echo /tmp/x.bmp > /tmp/notatv-inbox/_shot` takes a screenshot.
 
-**The look** (keep it the same everywhere):
-- One left edge: 96 px from the screen edge (1920x1080 UI), also in the player OSD.
-- Focus is a lift, not a frame: `ui_focus()` + `ui_focus_under()/ui_focus_over()`. Lists use a white pill that glides (`slide_to()`), dialogs and panels are dark glass (`draw_panel()`), and short messages are a pill at the top (`app_toast()`, `script-message notatv-toast` in the player).
-- Choices for an item are a sheet (`choice_open()`), never a button bar at the bottom.
-- Animations use springs (`spring_to()`) and stay short. On the Pi the GPU is the limit, so avoid extra full-screen layers.
-- App icons are our own drawings (no logo files from the services): `scripts/gen-icons.py` renders them with `rsvg-convert`.
+**The look**
+
+- The approved images are in [the redesign plan](docs/plan-redesign.md). Layout uses a 1920 × 1080 canvas. Home has a 54 px grid margin, the brand starts at 64 px and Settings labels start at 80 and 632 px. App pages keep their 96 px content margin.
+- Use the bundled Inter faces. Warm text sits on petrol. Reserve lamp yellow for the active control. Use `ui_focus_under` and `ui_focus_over` on artwork and `draw_selection` with `C_INK` for text lists. Move the selection with `slide_to`.
+- Use `draw_panel` for overlays, `choice_open` for choices and `app_toast` for short messages. Keep the player colours in sync in ASS byte order.
+- Use `app_set_preview` for cached tile data. Home renders the photos in `src/shell/assets/home` when an app has no artwork. The App Store still uses `scripts/gen-icons.py`.
+- Keep animation short and reuse cached shadows and layers. Track existing app colour literals with `python3 scripts/ui-colors.py`. Enable it alongside the translation check in the release workflows after the app migration.
 
 ## Project layout
 

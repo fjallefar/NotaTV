@@ -748,7 +748,7 @@ typedef struct {
     int info_sec;  /* which list the info values belong to (see sec_id) */
     double info_t;
     bool info_loading;
-    Spring hl_sec, hl_item; /* the focus pills slide between rows */
+    Spring hl_sec;
     float col_f;            /* 0 = the menu on the left has focus, 1 = the list */
     int hl_sec_id;          /* the list the item pill belongs to (it jumps, not slides, to a new list) */
     bool direct;            /* opened from an app (app_settings_open): leaving its list closes Settings */
@@ -761,7 +761,7 @@ static const Section *cur_sec(const Settings *s) {
     const Section *sec = &sections[s->sec];
     return sec->subs && s->sub >= 0 ? &sec->subs[s->sub] : sec;
 }
-static int sec_id(const Settings *s) { return s->sec * 16 + s->sub + 1; }
+static int sec_id(const Settings *s) { return s->sec * (MAX_APP_SECS + 1) + s->sub + 1; }
 static int settings_token;
 
 static void info_work(void *arg) {
@@ -808,6 +808,7 @@ static void settings_enter(Screen *sc) {
         if (sections[s->sec].items == apps_links && s->item >= n_app_links) s->item = n_app_links - 1;
     }
     s->info_sec = -1;
+    s->info_loading = false; /* a job from before resume belongs to the previous token */
     info_refresh(s);
 }
 
@@ -873,13 +874,17 @@ static void settings_update(Screen *sc, float dt) {
         }
         info_refresh(s);
     }
-    float target = item_row(cur_sec(s), s->item) * 88 - 88 * 5;
-    if (target < 0) target = 0;
+    const Section *page = cur_sec(s);
+    int row = s->col ? item_row(page, s->item) : 0;
+    int count = item_row(page, page->n);
+    int first = row > 4 ? row - 4 : 0;
+    /* Include trailing read-only information, which cannot take focus. */
+    if (s->col && count > 5 && next_selectable(page, s->item, 1) == s->item && count - row <= 5)
+        first = count - 5;
+    float target = first * 102.0f;
+    if (s->hl_sec_id != sec_id(s)) { s->hl_sec_id = sec_id(s); s->scroll = target; }
     s->scroll = anim_to(s->scroll, target, dt, 14);
-    spring_to(&s->hl_sec, s->sec * 76.0f, dt, SPRING_SOFT);
-    float it_y = item_row(cur_sec(s), s->item) * 88.0f;
-    if (s->hl_sec_id != sec_id(s)) { s->hl_sec_id = sec_id(s); s->hl_item = (Spring){it_y, 0}; }
-    spring_to(&s->hl_item, it_y, dt, SPRING_SOFT);
+    spring_to(&s->hl_sec, s->sec * 78.0f, dt, SPRING_SOFT);
     s->col_f = anim_to(s->col_f, (float)s->col, dt, 14);
 }
 
@@ -894,103 +899,142 @@ static int opt_index(const Item *it) {
     return 0;
 }
 
+/* Use a small set of atlas sizes even with long labels and changing values. */
+static void setting_text(float x, float cy, float width, const char *label, bool bold, Color c, Align align) {
+    FontId font = bold ? F_BOLD : F_REG;
+    float size = 44;
+    if (text_width(font, size, label) > width) size = 38;
+    if (text_width(font, size, label) > width) size = 34;
+    if (text_width(font, size, label) > width) size = 28;
+    text_draw_clip(font, size, x, cy - size * .52f, width, c, align, label);
+}
+
+static void setting_row(const Settings *s, const Item *it, int i, float y, float light) {
+    bool selected = s->col && s->item == i;
+    const char *lock = it->locked ? it->locked() : NULL;
+    const char *value = lock;
+    bool dim = lock != NULL, arrow = false;
+    char shown[300];
+    if (!lock) switch (it->type) {
+    case IT_INFO:
+        value = it->value ? it->value() : s->info[i] && *s->info[i] ? tr_msg(s->info[i]) : s->info_loading ? "…" : "–";
+        break;
+    case IT_TOGGLE:
+        dim = !cfg_int(it->key, atoi(it->def));
+        value = dim ? T("Off") : T("On");
+        break;
+    case IT_CYCLE: {
+        int k = opt_index(it);
+        value = it->labels ? T(it->labels[k]) : it->opts[k];
+        dim = !strcmp(value, T("Off"));
+        break;
+    }
+    case IT_TEXT: {
+        const char *v = cfg_get(it->key, it->def);
+        /* Strip credentials before truncating a network path. */
+        const char *scheme = strstr(v, "://"), *host = scheme ? scheme + 3 : NULL;
+        const char *at = host ? strchr(host, '@') : NULL, *slash = host ? strchr(host, '/') : NULL;
+        if (at && (!slash || at < slash)) {
+            snprintf(shown, sizeof shown, "%.*s%s", (int)(host - v), v, at + 1);
+            v = shown;
+        }
+        value = !*v ? T("Not set") : strstr(it->key, "pass") ? "••••••••" : v;
+        break;
+    }
+    case IT_ACTION: case IT_SUB:
+        arrow = true;
+        value = it->value ? it->value() : "";
+        break;
+    }
+    if (!value) value = "";
+    Color vc = color_mix(dim ? C_TEXT2 : C_TEXT, C_INK, light);
+    Color lc = color_mix(lock ? C_TEXT3 : C_TEXT, C_INK, light);
+    float right = arrow ? 1808 : 1844, cy = y + 50;
+    float vw = fminf(*it->label ? 680 : 1212, text_width(selected ? F_BOLD : F_REG, 44, value) + 2);
+    if (*it->label) setting_text(632, cy, right - 632 - vw - 32, T(it->label), selected, lc, AL_LEFT);
+    setting_text(right, cy, vw, value, selected, vc, AL_RIGHT);
+    if (arrow) {
+        fill_tri(1828, cy - 15, 1844, cy, 1828, cy + 15, vc);
+        fill_tri(1827, cy - 11, 1839, cy, 1827, cy + 11, color_mix(C_BG, C_FOCUS, light));
+    }
+}
+
 static void settings_draw(Screen *sc) {
     Settings *s = sc->st;
-    draw_background();
-    draw_topbar(T("Settings"));
-    { /* the menu's pill: white while the menu has focus, a quiet marker while the list has it */
-        float y = 170 + s->hl_sec.x, k = 1 - s->col_f;
-        if (k > 0.01f) draw_shadow(80, y, 440, 64, 32, 20, 0.6f * k);
-        fill_rrect(80, y, 440, 64, 32, color_mix(color_alpha(C_SURFACE2, 0.8f), C_FOCUS, k));
-    }
-    for (int i = 0; i < N_SEC; i++) {
-        float y = 170 + i * 76;
-        bool sel = i == s->sec;
-        /* how much of the white pill is under this row right now: the text turns dark as the pill slides in */
-        float ov = 1 - fabsf(y - (170 + s->hl_sec.x)) / 76.0f;
-        ov = (ov < 0 ? 0 : ov) * (1 - s->col_f);
-        Color c = color_mix(sel ? C_TEXT : C_TEXT2, RGB(10, 10, 10), ov);
-        draw_icon(sections[i].icon, 122, y + 32, 30, c);
-        text_draw(F_SEMI, 28, 160, y + 15, c, AL_LEFT, T(sections[i].name));
-    }
     const Section *sec = cur_sec(s);
-    float x = 580, w = UI_W - x - 80;
-    if (s->sub >= 0) {
-        char crumb[160];
-        snprintf(crumb, sizeof crumb, "%s - %s", T(sections[s->sec].name), T(sec->name));
-        text_draw(F_SEMI, 26, x + 4, 112, C_TEXT2, AL_LEFT, crumb);
+    draw_background();
+    img_draw_cover(home_art("coast"), 1190, 0, 730, 390, 0, .35f);
+    fill_hgrad(1190, 0, 500, 390, C_BG, bg_fade(0));
+    fill_vgrad(1190, 250, 730, 140, bg_fade(0), C_BG);
+    draw_topbar(T("Settings"));
+    float my = 206 + s->hl_sec.x;
+    draw_selection(44, my - 35, 520, 70, 1 - s->col_f);
+    fill_rrect(44, my - 26, 5, 52, 2, color_alpha(C_TEXT, s->col_f));
+    for (int i = 0; i < N_SEC; i++) {
+        float cy = 206 + i * 78;
+        bool active = i == s->sec;
+        float light = fmaxf(0, 1 - fabsf(cy - my) / 78) * (1 - s->col_f);
+        setting_text(80, cy, 464, T(sections[i].name), active,
+                     color_mix(active ? C_TEXT : C_TEXT2, C_INK, light), AL_LEFT);
     }
-    clip_push(x - 30, 140, w + 60, UI_H - 220);
-    if (s->col_f > 0.01f) { /* the list's pill slides to the focused row */
-        float y = 170 + s->hl_item.x - s->scroll, a = s->col_f;
-        draw_shadow(x, y, w, 76, 38, 24, 0.7f * a);
-        fill_rrect(x, y, w, 76, 38, color_alpha(C_FOCUS, a));
-    }
-    int row = 0;
-    for (int i = 0; i < sec->n; i++) {
-        const Item *it = &sec->items[i];
-        if (item_hidden(it)) continue;
-        float y = 170 + row++ * 88 - s->scroll;
-        if (y < 80 || y > UI_H) continue;
-        bool f = s->col == 1 && s->item == i;
-        bool info = it->type == IT_INFO;
-        /* rows without focus have no box of their own - only text. The text turns dark as the pill slides under it */
-        float ov = 1 - fabsf(y - (170 + s->hl_item.x - s->scroll)) / 88.0f;
-        ov = (ov < 0 ? 0 : ov) * s->col_f;
-        Color lc = color_mix(info ? C_TEXT2 : C_TEXT, RGB(10, 10, 10), ov);
-        Color vc = color_mix(C_TEXT2, RGB(50, 50, 55), ov);
-        text_draw(F_SEMI, 28, x + 32, y + 21, lc, AL_LEFT, T(it->label));
-        float vx = x + w - 32;
-        const char *lock = it->locked ? it->locked() : NULL;
-        if (lock) { text_draw_clip(F_REG, 26, vx, y + 23, w * 0.6f, vc, AL_RIGHT, lock); continue; }
-        switch (it->type) {
-        case IT_INFO: {
-            const char *v = it->value ? it->value() : s->info[i] && *s->info[i] ? tr_msg(s->info[i]) : (s->info_loading ? "…" : "-");
-            text_draw_clip(F_REG, 26, vx, y + 23, w * 0.6f, info ? C_TEXT : vc, AL_RIGHT, v);
-            break;
+    const char *title = T(sec->name);
+    float size = text_width(F_REG, 108, title) > 1212 ? 76 : 108;
+    text_draw_clip(F_REG, size, 620, 214 - size / 2, 1224, C_TEXT, AL_LEFT, title);
+
+    bool home = sec->items == home_items;
+    float help_y = 854;
+    if (home) {
+        bool car = opt_index(&home_items[0]) == 1;
+        float focus = s->item == 0 ? s->col_f : 0;
+        text_draw(F_BOLD, 40, 630, 308, C_TEXT, AL_LEFT, T(home_items[0].label));
+        for (int i = 0; i < 2; i++) {
+            float x = 628 + i * 604;
+            bool chosen = i == car;
+            draw_layout_sample(x, 380, i ? 612 : 576, 338, i, chosen ? focus : 0, 1);
+            if (chosen && focus < .5f) stroke_rrect(x, 380, i ? 612 : 576, 338, 22, 3, C_TEXT);
+            text_draw(chosen ? F_BOLD : F_REG, 38, x + 6, 732, chosen && focus > .5f ? C_FOCUS : C_TEXT,
+                      AL_LEFT, T(layout_l[i]));
         }
-        case IT_TOGGLE: {
-            bool on = cfg_int(it->key, atoi(it->def)) != 0;
-            float tw = 76, th = 40, tx = vx - tw, ty = y + 18;
-            fill_rrect(tx, ty, tw, th, th / 2, on ? C_OK : (f ? RGB(180, 180, 185) : C_SURFACE2));
-            fill_circle(on ? tx + tw - th / 2 : tx + th / 2, ty + th / 2, th / 2 - 4, RGB(255, 255, 255));
-            break;
+        float edit = s->item == 1 ? s->col_f : 0;
+        fill_rect(632, 822, 1212, 1, color_alpha(C_TEXT2, .55f));
+        fill_rect(632, 914, 1212, 1, color_alpha(C_TEXT2, .55f));
+        draw_selection(598, 824, 1280, 88, edit);
+        setting_row(s, &home_items[1], 1, 818, edit);
+        help_y = 934;
+    } else {
+        const float top = 304, step = 102;
+        int count = item_row(sec, sec->n);
+        float target = item_row(sec, s->item) * step - s->scroll;
+        float bar = top + slide_to(sec, target);
+        float alpha = selectable(sec, s->item) ? s->col_f : 0;
+        clip_push(566, top - 4, 1344, 518);
+        int row = 0;
+        for (int i = 0; i < sec->n; i++) {
+            if (item_hidden(&sec->items[i])) continue;
+            float y = top + ++row * step - s->scroll;
+            fill_rect(632, y - 1, 1212, 1, color_alpha(C_TEXT2, .48f));
         }
-        case IT_CYCLE: {
-            int k = opt_index(it);
-            const char *lbl = it->labels ? T(it->labels[k]) : it->opts[k];
-            float lw = text_width(F_REG, 26, lbl);
-            text_draw(F_REG, 26, vx - 24, y + 23, vc, AL_RIGHT, lbl);
-            if (f) {
-                fill_tri(vx - lw - 48, y + 38, vx - lw - 38, y + 30, vx - lw - 38, y + 46, vc);
-                fill_tri(vx - 4, y + 38, vx - 14, y + 30, vx - 14, y + 46, vc);
-            }
-            break;
+        draw_selection(598, bar, 1280, 100, alpha);
+        row = 0;
+        for (int i = 0; i < sec->n; i++) {
+            const Item *it = &sec->items[i];
+            if (item_hidden(it)) continue;
+            float y = top + row++ * step - s->scroll;
+            if (y + step <= top || y >= top + 5 * step) continue;
+            setting_row(s, it, i, y, fmaxf(0, 1 - fabsf(y - bar) / step) * alpha);
         }
-        case IT_TEXT: {
-            const char *v = cfg_get(it->key, it->def);
-            bool secret = strstr(it->key, "pass") != NULL;
-            /* an address with user:password@ (e.g. the network drive) is shown without them */
-            char shown[300];
-            snprintf(shown, sizeof shown, "%s", v);
-            char *sch = strstr(shown, "://"), *at = sch ? strchr(sch + 3, '@') : NULL, *sl = sch ? strchr(sch + 3, '/') : NULL;
-            if (at && (!sl || at < sl)) memmove(sch + 3, at + 1, strlen(at + 1) + 1);
-            text_draw_clip(F_REG, 24, vx, y + 24, w * 0.5f, vc, AL_RIGHT, !*v ? T("Not set") : secret ? "••••••••" : shown);
-            break;
-        }
-        case IT_SUB:
-        case IT_ACTION:
-            fill_tri(vx - 14, y + 28, vx - 2, y + 38, vx - 14, y + 48, vc);
-            if (it->value) text_draw_clip(F_REG, 26, vx - 30, y + 23, w * 0.5f, vc, AL_RIGHT, it->value());
-            break;
+        clip_pop();
+        if (count > 5) {
+            fill_rrect(1894, top, 4, 510, 2, color_alpha(C_TEXT2, .2f));
+            fill_rrect(1894, top + s->scroll * 5 / count, 4, 2550.0f / count, 2, C_TEXT2);
         }
     }
-    clip_pop();
-    if (s->col == 1 && selectable(sec, s->item) && sec->items[s->item].help) {
-        /* one line as before; a longer text wraps to two lines instead of being cut off at the screen edge */
-        const char *h = T(sec->items[s->item].help);
-        if (text_width(F_REG, 24, h) <= w - 32) text_draw(F_REG, 24, x + 32, UI_H - 70, C_TEXT3, AL_LEFT, h);
-        else text_draw_wrap(F_REG, 24, x + 32, UI_H - 84, w - 32, 2, 30, C_TEXT3, h);
+    if (s->col && selectable(sec, s->item)) {
+        const Item *it = &sec->items[s->item];
+        const char *help = it->locked ? it->locked() : NULL;
+        if (!help && it->help) help = T(it->help);
+        if (home && !s->item) help = opt_index(it) ? T("One row where the app in focus is the biggest.") : T("Rows of seven apps.");
+        if (help) text_draw_wrap(F_REG, 34, 632, help_y, 1212, 3, 40, C_TEXT2, help);
     }
 }
 
@@ -1106,7 +1150,7 @@ bool app_settings_open(const char *id) {
             st->col = 1;
             st->col_f = 1;
             st->direct = true;
-            st->hl_sec = (Spring){i * 76.0f, 0};
+            st->hl_sec = (Spring){i * 78.0f, 0};
             st->item = first_selectable(cur_sec(st));
             app_push(s);
             return true;
@@ -1124,7 +1168,7 @@ Screen *settings_screen_at(int sec) {
         st->sec = sec;
         st->col = 1;
         st->col_f = 1;
-        st->hl_sec = (Spring){sec * 76.0f, 0};
+        st->hl_sec = (Spring){sec * 78.0f, 0};
         st->item = first_selectable(cur_sec(st));
     }
     return s;

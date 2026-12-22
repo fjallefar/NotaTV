@@ -94,8 +94,8 @@ static void stats_draw(Screen *s) {
         float yy = gy + 60 + i * 72 - v->scroll;
         if (yy < gy || yy > UI_H) continue;
         bool f = v->on_list && i == v->sel;
-        if (f) fill_rrect(gx - 16, yy - 10, UI_W - gx - 80, 64, 14, C_FOCUS);
-        Color tc = f ? RGB(10, 10, 10) : C_TEXT;
+        if (f) draw_selection(gx - 16, yy - 10, UI_W - gx - 80, 64, 1);
+        Color tc = f ? C_INK : C_TEXT;
         char num[8];
         snprintf(num, sizeof num, "%d", i + 1);
         text_draw(F_SEMI, 24, gx + 10, yy + 4, f ? tc : C_TEXT3, AL_CENTER, num);

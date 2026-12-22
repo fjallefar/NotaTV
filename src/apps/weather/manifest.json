@@ -1,6 +1,6 @@
 {
   "id": "weather",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 2,
   "name": "Weather",
   "desc": "The weather now, the next hours and 7 days",
@@ -11,9 +11,9 @@
   "order": 77,
   "default": false,
   "changes": {
-    "summary": "Weather on NotaTV",
+    "summary": "Forecast on the new home screen",
     "points": [
-      "Change town and turn the temperature on the home screen on or off right at the top of the app - no colored keys"
+      "See the next three hours when you select Weather in the carousel"
     ]
   }
 }

@@ -175,7 +175,9 @@ static int reader_thread(void *arg) {
 }
 
 static void music_overlay(void);
+static void music_preview(HomePreview *p);
 void music_init(void) {
+    if (app_set_preview) app_set_preview("music", music_preview);
     ms_mu = SDL_CreateMutex();
     if (app_set_overlay) app_set_overlay("music", music_overlay); /* only from NotaTV 1.0.5 */
     SDL_Thread *t = SDL_CreateThread(reader_thread, "airplay-meta", NULL);
@@ -224,6 +226,13 @@ void music_bt_pos(double pos) {
     ms.pos = pos;
     ms.at = app_time();
     SDL_UnlockMutex(ms_mu);
+}
+
+static void music_preview(HomePreview *p) {
+    if (!ms_mu) return;
+    MusicState s = snapshot();
+    if (s.active && strlen(s.cover) < sizeof p->image)
+        snprintf(p->image, sizeof p->image, "%s", s.cover);
 }
 
 bool music_now(char **title, char **artist, char **cover, bool *playing) {

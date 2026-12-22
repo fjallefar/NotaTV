@@ -152,7 +152,8 @@ static void quick_draw(Screen *s) {
     localtime_r(&now, &tm);
     char clk[16];
     strftime(clk, sizeof clk, "%H:%M", &tm);
-    text_draw(F_BOLD, 48, x + PAD + 8, y + 24, C_TEXT, AL_LEFT, clk);
+    draw_brand(x + PAD + 8, y + 28, 1, 1);
+    text_draw(F_REG, 48, x + PAD + 104, y + 24, C_TEXT, AL_LEFT, clk);
     const char *ip = app_ip();
     char info[160];
     snprintf(info, sizeof info, "%s  ·  %s", cfg_get("device_name", "NotaTV"), ip[0] ? ip : T("No network connection"));
@@ -164,14 +165,14 @@ static void quick_draw(Screen *s) {
         QRect r = q_rect(q, i);
         float f = focus_amt(q_label(i), i == q->sel), fc = f < 0 ? 0 : f > 1 ? 1 : f;
         float sc = 1 + 0.04f * f, w = r.w * sc, h = r.h * sc, tx = x + r.x - (w - r.w) / 2, ty = y + r.y - (h - r.h) / 2;
-        if (fc > 0.01f) draw_shadow(tx, ty, w, h, 24, 18, 0.7f * fc);
+        if (fc > 0.01f) draw_glow(tx, ty, w, h, 24, 26, C_FOCUS, .4f * fc);
         fill_rrect(tx, ty, w, h, 24, color_mix(RGBA(255, 255, 255, 20), C_FOCUS, fc));
-        Color c = color_mix(C_TEXT, RGB(10, 10, 10), fc), c2 = color_mix(C_TEXT2, RGB(60, 60, 66), fc);
+        Color c = color_mix(C_TEXT, C_INK, fc), c2 = color_mix(C_TEXT2, C_BG, fc);
         bool small = i >= Q_SLEEP;
         float ix = small ? tx + w / 2 : tx + 40, iy = small ? ty + 34 : ty + 36;
         if (i == Q_SLEEP) { /* the moon: cut out with the color behind it */
             fill_circle(ix, iy, 12, c);
-            fill_circle(ix + 6, iy - 5, 10, color_mix(RGB(42, 46, 56), C_FOCUS, fc));
+            fill_circle(ix + 6, iy - 5, 10, color_mix(C_SURFACE2, C_FOCUS, fc));
         } else draw_icon(q_icon(i), ix, iy, 32, c);
         if (small) text_draw(F_SEMI, 22, tx + w / 2, ty + 62, c, AL_CENTER, q_label(i));
         else text_draw_clip(F_SEMI, 26, tx + 22, ty + 66, w - 44, c, AL_LEFT, q_label(i));

@@ -198,7 +198,7 @@ static void draw_nonfree(float x, float y, float w, bool f) {
     fill_rrect(x, y, w, NF_H, 26, color_mix(C_SURFACE, C_SURFACE2, fc));
     bool on = show_nonfree();
     fill_rrect(x + 30, y + 31, 48, 48, 12, on ? C_ACCENT : RGBA(255, 255, 255, 40));
-    if (on) draw_icon(ICON_CHECK, x + 54, y + 55, 30, C_TEXT);
+    if (on) draw_icon(ICON_CHECK, x + 54, y + 55, 30, C_INK);
     text_draw(F_BOLD, 28, x + 104, y + 18, C_TEXT, AL_LEFT, T("Show apps that need closed software"));
     text_draw_clip(F_REG, 22, x + 104, y + 62, w - 134, C_TEXT2, AL_LEFT,
                    T("Some streaming services need a closed module from another company to play (DRM). It is not open source."));
@@ -243,7 +243,7 @@ static void draw_update_bar(float x, float y, float w, bool f) {
     w *= sc; x -= (w - ow) / 2; y -= STORE_BAR * (sc - 1) / 2;
     focus_under(x, y, w, STORE_BAR, 26, fa);
     fill_rrect(x, y, w, STORE_BAR, 26, color_mix(C_SURFACE, C_SURFACE2, fa < 0 ? 0 : fa > 1 ? 1 : fa));
-    fill_rrect_vgrad(x + 24, y + 20, 80, 80, 20, RGB(16, 150, 140), RGB(8, 92, 96));
+    fill_rrect(x + 24, y + 20, 80, 80, 16, C_BG);
     draw_icon(ICON_CHECK, x + 64, y + 60, 40, C_TEXT);
     int n = appcat_updates();
     char t[96], names[400] = "";
@@ -260,7 +260,7 @@ static void draw_update_bar(float x, float y, float w, bool f) {
     const char *pill = busy ? T("Updating…") : T("Update all");
     float pw = text_width(F_SEMI, 26, pill) + 60;
     fill_rrect(x + w - pw - 30, y + 34, pw, 52, 26, f ? C_FOCUS : C_ACCENT);
-    text_draw(F_SEMI, 26, x + w - 30 - pw / 2, y + 44, f ? RGB(10, 10, 10) : C_TEXT, AL_CENTER, pill);
+    text_draw(F_SEMI, 26, x + w - 30 - pw / 2, y + 44, C_INK, AL_CENTER, pill);
     focus_over(x, y, w, STORE_BAR, 26, fa);
 }
 
@@ -334,7 +334,7 @@ static void store_draw(Screen *s) {
             float pw = text_width(F_SEMI, 22, pill) + 36 + (pend == 2 ? 30 : 0);
             fill_rrect(x + 30, y + ch - 60, pw, 38, 19, pc);
             if (pend == 2) draw_spinner(x + 52, y + ch - 41, 9, C_TEXT);
-            text_draw(F_SEMI, 22, x + 30 + pw / 2 + (pend == 2 ? 14 : 0), y + ch - 53, C_TEXT, AL_CENTER, pill);
+            text_draw(F_SEMI, 22, x + 30 + pw / 2 + (pend == 2 ? 14 : 0), y + ch - 53, !pend && (upd || fc > .5f) ? C_INK : C_TEXT, AL_CENTER, pill);
         }
         /* installed: the version and what it takes on the box; not installed (also one uninstalled since the
            last restart): the catalog version and how much it will take */

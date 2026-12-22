@@ -129,6 +129,11 @@ cJSON as well.
 
 ## Look and feel
 
+The system owns navigation, card movement and focus. Use `side_*` for menus, `C_BG` and `bg_fade(alpha)` for the background, and `C_INK` on `C_FOCUS`. Keep your brand colour in the app descriptor (`C_APP(&nota_app)`). Status colours may carry information such as charging, a warning or a high electricity price. Document these in `scripts/ui-colors.py` when migrating an app.
+
+For a live tile, register `if (app_set_preview) app_set_preview("yourid", preview);` in the app's init function. The shell calls `void preview(HomePreview *out)` on its UI thread with zeroed storage. Copy existing data only. Leave unavailable fields empty. The shell can use a value, three short lines in the expanded tile, a cover URL, or a headline and detail for the top of the screen. Existing home rows already supply artwork. Keep the old shelf callback for older systems.
+
+
 Use the system's helpers, so every app looks and moves the same (all are `NOTA_NEW`; the `ui_*` wrappers are
 inline and fall back to the old look on an older NotaTV, so they can be called without checks):
 
@@ -141,7 +146,7 @@ ui_focus_under(x2, y2, w2, h2, 14, f);
 ui_focus_over(x2, y2, w2, h2, 14, f);
 ```
 
-- `slide_to(key, target)`: a position that glides (for a white pill that moves between rows).
+- `slide_to(key, target)`: a position that glides (for a lamp-yellow bar that moves between rows).
 - `draw_panel(x, y, w, h, r, alpha)`: a dialog or panel in dark glass.
 - `img_get_logo(url)`: a channel logo cleaned to stand on the dark background without a box.
 - `app_set_origin(x, y, w, h, r)` right before `app_push()`: the new screen grows out of that card and shrinks back
@@ -150,7 +155,7 @@ ui_focus_over(x2, y2, w2, h2, 14, f);
   `keyboard_open()`. Never cast it to `char`, which breaks æ, ø, å and every other letter outside ASCII. It is inline,
   so it also works on an older NotaTV.
 - The side menu (`side_*`) and dialogs (`confirm_open`, `choice_open` ...) already have the look.
-- The app's icon on the home screen and in the App Store is `src/shell/assets/icons/<id>.png`, made by
+- The app's icon in the App Store is `src/shell/assets/icons/<id>.png`, made by
   `scripts/gen-icons.py` (add a drawing there for a new app; without one the tile uses `icon`, `c1`, `c2`, `fg`).
 - Keep 96 px from the left screen edge, like the rest of the system.
 - `app_set_overlay(id, draw)`: a small layer on top of every screen. In the top bar, get the x from

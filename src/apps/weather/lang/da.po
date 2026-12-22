@@ -121,8 +121,8 @@ msgstr "Vejret gælder for denne by"
 msgid "Temperature on the home screen"
 msgstr "Temperatur på forsiden"
 
-msgid "The temperature and an icon at the top of the home screen"
-msgstr "Temperaturen og et ikon øverst på forsiden"
+msgid "The temperature at the top of the home screen"
+msgstr "Temperaturen øverst på forsiden"
 
 msgid "The weather now, the next hours and 7 days"
 msgstr "Vejret nu, de næste timer og 7 dage"
@@ -138,3 +138,15 @@ msgstr "Skift by og slå temperaturen på forsiden til eller fra øverst i appen
 
 msgid "The weather could not be fetched - check the network. Yellow chooses another town."
 msgstr "Vejret kunne ikke hentes - tjek netværket. Gul vælger en anden by."
+
+msgid "%s and cloudy"
+msgstr "%s og skyet"
+
+msgid "Rain from %s"
+msgstr "Regn fra kl. %s"
+
+msgid "Forecast on the new home screen"
+msgstr "Vejrudsigt på den nye forside"
+
+msgid "See the next three hours when you select Weather in the carousel"
+msgstr "Se de næste tre timer, når du vælger Vejr i karrusellen"

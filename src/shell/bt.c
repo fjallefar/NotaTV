@@ -714,8 +714,8 @@ static void pair_draw(Screen *s) {
         text_draw(F_REG, 24, cx, 530, C_TEXT3, AL_CENTER, T("NotaTV keeps trying by itself while this screen is open."));
         return;
     }
-    fill_circle(cx, 280, 90, color_alpha(RGB(40, 120, 255), 0.25f));
-    draw_icon(ICON_MUSIC, cx, 280, 90, RGB(90, 160, 255));
+    fill_circle(cx, 280, 90, color_alpha(C_ACCENT, 0.25f));
+    draw_icon(ICON_MUSIC, cx, 280, 90, C_TEXT);
     double left = pair_until - app_time();
     if (left > 0) {
         text_draw(F_BOLD, 50, cx, 420, C_TEXT, AL_CENTER, T("Ready to pair"));
@@ -952,8 +952,8 @@ static void pad_draw(Screen *s) {
             int k = first + i;
             float y = ly + i * rowh;
             bool f = k == pad_sel;
-            if (f) fill_rrect(lx, y, 840, 64, 32, C_FOCUS);
-            Color tc = f ? RGB(10, 10, 10) : C_TEXT;
+            if (f) draw_selection(lx, y, 840, 64, 1);
+            Color tc = f ? C_INK : C_TEXT;
             text_draw_clip(F_SEMI, 30, lx + 40, y + 15, 560, tc, AL_LEFT, pad_dev[k].name);
             text_draw(F_REG, 24, lx + 800, y + 19, f ? RGB(40, 40, 40) : C_TEXT3, AL_RIGHT, pad_kind(pad_dev[k].icon));
         }

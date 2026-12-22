@@ -1,7 +1,7 @@
 # Plan: redesign "Light in the living room"
 
-Status 2026-12-22: the direction, the home screen and Settings are approved, nothing is built yet. Work on a separate branch. No release before it has
-been tried on a Raspberry Pi 4.
+Status 2026-12-22 — system implementation on `redesign/lys-i-stuen`. No runtime or Pi testing yet. No release before a Raspberry Pi 4 trial.
+The source references are [grid](../.github/media/home-v4-1-gitter-levende.webp), [carousel](../.github/media/home-v4-3-karrusel.webp), [Picture](../.github/media/settings-v1-a-billede.webp) and [Home screen settings](../.github/media/settings-v1-b-forside.webp).
 
 ## Decided
 - **The idea:** light shows where you are. Everything is calm and dimmed, and only the selected thing is lit.
@@ -62,28 +62,31 @@ background picture that follows the app in focus is part of what the owner likes
 background, drawn curves instead of pictures and the whole selected app filled with yellow. Also rejected: the cartoonish first
 picture, icons that look like an icon pack, and a loudspeaker as the sign for Radio.
 
-## To decide
-- The sign for an app with nothing to show, and for App Store and Settings (or something useful, like "3 updates").
-- Whether an app gets its own colour in focus (Plex, YouTube and DRTV are known by theirs).
-- The typeface. It must be free to ship and readable from three metres.
+## Implementation choices
+
+- Bundled Inter in regular, semibold and bold. Text stays live and follows the selected language.
+- Generated coastal photo and 16 offline scenes. Unknown apps get their initial. App Store and Settings use their names, with an update count when available. Radio gets a tuning dial.
+- The six updated packages can supply weather, prices, music artwork, station logos, the first pinned car's battery and the last temperature from a single thermostat for up to five minutes. No extra sensor requests. Media rows supply recent artwork. Cameras and Immich keep illustrative photos.
+- The first available media row can appear under carousel apps without their own row. App order, sign-in, opening an app and editing the home screen use the existing code.
+- The README distinguishes design references from previous screenshots. Replace the old captures after the Pi trial.
 
 ## Step 1: the system
-- [ ] Shared colours, type and focus light (`gfx.c`, `ui_focus*`, `draw_panel`, `slide_to`)
-- [ ] Logo: start-up picture, home screen, screensaver, phone page, README
-- [ ] Home screen: grid, carousel, dynamic background, and what it shows when there is nothing to continue
-- [ ] Settings: all ten sections, the pages under them and the value pickers, as in "Settings: the approved look"
-- [ ] App Store
-- [ ] Setup guide
-- [ ] Control center, on-screen keyboard, dialogs, sheets, short messages and the update card
-- [ ] Network monitor and *Your viewing*
-- [ ] Player: the on-screen controls (`notatv-osd.lua`)
-- [ ] Screensaver
-- [ ] Phone page (`rootfs-overlay/usr/share/notatv/www`)
-- [ ] Guide, README pictures and "The look" in DEVELOPMENT.md
+- [x] Shared colours, type and focus light (`gfx.c`, `ui_focus*`, `draw_panel`, `slide_to`)
+- [x] Logo: start-up picture, home screen, screensaver, phone page, README
+- [x] Home screen: grid, carousel, dynamic background, and what it shows when there is nothing to continue
+- [x] Settings: all ten sections, the pages under them and the value pickers, as in "Settings: the approved look"
+- [x] App Store
+- [x] Setup guide
+- [x] Control center, on-screen keyboard, dialogs, sheets, short messages and the update card
+- [x] Network monitor and *Your viewing*
+- [x] Player: the on-screen controls (`notatv-osd.lua`)
+- [x] Screensaver
+- [x] Phone page (`rootfs-overlay/usr/share/notatv/www`)
+- [x] Guide, README pictures and "The look" in DEVELOPMENT.md
 
 ## Step 2: the apps (later)
 Shared colours and helpers reach the apps by themselves, so check every app after step 1. These need work of their own:
-- [ ] A way for an app to give the home screen its live content. New functions in `tv.h` are `NOTA_NEW`, so apps still run on
+- [x] A way for an app to give the home screen its live content. New functions in `tv.h` are `NOTA_NEW`, so apps still run on
       an older NotaTV and old apps still run on a new one
 - [ ] The most own colours in the code: Tesla, Plex, Live TV, YouTube, Seerr, Peezy
 - [ ] The side menu, the same in all apps that have one: Plex, Jellyfin, Peezy, DRTV, TV 2 Play, YouTube, Twitch, Seerr, Radio,
@@ -98,12 +101,12 @@ shared parts all the way. Plex, Jellyfin and Seerr, for example, have the system
 numbers, so their shadows would stay black on a petrol background.
 
 In step 1, with the shared colours:
-- [ ] Shared names for what apps type in themselves: the fade into the background, text on a light surface, and the app's own colour
-- [ ] Shared parts for the side menu, cards, lists and the light on the selected thing, for the system and all apps
-- [ ] The rule in `src/apps/README.md`: layout, movement and the light on the selected thing come from the system. An app may
+- [x] Shared names for what apps type in themselves: the fade into the background, text on a light surface, and the app's own colour
+- [x] Shared parts for the side menu, cards, lists and the light on the selected thing, for the system and all apps
+- [x] The rule in `src/apps/README.md`: layout, movement and the light on the selected thing come from the system. An app may
       keep its own colour (Plex yellow) and colours that mean something (Tesla's green, amber and red)
-- [ ] A check in `scripts/` that stops on a colour typed into an app. Colours that mean something are allowed by a short list.
-      It runs with `i18n-check.py` in the release workflow, but only when all apps pass it
+- [x] A check in `scripts/` that stops on a colour typed into an app. Colours that mean something are allowed by a short list.
+      `scripts/ui-colors.py` stays out of the release workflow until all apps pass it
 
 In step 2, app by app:
 - [ ] Replace the typed-in colours with the shared names

@@ -1,4 +1,4 @@
-# NotaTV
+# <img src=".github/media/nota-mark.svg" width="54" alt=""> NotaTV
 
 <p align="center">
   <a href="#screenshots--demo"><b>📺 Screenshots & Demo</b></a> &nbsp;·&nbsp;
@@ -26,7 +26,8 @@ Cheers!
 NotaTV is its own Linux distribution (Buildroot) with its own user interface, written in C with SDL3 and drawn straight to the screen via KMS/DRM. It turns a Raspberry Pi 4 or Pi 5 into a TV box. It has no Android, no Kodi and no closed-source apps.
 
 <p align="center">
-  <img src=".github/media/hero.webp" alt="NotaTV: the home screen, Weather and Electricity price" width="800">
+  <img src=".github/media/home-v4-3-karrusel.webp" alt="Carousel design with Weather selected" width="800">
+  <br><em>Design reference for the upcoming interface</em>
   <br>
   <a href=".github/media/demo.mp4"><b>▶ Watch the 30-second demo</b></a>
 </p>
@@ -55,6 +56,16 @@ Platform: **Raspberry Pi 4 and Pi 5** (one image for both; the Pi 5 support is n
 **Not supported:** Netflix, Disney+, HBO Max and other services that need closed DRM, and there is no Spotify app (play it through AirPlay or Bluetooth). See [Limitations](GUIDE.md#limitations).
 
 ## Screenshots & Demo
+
+The four images below are design references for the new interface. The live tiles depend on installed apps, sign-in and available data. Radio uses a station logo or a tuning dial.
+
+| Grid | Carousel |
+|:-:|:-:|
+| ![Seven apps across in three rows](.github/media/home-v4-1-gitter-levende.webp) | ![Weather and the next three hours](.github/media/home-v4-3-karrusel.webp) |
+| ![Picture settings](.github/media/settings-v1-a-billede.webp) | ![Layout chooser](.github/media/settings-v1-b-forside.webp) |
+
+### Previous interface
+
 
 <a href=".github/media/demo.mp4"><b>▶ Watch the 30-second demo</b></a> (home screen, Weather, Electricity price, Radio, DRTV and the control center)
 

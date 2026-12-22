@@ -458,3 +458,9 @@ msgstr "Batteri, placering og fire felter på én skærm, uden at scrolle"
 
 msgid "The map is dark and sits in the place card"
 msgstr "Kortet er mørkt og ligger i placeringskortet"
+
+msgid "Battery on the new home screen"
+msgstr "Batteri på den nye forside"
+
+msgid "See the charge level of the first car pinned to the home screen"
+msgstr "Se batteriniveauet for den første bil, du har valgt til forsiden"

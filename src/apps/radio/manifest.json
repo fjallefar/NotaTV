@@ -1,6 +1,6 @@
 {
   "id": "radio",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "api": 2,
   "name": "Radio",
   "desc": "Radio stations from your country and the whole world",
@@ -11,10 +11,9 @@
   "order": 75,
   "default": false,
   "changes": {
-    "summary": "Easier to read",
+    "summary": "Stations on the new home screen",
     "points": [
-      "The key hints no longer lie on top of the stations",
-      "Search: a Danish or accented letter can also be the first one you type"
+      "Radio shows the station logo or a tuning dial"
     ]
   }
 }

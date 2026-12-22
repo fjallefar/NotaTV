@@ -1150,7 +1150,12 @@ static void radio_overlay(void) {
 }
 
 /* ---------- the app (see NotaApp in tv.h) ---------- */
+static void radio_preview(HomePreview *p) {
+    if (rd_playing() && strlen(pl.st.logo) < sizeof p->image)
+        snprintf(p->image, sizeof p->image, "%s", pl.st.logo);
+}
 static void radio_init(void) {
+    if (app_set_preview) app_set_preview("radio", radio_preview);
     if (app_set_overlay) app_set_overlay("radio", radio_overlay);
 }
 static void radio_apply(void) {

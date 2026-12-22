@@ -314,7 +314,15 @@ static void tesla_forget(void) {
     }
 }
 
+static void tesla_preview(HomePreview *p) {
+    const TmCar *chosen[TM_HOME_MAX];
+    int n = tm_cars(shelf_buf, TM_MAX_CARS);
+    if (!tm_home_cars(shelf_buf, n, chosen)) return;
+    const char *level = tm_get(chosen[0], "battery_level");
+    if (tm_has(level)) snprintf(p->value, sizeof p->value, "%.0f %%", atof(level));
+}
 static void tesla_init(void) {
+    if (app_set_preview) app_set_preview("tesla", tesla_preview);
     tm_conn_apply();
     if (app_set_overlay) app_set_overlay("tesla", tm_home_overlay); /* NotaTV 1.0.5+: the cars at the top of home */
 }

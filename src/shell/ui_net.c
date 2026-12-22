@@ -250,13 +250,13 @@ static void net_update(Screen *s, float dt) {
 
 static void draw_conn(const Conn *c, float y, bool sel, bool old) {
     float x = 120;
-    if (sel) fill_rrect(x - 20, y - 8, UI_W - 200, ROW_H - 6, 12, RGBA(255, 255, 255, 22));
-    Color tag = c->listen ? C_TEXT3 : c->lan ? RGB(90, 170, 255) : RGB(255, 170, 60);
+    if (sel) draw_selection(x - 20, y - 8, UI_W - 200, ROW_H - 6, 1);
+    Color tag = sel ? C_INK : c->listen ? C_TEXT3 : c->lan ? RGB(90, 170, 255) : RGB(255, 170, 60);
     const char *kind = c->listen ? T("LISTENING") : c->lan ? (c->incoming ? T("LOCAL IN") : T("LOCAL OUT")) : "INTERNET";
     float tw = text_width(F_BOLD, 18, kind) + 20;
     fill_rrect(x, y + 2, tw, 30, 8, color_alpha(tag, old ? 0.12f : 0.22f));
     text_draw(F_BOLD, 18, x + tw / 2, y + 7, tag, AL_CENTER, kind);
-    Color tc = old ? C_TEXT3 : C_TEXT;
+    Color tc = sel ? C_INK : old ? C_TEXT3 : C_TEXT;
     text_draw_clip(F_SEMI, 26, x + 190, y, 300, tc, AL_LEFT, c->proc);
     char where[300];
     if (c->listen) snprintf(where, sizeof where, T("port %d (%s) - reachable from the network"), c->lport, c->tcp ? "TCP" : "UDP");
@@ -265,8 +265,8 @@ static void draw_conn(const Conn *c, float y, bool sel, bool old) {
         if (strchr(h, ':') && !c->host[0]) snprintf(where, sizeof where, "[%s]:%d", h, c->rport);
         else snprintf(where, sizeof where, "%s:%d", h, c->rport);
     }
-    text_draw_clip(F_REG, 26, x + 510, y, 900, old ? C_TEXT3 : C_TEXT2, AL_LEFT, where);
-    if (!c->listen && c->host[0]) text_draw_clip(F_REG, 20, x + 1430, y + 4, 300, C_TEXT3, AL_LEFT, c->ip);
+    text_draw_clip(F_REG, 26, x + 510, y, 900, sel ? C_INK : old ? C_TEXT3 : C_TEXT2, AL_LEFT, where);
+    if (!c->listen && c->host[0]) text_draw_clip(F_REG, 20, x + 1430, y + 4, 300, sel ? C_INK : C_TEXT3, AL_LEFT, c->ip);
 }
 
 static void net_draw(Screen *s) {

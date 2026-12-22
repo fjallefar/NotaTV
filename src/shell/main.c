@@ -639,41 +639,53 @@ float slide_to(const void *key, float target) {
     if (e->stepped != g_frame) { e->stepped = g_frame; spring_to(&e->s, target, g_dt, SPRING_SOFT); }
     return e->s.x;
 }
-/* a dialog/panel: frosted dark glass with light from above, a thin edge and a deep shadow */
+/* The same cached nine-slice light serves lists, popups and photo cards. */
 void draw_panel(float x, float y, float w, float h, float r, float a) {
     draw_shadow(x, y, w, h, r, 48, a);
-    fill_rrect(x, y, w, h, r, RGBA(26, 30, 40, (uint8_t)(246 * a)));
-    fill_rrect_vgrad(x, y, w, h * 0.4f, r, RGBA(255, 255, 255, (uint8_t)(12 * a)), RGBA(255, 255, 255, 0));
-    stroke_rrect(x, y, w, h, r, 1.5f, RGBA(255, 255, 255, (uint8_t)(28 * a)));
+    fill_rrect(x, y, w, h, r, color_alpha(C_BG2, .98f * a));
+    stroke_rrect(x, y, w, h, r, 1.5f, color_alpha(C_TEXT2, .22f * a));
 }
 
-/* under a lifted card: a soft white glow (seen from across the room) and a shadow */
-void focus_under(float x, float y, float w, float h, float r, float f) {
-    float a = f < 0 ? 0 : f > 1 ? 1 : f;
-    if (a < 0.01f) return;
-    draw_glow(x, y, w, h, r, 34, RGB(255, 255, 255), 0.16f * a);
-    draw_shadow(x, y, w, h, r, 26, 0.95f * a);
+void draw_selection(float x, float y, float w, float h, float a) {
+    if (a < .01f) return;
+    float r = h * .2f;
+    draw_glow(x, y, w, h, r, 32, C_FOCUS, .36f * a);
+    fill_rrect(x, y, w, h, r, color_alpha(C_FOCUS, a));
 }
-/* over a lifted card: light from above and a thin bright edge */
+
+void focus_under(float x, float y, float w, float h, float r, float f) {
+    if (f < .01f) return;
+    float a = f > 1 ? 1 : f;
+    draw_shadow(x, y, w, h, r, 22, .65f * a);
+    draw_glow(x, y, w, h, r, 42, C_FOCUS, .52f * a);
+}
+
 void focus_over(float x, float y, float w, float h, float r, float f) {
-    float a = f < 0 ? 0 : f > 1 ? 1 : f;
-    if (a < 0.01f) return;
-    fill_rrect_vgrad(x, y, w, h * 0.5f, r, RGBA(255, 255, 255, (uint8_t)(34 * a)), RGBA(255, 255, 255, 0));
-    stroke_rrect(x, y, w, h, r, 2, RGBA(255, 255, 255, (uint8_t)(120 * a)));
+    if (f < .01f) return;
+    stroke_rrect(x, y, w, h, r, 3.5f, color_alpha(C_FOCUS, f > 1 ? 1 : f));
 }
 
 void draw_background(void) {
-    fill_vgrad_dither(0, 0, UI_W, UI_H, RGB(16, 19, 27), RGB(7, 8, 12));
+    fill_vgrad_dither(0, 0, UI_W, UI_H, C_BG, RGB(1, 29, 34));
+}
+
+void draw_brand(float x, float y, float scale, float alpha) {
+    Color c = color_alpha(C_TEXT, alpha);
+    stroke_rrect(x, y, 72 * scale, 42 * scale, 11 * scale, 3 * scale, c);
+    text_draw(F_BOLD, 38 * scale, x + 36 * scale, y - 4 * scale, c, AL_CENTER, "n");
 }
 
 void draw_topbar(const char *title) {
-    if (title) text_draw(F_BOLD, 44, 96, 56, C_TEXT, AL_LEFT, title);
+    if (title) {
+        draw_brand(64, 52, 1, 1);
+        text_draw_clip(F_BOLD, 44, 162, 46, 1350, C_TEXT, AL_LEFT, title);
+    }
     time_t now = time(NULL);
     struct tm tm;
     localtime_r(&now, &tm);
     char clk[16];
     strftime(clk, sizeof clk, "%H:%M", &tm);
-    text_draw(F_SEMI, 34, UI_W - 96, 62, C_TEXT, AL_RIGHT, clk);
+    text_draw(F_REG, 34, UI_W - 56, 52, C_TEXT, AL_RIGHT, clk);
 }
 
 void draw_hint(float x, float y, const char *keys, const char *label) {
@@ -698,9 +710,9 @@ float draw_chips(float x, float y, const char *const *labels, int n, int sel) {
         float f = focus_amt(labels[i], i == sel), fc = f < 0 ? 0 : f > 1 ? 1 : f;
         float w = text_width(F_SEMI, 24, labels[i]) + 48, h = 50;
         float sc = 1 + 0.05f * f, bw = w * sc, bh = h * sc, bx = x + (w - bw) / 2, by = y + (h - bh) / 2;
-        if (fc > 0.01f) draw_shadow(bx, by, bw, bh, bh / 2, 16, fc);
-        fill_rrect(bx, by, bw, bh, bh / 2, color_mix(RGBA(255, 255, 255, 30), C_FOCUS, fc));
-        text_draw(F_SEMI, 24, x + w / 2, y + 10, color_mix(C_TEXT, RGB(10, 10, 10), fc), AL_CENTER, labels[i]);
+        if (fc > 0.01f) draw_glow(bx, by, bw, bh, 12, 24, C_FOCUS, .36f * fc);
+        fill_rrect(bx, by, bw, bh, 12, color_mix(RGBA(255, 255, 255, 30), C_FOCUS, fc));
+        text_draw(F_SEMI, 24, x + w / 2, y + 10, color_mix(C_TEXT, C_INK, fc), AL_CENTER, labels[i]);
         x += w + 16;
     }
     return x;
@@ -726,7 +738,7 @@ float draw_keybar(float x, float y, const char *ok, const char *green, const cha
         bool f = mine && kbar.focus && kbar.sel == k && drawing == app_top();
         float w = text_width(F_SEMI, 22, l[i]) + 48, h = 44, by = y - 5;
         fill_rrect(x, by, w, h, h / 2, f ? C_FOCUS : RGBA(255, 255, 255, 28));
-        text_draw(F_SEMI, 22, x + w / 2, by + 9, f ? RGB(10, 10, 10) : C_TEXT, AL_CENTER, l[i]);
+        text_draw(F_SEMI, 22, x + w / 2, by + 9, f ? C_INK : C_TEXT, AL_CENTER, l[i]);
         x += w + 16;
         k++;
     }
@@ -766,9 +778,9 @@ void draw_buttons(float cx, float y, const char *const *labels, int n, int sel) 
     for (int i = 0; i < n; i++) {
         float f = focus_amt(labels[i], i == sel), fc = f < 0 ? 0 : f > 1 ? 1 : f;
         float sc = 1 + 0.05f * f, bw = w[i] * sc, bh = h * sc, bx = x + (w[i] - bw) / 2, by = y + (h - bh) / 2;
-        if (fc > 0.01f) draw_shadow(bx, by, bw, bh, bh / 2, 20, fc);
-        fill_rrect(bx, by, bw, bh, bh / 2, color_mix(RGB(44, 50, 64), C_FOCUS, fc));
-        text_draw(F_SEMI, 28, x + w[i] / 2, y + (h - 34) / 2, color_mix(C_TEXT, RGB(10, 10, 10), fc), AL_CENTER, labels[i]);
+        if (fc > 0.01f) draw_glow(bx, by, bw, bh, 16, 28, C_FOCUS, .36f * fc);
+        fill_rrect(bx, by, bw, bh, 16, color_mix(C_SURFACE2, C_FOCUS, fc));
+        text_draw(F_SEMI, 28, x + w[i] / 2, y + (h - 34) / 2, color_mix(C_TEXT, C_INK, fc), AL_CENTER, labels[i]);
         x += w[i] + gap;
     }
 }
@@ -1031,12 +1043,11 @@ void app_set_overlay(const char *app_id, void (*draw)(void)) {
 }
 /* The top bar on the home screen. Pills are stacked from the right, in this order: the ones that are always there
    (weather, price, cars), then what comes and goes (Music, Radio), so a song never moves the others. They stop at
-   the greeting: one that does not fit is left out. The date gives way first (ui_home.c, home_overlay_left). */
+   the wordmark. A pill that does not fit is left out. */
 #define BAR_RIGHT (UI_W - 360.0f) /* left of the control center's button and the no-network icon */
-static float overlay_left = UI_W, overlay_left_prev = UI_W, overlay_limit;
+static float overlay_left = UI_W, overlay_limit;
 static bool overlay_hidden;
 void home_overlay_limit(float x) { overlay_limit = x; }
-float home_overlay_left(void) { return overlay_left_prev; }
 float app_overlay_place(float right, float w) {
     if (overlay_limit > 0) right = overlay_left; /* home: plain stacking, whatever the app asked for */
     else if (right > overlay_left) right = overlay_left;
@@ -1068,7 +1079,6 @@ static void draw_overlays(void) {
                 overlays[i].draw();
                 if (overlay_hidden) { clip_pop(); overlay_hidden = false; }
             }
-    overlay_left_prev = overlay_left;
 }
 
 /* ---------- toast + pause screen ---------- */

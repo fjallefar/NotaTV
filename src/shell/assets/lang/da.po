@@ -956,7 +956,7 @@ msgid "Swedish"
 msgstr "Svensk"
 
 msgid "Switch the TV to the movie's frame rate (e.g. 23.976 Hz) - avoids judder"
-msgstr "Skift TV'et til filmens frekvens (fx 23.976 Hz) - undgår hak"
+msgstr "Skift TV'et til filmens frekvens, så billedet ikke hakker."
 
 msgid "Switch TV to the box's input"
 msgstr "Skift TV til boksens indgang"
@@ -2212,3 +2212,9 @@ msgstr "NU"
 
 msgid "the video"
 msgstr "videoen"
+
+msgid "One row where the app in focus is the biggest."
+msgstr "Én række, hvor den valgte app er størst."
+
+msgid "Rows of seven apps."
+msgstr "Syv apps i hver række."

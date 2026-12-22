@@ -364,6 +364,12 @@ static void wx_overlay(void) {
     if (!t || !t->name || strcmp(t->name, "home")) return;
     char tb[16];
     fmt_temp(W.temp, tb, sizeof tb);
+    if (app_set_preview && app_overlay_place) {
+        float width = text_width(F_REG, 34, tb);
+        float left = app_overlay_place(UI_W - 360, width + 14);
+        text_draw(F_REG, 34, left, 52, C_TEXT, AL_LEFT, tb);
+        return;
+    }
     float tw = text_width(F_SEMI, 24, tb), w = 14 + 40 + 6 + tw + 20, h = 58, y = 50;
     float right = UI_W - 310 - 36 - text_width(F_REG, 22, T("Move app")) - 28;
     float x = app_overlay_place ? app_overlay_place(right, w) : right - w;
@@ -525,7 +531,32 @@ static Screen *weather_screen(void) {
 }
 
 /* ---------- the app ---------- */
+static void weather_preview(HomePreview *p) {
+    if (!W.ok) return;
+    fmt_temp(W.temp, p->value, sizeof p->value);
+    if (W.code == 3) snprintf(p->headline, sizeof p->headline, T("%s and cloudy"), p->value);
+    else snprintf(p->headline, sizeof p->headline, "%s  ·  %s", p->value, wx_text(W.code));
+    for (int i = 1; i < W.nh && i <= 3; i++) {
+        char temp[16];
+        fmt_temp(W.h[i].temp, temp, sizeof temp);
+        snprintf(p->next[i-1], sizeof p->next[0], "%.2s:  %s", W.h[i].t + 11, temp);
+    }
+    for (int i = 1; W.code < 51 && i < W.nh && i <= 12; i++) {
+        int c = W.h[i].code;
+        if ((c >= 61 && c <= 67) || (c >= 80 && c <= 82)) {
+            char hour[3];
+            snprintf(hour, sizeof hour, "%.2s", W.h[i].t + 11);
+            snprintf(p->detail, sizeof p->detail, T("Rain from %s"), hour);
+            return;
+        }
+    }
+    char feels[16];
+    fmt_temp(W.feels, feels, sizeof feels);
+    snprintf(p->detail, sizeof p->detail, T("%s  ·  feels like %s  ·  wind %.0f m/s"), town(), feels, W.wind);
+}
+
 static void weather_init(void) {
+    if (app_set_preview) app_set_preview("weather", weather_preview);
     if (app_set_overlay) app_set_overlay("weather", wx_overlay);
 }
 /* uninstall: the chosen town and the weather go (nothing else is saved) */
@@ -543,7 +574,7 @@ static const char *const onoff_v[] = {"0", "1", NULL}, *const onoff_l[] = {N_("O
 static const Item wx_items[] = {
     {N_("Town"), IT_ACTION, .action = choose_town, .value = town_value, .help = N_("The weather is for this town")},
     {N_("Temperature on the home screen"), IT_CYCLE, "wx_topbar", "1", onoff_v, onoff_l,
-     .help = N_("The temperature and an icon at the top of the home screen")},
+     .help = N_("The temperature at the top of the home screen")},
 };
 const NotaApp nota_app = {
     NOTA_API, "weather", "Weather", N_("The weather now, the next hours and 7 days"), APP_VERSION, 77, 0,

@@ -81,8 +81,8 @@ static void draw_clock(float x, float y, float a, Align al, float size) {
     static const char *mon[] = {N_("January"), N_("February"), N_("March"), N_("April"), N_("May"), N_("June"), N_("July"),
                                 N_("August"), N_("September"), N_("October"), N_("November"), N_("December")};
     snprintf(date, sizeof date, T("%1$s, %3$s %2$d"), T(days[tm.tm_wday]), tm.tm_mday, T(mon[tm.tm_mon]));
-    text_draw(F_SEMI, size, x, y - size * 0.75f, RGBA(255, 255, 255, (uint8_t)fminf(255, 150 * a)), al, clk);
-    text_draw(F_REG, size * 0.3f, x, y + size * 0.42f, RGBA(255, 255, 255, (uint8_t)fminf(255, 110 * a)), al, date);
+    text_draw(F_SEMI, size, x, y - size * 0.75f, color_alpha(C_TEXT, .59f * a), al, clk);
+    text_draw(F_REG, size * 0.3f, x, y + size * 0.42f, color_alpha(C_TEXT2, .44f * a), al, date);
 }
 
 /* main.c: draw it with alpha a (0..1 while it fades in or out); t = seconds since it started */
@@ -119,5 +119,6 @@ void screensaver_draw(float a, double t) {
         }
     }
     float x = UI_W / 2 + sinf((float)t * 0.05f) * 600, y = UI_H / 2 + sinf((float)t * 0.037f + 1) * 300;
+    draw_brand(x - 36, y - 128, 1, .4f * a);
     draw_clock(x, y + 30, a, AL_CENTER, 120);
 }

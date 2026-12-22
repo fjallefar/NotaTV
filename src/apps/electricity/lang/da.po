@@ -146,3 +146,9 @@ msgstr "Tariffer, der har været gældende i over et år, findes nu (Læsø)"
 
 msgid "Without a valid tariff from your grid company the prices come from ElprisAPI instead of being too low"
 msgstr "Uden en gyldig tariff fra dit netselskab kommer priserne fra ElprisAPI i stedet for at være for lave"
+
+msgid "Prices on the new home screen"
+msgstr "Elpriser på den nye forside"
+
+msgid "The carousel shows the current price and the next three hours"
+msgstr "Karrusellen viser prisen nu og de næste tre timer"

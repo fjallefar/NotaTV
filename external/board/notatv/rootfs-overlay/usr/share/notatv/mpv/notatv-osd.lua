@@ -266,7 +266,9 @@ local logo_shown = nil
 local zap_start, zap_until = 0, 0
 local scroll_t, scroll_d = 0, 0
 local anim_timer
-local ACCENT, RED, GREY = "F88C81", "3539E5", "B4B4B4"
+-- ASS colours use BBGGRR. Leave mpv subtitle and HDR conversion settings alone.
+local FOCUS, INK, SURFACE, PAPER = "63CAFE", "262002", "362F03", "D6EEFC"
+local ACCENT, RED, GREY = "BBC266", "3539E5", "D2D8CC"
 local ZAP_HOLD, SLIDE, SCROLL = 2.5, 0.22, 0.16
 
 local function load_chan()
@@ -308,7 +310,7 @@ end
 
 -- the glass panel used for menus and lists (the same dark glass as the menus in NotaTV)
 local function glass(parts, x, y, w, h, r)
-    table.insert(parts, rrect(x, y, w, h, r, "281E1A", "0C"))
+    table.insert(parts, rrect(x, y, w, h, r, SURFACE, "08"))
     table.insert(parts, rrect(x, y, w, math.min(h, 160), r, "FFFFFF", "F0"))
 end
 
@@ -388,8 +390,8 @@ local function render_banner(parts, now)
     table.insert(parts, text(tx, H - 262, 32, true, ACCENT, num))
     local px = tx + #num * 19 + 18
     table.insert(parts, rrect(px, H - 258, 78, 32, 16, RED, "00"))
-    table.insert(parts, text(px + 39, H - 255, 21, true, "FFFFFF", "LIVE", 8))
-    table.insert(parts, text(tx, H - 220, 54, true, "FFFFFF", cut(c.name, 30)))
+    table.insert(parts, text(px + 39, H - 255, 21, true, PAPER, "LIVE", 8))
+    table.insert(parts, text(tx, H - 220, 54, true, PAPER, cut(c.name, 30)))
     local sub = {}
     if c.country then table.insert(sub, c.country) end
     if c.group and c.group ~= "" then table.insert(sub, c.group) end
@@ -401,7 +403,7 @@ local function render_banner(parts, now)
         table.insert(parts, text(cx, H - 262, 22, true, ACCENT, T("NOW")))
         table.insert(parts, text(cx + cw, H - 262, 24, false, GREY,
             os.date("%H:%M", c.now_start) .. " - " .. os.date("%H:%M", c.now_stop), 9))
-        table.insert(parts, text(cx, H - 228, 38, true, "FFFFFF", cut(c.now, 38)))
+        table.insert(parts, text(cx, H - 228, 38, true, PAPER, cut(c.now, 38)))
         local t = os.time()
         local pct = math.max(0, math.min(1, (t - c.now_start) / math.max(1, c.now_stop - c.now_start)))
         table.insert(parts, rrect(cx, H - 160, cw, 8, 4, "FFFFFF", "B0"))
@@ -413,7 +415,7 @@ local function render_banner(parts, now)
     else
         table.insert(parts, text(cx, H - 228, 30, false, GREY, T("No program info")))
     end
-    table.insert(parts, text(W - 96, 70, 40, true, "FFFFFF", os.date("%H:%M"), 9))
+    table.insert(parts, text(W - 96, 70, 40, true, PAPER, os.date("%H:%M"), 9))
 end
 
 -- browse panel: slides in from the right, the rows slide along with each press
@@ -429,11 +431,11 @@ local function render_zap(parts, now)
     local py, y0 = 130, 130 + 84
     local ph = 84 + rows * rh + 20
     glass(parts, px, py, pw, ph, 36)
-    table.insert(parts, text(px + 30, py + 26, 26, true, "FFFFFF", string.format(T("Channel %d"), c.pos)))
+    table.insert(parts, text(px + 30, py + 26, 26, true, PAPER, string.format(T("Channel %d"), c.pos)))
     table.insert(parts, text(px + pw - 30, py + 28, 24, false, GREY, string.format(T("of %d"), c.total), 9))
     -- highlight (fixed in the middle)
     local hy = y0 + 3 * rh
-    table.insert(parts, rrect(px + 14, hy + 4, pw - 40, rh - 8, math.floor((rh - 8) / 2), "FFFFFF", "00"))
+    table.insert(parts, rrect(px + 14, hy + 4, pw - 40, rh - 8, 14, FOCUS, "00"))
     local off = 0
     local st = (now - scroll_t) / SCROLL
     if st < 1 then off = math.floor(scroll_d * rh * (1 - ease(st))) end
@@ -441,11 +443,11 @@ local function render_zap(parts, now)
     for k, e in ipairs(c.list) do
         local y = y0 + (k - 1) * rh + off
         local center = k == 4 and off == 0
-        local col = center and "141414" or "FFFFFF"
+        local col = center and INK or "FFFFFF"
         local dist = math.abs(k - 4)
         local a = center and "00" or ({"00", "30", "60", "90"})[dist + 1] or "A0"
         table.insert(parts, string.format("{\\an4\\pos(%d,%d)%s\\fnInter\\fs26\\b1\\bord0\\shad0\\1c&H%s&\\1a&H%s&}%s",
-            px + 40, y + rh / 2, clip, hc(center and ACCENT or GREY), a, esc(tostring(e.num))))
+            px + 40, y + rh / 2, clip, hc(center and INK or GREY), a, esc(tostring(e.num))))
         table.insert(parts, string.format("{\\an4\\pos(%d,%d)%s\\fnInter\\fs30\\b%d\\bord0\\shad0\\1c&H%s&\\1a&H%s&}%s",
             px + 120, y + rh / 2, clip, center and 1 or 0, hc(col), a, esc(cut(e.name, 24))))
     end
@@ -519,7 +521,7 @@ function render()
             tx = 120 + meta.poster_w + 70
         end
         table.insert(parts, text(tx, 160, 30, true, "BBBBBB", T("PAUSE")))
-        table.insert(parts, text(tx, 205, 64, true, "FFFFFF", title))
+        table.insert(parts, text(tx, 205, 64, true, PAPER, title))
         if meta.subtitle and meta.subtitle ~= "" then
             table.insert(parts, text(tx, 290, 34, false, "D0D0D0", meta.subtitle))
         end
@@ -536,7 +538,7 @@ function render()
     -- bottom bar: title, subtitle, progress
     local by = H - 262
     if not paused then
-        table.insert(parts, text(96, by, 52, true, "FFFFFF", fit_px(title, video_w() - 192, 52)))
+        table.insert(parts, text(96, by, 52, true, PAPER, fit_px(title, video_w() - 192, 52)))
         if meta.subtitle and meta.subtitle ~= "" then
             table.insert(parts, text(96, by + 66, 30, false, "D8D8D8", fit_px(meta.subtitle, video_w() - 192, 30)))
         end
@@ -549,11 +551,11 @@ function render()
         -- the knob: a real circle centered on the line (drawn in screen coordinates, not \\an5-aligned)
         local kx, ky = bx + math.floor(bw * pct), bar_y + 5
         table.insert(parts, disc(kx, ky + 2, 16, "000000", "A0"))
-        table.insert(parts, disc(kx, ky, 13, "FFFFFF", "00"))
-        table.insert(parts, text(bx, bar_y + 26, 30, false, "FFFFFF", fmt(pos)))
+        table.insert(parts, disc(kx, ky, 13, FOCUS, "00"))
+        table.insert(parts, text(bx, bar_y + 26, 30, false, PAPER, fmt(pos)))
         local remain = dur - pos
         local ends = os.date("%H:%M", os.time() + math.floor(remain))
-        table.insert(parts, text(bx + bw, bar_y + 26, 30, false, "FFFFFF", "-" .. fmt(remain) .. "   ·   " .. string.format(T("Ends at %s"), ends), 9))
+        table.insert(parts, text(bx + bw, bar_y + 26, 30, false, PAPER, "-" .. fmt(remain) .. "   ·   " .. string.format(T("Ends at %s"), ends), 9))
         local st = scrub_shown(now)
         if st then -- the target: marker and time above the timeline (slides with each press)
             local tp = math.max(0, math.min(1, st / dur))
@@ -563,17 +565,17 @@ function render()
             local d = st - pos
             local lbl = fmt(st) .. "   (" .. (d >= 0 and "+" or "-") .. fmt(math.abs(d)) .. ")"
             local lx = math.max(bx + 160, math.min(bx + bw - 160, tx))
-            table.insert(parts, rrect(lx - 170, bar_y - 92, 340, 58, 29, "1E1A18", "20"))
-            table.insert(parts, text(lx, bar_y - 63, 32, true, "FFFFFF", lbl, 5))
+            table.insert(parts, rrect(lx - 170, bar_y - 92, 340, 58, 29, SURFACE, "20"))
+            table.insert(parts, text(lx, bar_y - 63, 32, true, PAPER, lbl, 5))
         end
     else
         table.insert(parts, rrect(96, H - 124, 104, 44, 22, RED, "00"))
-        table.insert(parts, text(148, H - 102, 24, true, "FFFFFF", "LIVE", 5))
+        table.insert(parts, text(148, H - 102, 24, true, PAPER, "LIVE", 5))
         -- live: up/down change channel, so the menu is on the right arrow (shown here, no color key needed)
         if not menu then table.insert(parts, text(226, H - 102, 26, false, "D8D8D8", T("Right: menu"), 4)) end
     end
     -- clock in the corner
-    if not menu then table.insert(parts, text(W - 96, 70, 40, true, "FFFFFF", os.date("%H:%M"), 9)) end
+    if not menu then table.insert(parts, text(W - 96, 70, 40, true, PAPER, os.date("%H:%M"), 9)) end
     if menu and render_menu then render_menu(parts) end
     ov.data = table.concat(parts, "\n")
     ov:update()
@@ -739,7 +741,7 @@ function render_menu(parts)
     end
     menu.count = #list
     if menu.sel > #list then menu.sel = #list end
-    table.insert(parts, text(x + 30, 70, 44, true, "FFFFFF", title))
+    table.insert(parts, text(x + 30, 70, 44, true, PAPER, title))
     local top = 160
     local maxrows = 11
     local first = math.max(1, menu.sel - maxrows + 1)
@@ -747,15 +749,15 @@ function render_menu(parts)
         local it = list[i]
         local y = top + (i - first) * 76
         local f = i == menu.sel
-        if f then table.insert(parts, rrect(x, y, w, 64, 32, "FFFFFF", "00")) end
-        local col = it.off and (f and "707070" or "6A6A6A") or (f and "101010" or "FFFFFF")
+        if f then table.insert(parts, rrect(x, y, w, 64, 14, FOCUS, "00")) end
+        local col = it.off and (f and "483B30" or "B8BB9E") or (f and INK or PAPER)
         local mark = (menu.level == 1 and it.on) and "✓ " or "   "
         table.insert(parts, text(x + 30, y + 14, 30, f, col, mark .. it.label))
         if menu.level == 0 and it.value and it.value ~= "" then
-            table.insert(parts, text(x + w - 20, y + 17, 26, false, f and "404040" or "B0B0B0", it.value, 9))
+            table.insert(parts, text(x + w - 20, y + 17, 26, false, f and INK or GREY, it.value, 9))
         end
     end
-    table.insert(parts, text(x + 30, H - 70, 24, false, "909090", T("OK: select   ·   Back: close")))
+    table.insert(parts, text(x + 30, H - 70, 24, false, GREY, T("OK: select   ·   Back: close")))
 end
 
 local function menu_key(k)
@@ -845,8 +847,8 @@ toast = function(msg, sec)
     w = math.floor(w + 72)
     local h = 28 + #lines * 38
     local x, y = math.floor((W - w) / 2), 48
-    local parts = {rrect(x, y + 6, w, h, math.min(36, h / 2), "000000", "B0"), rrect(x, y, w, h, math.min(36, h / 2), "3E302A", "08")}
-    for i, l in ipairs(lines) do table.insert(parts, text(W / 2, y + 14 + (i - 1) * 38, 28, true, "FFFFFF", l, 8)) end
+    local parts = {rrect(x, y + 6, w, h, math.min(36, h / 2), "000000", "B0"), rrect(x, y, w, h, math.min(36, h / 2), SURFACE, "08")}
+    for i, l in ipairs(lines) do table.insert(parts, text(W / 2, y + 14 + (i - 1) * 38, 28, true, PAPER, l, 8)) end
     ovt.data = table.concat(parts, "\n")
     ovt:update()
     if toast_timer then toast_timer:kill() end
@@ -1009,7 +1011,7 @@ local function chat_draw()
         y = y - hgt
         table.insert(blocks, 1, {m = m, lines = lines, y = y})
     end
-    table.insert(parts, rect(CHAT_X, 0, CHAT_W, H, "1C1712", "00"))
+    table.insert(parts, rect(CHAT_X, 0, CHAT_W, H, SURFACE, "00"))
     table.insert(parts, rect(CHAT_X, 0, 2, H, "3A322C", "00"))
     table.insert(parts, text(CHAT_X + CHAT_PAD, CHAT_TOP, 26, true, "BBBBBB", "CHAT"))
     if #blocks == 0 then table.insert(parts, text(CHAT_X + CHAT_PAD, CHAT_TOP + 60, 24, false, "777777", T("Waiting for messages…"))) end
@@ -1020,7 +1022,7 @@ local function chat_draw()
                 table.insert(parts, string.format("{\\an7\\pos(%d,%d)\\fnInter\\fs25\\bord0\\shad0\\b1\\1c&H%s&}%s{\\b0\\1c&H%s&}%s",
                     CHAT_X + CHAT_PAD, ly, hc(b.m.color), esc(b.m.name), hc("FFFFFF"), esc(l:sub(#b.m.name + 1))))
             else
-                table.insert(parts, text(CHAT_X + CHAT_PAD, ly, CHAT_FS, false, "FFFFFF", l))
+                table.insert(parts, text(CHAT_X + CHAT_PAD, ly, CHAT_FS, false, PAPER, l))
             end
         end
     end
@@ -1062,9 +1064,9 @@ mp.register_script_message("notatv-prompt", function(l1, l2)
     local w = math.max(text_px(l1, s1), t2 and text_px(t2, 26) or 0) + 150
     local h = t2 and 108 or 78
     local x, y = W - 80 - w, H - 300
-    table.insert(parts, rrect(x, y, w, h, 14, "F2F2F2", "10"))
-    table.insert(parts, rrect(x + 20, y + h / 2 - 20, 58, 40, 10, "1A1A1A", "00"))
-    table.insert(parts, text(x + 49, y + h / 2, 22, true, "FFFFFF", "OK", 5))
+    table.insert(parts, rrect(x, y, w, h, 14, FOCUS, "10"))
+    table.insert(parts, rrect(x + 20, y + h / 2 - 20, 58, 40, 10, INK, "00"))
+    table.insert(parts, text(x + 49, y + h / 2, 22, true, PAPER, "OK", 5))
     local ty = t2 and y + 18 or y + h / 2 - 20
     table.insert(parts, text(x + 98, ty, s1, true, "111111", l1, 7))
     if t2 then table.insert(parts, text(x + 98, y + 62, 26, false, "555555", t2, 7)) end
@@ -1113,7 +1115,7 @@ local function status_draw()
         local ty = H / 2 + 60
         if title and title ~= "" and not title:match("^https?://") then
             for _, l in ipairs(wrap_px(title, video_w() - 240, 44, 2)) do
-                table.insert(parts, text(cx, ty, 44, true, "FFFFFF", l, 8))
+                table.insert(parts, text(cx, ty, 44, true, PAPER, l, 8))
                 ty = ty + 56
             end
         else
