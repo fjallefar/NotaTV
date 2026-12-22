@@ -2,5 +2,6 @@
 . /usr/libexec/notatv/lib.sh
 log "fabriksnulstilling"
 rm -rf /data/notatv
+rm -rf /data/system/dev-* # A/B: the developer layer (own files over the system) - a reset box runs the plain system
 sync
 reboot
