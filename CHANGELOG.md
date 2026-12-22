@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.0.43
+
+> **In short:** Try the new home screen and Settings in this beta.
+> - Choose a three-row grid or a carousel under Settings → Home screen
+> - The background follows the selected app
+> - Open the App Store after updating to get the new live tiles
+
+<!-- tldr:da
+Kort: Prøv den nye forside og de nye indstillinger i denne beta.
+- Vælg gitter med tre rækker eller karrusel under Indstillinger → Forside
+- Baggrunden følger den valgte app
+- Opdatér dine apps i App Store bagefter for at få de nye levende felter
+-->
+
+This is the first TV trial of the redesign. The interface uses a dark petrol background, warm text and yellow focus.
+Settings has layout previews, a fixed section menu and help for the selected row. The new look also covers setup,
+the control center, the player controls and the phone remote.
+
+Keep Beta updates enabled while updating apps. Weather, Electricity price, Music, Radio, Tesla and Home Assistant
+have new tile previews. Availability depends on sign-in and data from each service.
+
 ## 1.0.42
 
 > **In short:** Many fixes - AirPlay no longer freezes the box, pictures come back after a network failure, and safer undo of updates.
