@@ -85,6 +85,17 @@ typedef enum {
 } Action;
 
 typedef struct { Action a; uint32_t ch; bool repeat; } InputEvent;
+/* a typed character as text (UTF-8, b holds at least 5 bytes): the first letter of a search. Inline, so an app that uses
+   it also runs on an older NotaTV */
+static inline const char *ch_text(uint32_t c, char *b) {
+    int n = 0;
+    if (c < 0x80) b[n++] = (char)c;
+    else if (c < 0x800) { b[n++] = (char)(0xC0 | c >> 6); b[n++] = (char)(0x80 | (c & 63)); }
+    else if (c < 0x10000) { b[n++] = (char)(0xE0 | c >> 12); b[n++] = (char)(0x80 | (c >> 6 & 63)); b[n++] = (char)(0x80 | (c & 63)); }
+    else { b[n++] = (char)(0xF0 | c >> 18); b[n++] = (char)(0x80 | (c >> 12 & 63)); b[n++] = (char)(0x80 | (c >> 6 & 63)); b[n++] = (char)(0x80 | (c & 63)); }
+    b[n] = 0;
+    return b;
+}
 
 void input_init(bool use_evdev);
 void input_shutdown(void);
@@ -256,6 +267,7 @@ bool i18n_load_extra(const char *dir); /* an app package's translations: <dir>/l
 char *run_capture(const char *cmd); /* malloc'ed output */
 char *run_capture_argv(const char *const *argv); /* without a shell (NULL-terminated argv) */
 char *log_url(const char *url);  /* URL without tokens/passwords for log files (malloc'ed) */
+bool url_path_login(const char *path, const char *end, const char **from, const char **to); /* the login in an Xtream stream address (util.c) */
 int run_cmd(const char *fmt, ...);
 /* SIGTERM, wait up to ms, then SIGKILL and reap: a hung child (mpv, UxPlay) can never block the UI for good.
    status may be NULL. */
@@ -646,6 +658,8 @@ int keyboard_info(char *title, size_t n, bool *password);
 typedef void (*ConfirmDone)(void *ud, bool yes);
 void confirm_open(const char *title, const char *msg, const char *yes, const char *no,
                   ConfirmDone cb, void *ud);
+/* close the question again without an answer, if it is still on top (e.g. the phone gave up). tvshell's own files only */
+void confirm_dismiss(ConfirmDone cb);
 /* "what's new": a small heading, a title, one short summary and up to 8 points; no = "" gives one button */
 void notes_open(const char *kicker, const char *title, const char *summary, const char *const *points, int n,
                 const char *yes, const char *no, ConfirmDone cb, void *ud);

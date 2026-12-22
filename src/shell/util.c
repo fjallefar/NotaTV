@@ -1,6 +1,7 @@
 /* NotaTV shell - helper functions: jobs, HTTP, configuration, strings */
 #define _GNU_SOURCE /* pipe2 */
 #include "tv.h"
+#include <ctype.h>
 #include <curl/curl.h>
 #include <dirent.h>
 #include <errno.h>
@@ -359,14 +360,14 @@ bool http_download_ua(const char *url, const char *path, long timeout_s, const c
         free(lu);
     }
     curl_easy_cleanup(c);
-    fclose(f);
+    bool saved = fclose(f) == 0; /* the last part is written here: false on a full disk */
     if (have_old && rc == CURLE_OK && (status == 304 || unmet)) { /* not changed: the copy is kept as it is */
         unlink(tmp); /* (its time is not touched: caches made from it go by that time) */
         return true;
     }
     /* status 0 = no HTTP at all (file:// in tests); only accepted for a URL that is not http(s) */
-    bool ok = rc == CURLE_OK && (status == 200 || (status == 0 && strncmp(url, "http", 4)));
-    if (ok) rename(tmp, path);
+    bool ok = saved && rc == CURLE_OK && (status == 200 || (status == 0 && strncmp(url, "http", 4)));
+    if (ok) ok = rename(tmp, path) == 0;
     else {
         { char *lu = log_url(url); SDL_Log("download %s fejlede (%s, %ld)", lu, curl_easy_strerror(rc), status); free(lu); }
         unlink(tmp);
@@ -708,6 +709,32 @@ static void mask_all(char *s, const char *secret) {
     }
 }
 
+/* An Xtream stream address has the login in its path: /live|movie|series|timeshift/<user>/<password>/..., or the
+ * short /<user>/<password>/<number>[.ts] with nothing to go by but its shape. path = from the first / after the host
+ * to end (no query). true = the login is from *from to *to ("<user>/<password>"). */
+bool url_path_login(const char *path, const char *end, const char **from, const char **to) {
+    static const char *const kinds[] = {"/live/", "/movie/", "/series/", "/timeshift/", NULL};
+    const char *seg = NULL;
+    for (const char *p = path; p < end && !seg; p++)
+        for (int i = 0; kinds[i] && !seg; i++)
+            if ((size_t)(end - p) > strlen(kinds[i]) && !strncmp(p, kinds[i], strlen(kinds[i]))) seg = p + strlen(kinds[i]);
+    bool shrt = !seg;
+    if (shrt) { if (path >= end || *path != '/') return false; seg = path + 1; }
+    const char *s1 = memchr(seg, '/', (size_t)(end - seg));
+    const char *s2 = s1 ? memchr(s1 + 1, '/', (size_t)(end - s1 - 1)) : NULL;
+    if (!s2 || s1 == seg || s2 == s1 + 1) return false;
+    if (shrt) { /* the last part must be a number, with or without .ts/.m3u8/... */
+        const char *d = s2 + 1;
+        while (d < end && isdigit((unsigned char)*d)) d++;
+        if (d == s2 + 1) return false;
+        if (d < end && *d == '.') { d++; while (d < end && isalnum((unsigned char)*d)) d++; }
+        if (d != end) return false;
+    }
+    *from = seg;
+    *to = s2;
+    return true;
+}
+
 char *log_url(const char *url) {
     if (!url) return str_dup("(null)");
     static const char *keys[] = {"x-plex-token", "token", "api_key", "apikey", "password", "pass", "username", "user", "auth", NULL};
@@ -727,24 +754,15 @@ char *log_url(const char *url) {
         }
     }
     /* path: Xtream credentials */
-    const char *end = q ? q : url + n;
-    while (p < end) {
-        const char *seg = NULL;
-        if (!strncmp(p, "/live/", 6)) seg = p + 6;
-        else if (!strncmp(p, "/movie/", 7)) seg = p + 7;
-        else if (!strncmp(p, "/series/", 8)) seg = p + 8;
-        if (seg) {
-            const char *s1 = memchr(seg, '/', (size_t)(end - seg));
-            const char *s2 = s1 ? memchr(s1 + 1, '/', (size_t)(end - s1 - 1)) : NULL;
-            if (s2) {
-                memcpy(w, p, (size_t)(seg - p)); w += seg - p;
-                memcpy(w, "***/***", 7); w += 7;
-                p = s2;
-                continue;
-            }
-        }
-        *w++ = *p++;
+    const char *end = q ? q : url + n, *from, *to;
+    const char *path = sch && sch < end ? memchr(sch + 3, '/', (size_t)(end - sch - 3)) : url;
+    if (path && path >= p && url_path_login(path, end, &from, &to)) {
+        memcpy(w, p, (size_t)(from - p)); w += from - p;
+        memcpy(w, "***/***", 7); w += 7;
+        p = to;
     }
+    memcpy(w, p, (size_t)(end - p)); w += end - p;
+    p = end;
     /* query */
     while (*p) {
         *w++ = *p++; /* '?' or '&' */
@@ -763,7 +781,7 @@ char *log_url(const char *url) {
         p = amp;
     }
     *w = 0;
-    /* Live TV (Xtream): the short stream form http://server:port/<user>/<password>/<id> has no /live/ to go by */
+    /* Live TV (Xtream): the saved login wherever else it is */
     static const char *const cred_keys[] = {"xtream_pass", "xtream_user", NULL};
     for (int i = 0; cred_keys[i]; i++) {
         char v[256];

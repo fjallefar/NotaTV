@@ -73,6 +73,34 @@ static bool public_host(const char *h, size_t n) {
     return false;
 }
 
+/* "name": value in JSON (also with escaped quotes): e = just after the name. The place of the value, 0 = not JSON */
+static size_t json_value(const char *in, size_t e, size_t n) {
+    size_t k = e;
+    if (k < n && in[k] == '\\') k++;
+    if (k >= n || (in[k] != '"' && in[k] != '\'')) return 0;
+    k++;
+    while (k < n && in[k] == ' ') k++;
+    if (k >= n || in[k] != ':') return 0;
+    k++;
+    while (k < n && in[k] == ' ') k++;
+    return k;
+}
+
+/* the length of an IPv6 address at p (0 = none): 8 groups, or fewer with "::". Not a time (12:34:56), not "::1" */
+static size_t ipv6_len(const char *p) {
+    size_t l = 0;
+    int colons = 0, run = 0;
+    bool dbl = false;
+    for (; isxdigit((unsigned char)p[l]) || p[l] == ':'; l++) {
+        if (p[l] == ':') { colons++; if (p[l + 1] == ':') dbl = true; run = 0; }
+        else if (++run > 4) return 0;
+    }
+    if (l && p[l - 1] == ':' && !(l > 1 && p[l - 2] == ':')) { l--; colons--; } /* "address: text" */
+    if (isalnum((unsigned char)p[l]) || p[l] == '_') return 0;
+    if (!(dbl ? colons >= 2 && l > 3 : colons == 7)) return 0;
+    return l;
+}
+
 /* appends to out (cap bytes), always 0-terminated */
 static void put(char *out, size_t cap, size_t *o, const char *s, size_t n) {
     if (*o + n >= cap) n = cap - 1 - *o;
@@ -93,13 +121,36 @@ static void scrub_line(const char *in, char *out, size_t cap) {
             i += 3;
             size_t end = i;
             while (end < n && !isspace((unsigned char)in[end]) && in[end] != '"' && in[end] != '\'' && in[end] != '/') end++;
-            const char *at = memchr(in + i, '@', end - i);
-            if (at) i = (size_t)(at - in) + 1; /* skip user:pass@ */
+            size_t at = end;
+            while (at > i && in[at - 1] != '@') at--;
+            if (at == i) {
+                /* "user:pa/ss@host": what follows the colon is not a port, so the login goes on after the "/" */
+                size_t c = i;
+                while (c < end && in[c] != ':' && in[c] != '[') c++;
+                if (c < end && in[c] == ':' && c + 1 < end && !isdigit((unsigned char)in[c + 1])) {
+                    size_t tok = end;
+                    while (tok < n && !isspace((unsigned char)in[tok]) && in[tok] != '"' && in[tok] != '\'') tok++;
+                    for (at = tok; at > i && in[at - 1] != '@';) at--;
+                    if (at > i) for (end = at; end < tok && in[end] != '/';) end++;
+                }
+            }
+            i = at; /* skip user:pass@ */
             size_t hl = end - i, colon = hl;
-            for (size_t k = 0; k < hl; k++) if (in[i + k] == ':') { colon = k; break; }
+            size_t k0 = 0;
+            if (in[i] == '[') while (k0 < hl && in[i + k0] != ']') k0++; /* [IPv6]:port */
+            for (size_t k = k0; k < hl; k++) if (in[i + k] == ':') { colon = k; break; }
             if (!public_host(in + i, hl)) {
                 put(out, cap, &o, "<host>", 6);
                 i += colon; /* the port stays */
+            }
+            /* the login in the path of an Xtream stream address */
+            size_t pe = end;
+            while (pe < n && !isspace((unsigned char)in[pe]) && !strchr("\"'?#", in[pe])) pe++;
+            const char *lf, *lt;
+            if (end < pe && url_path_login(in + end, in + pe, &lf, &lt)) {
+                put(out, cap, &o, in + i, (size_t)(lf - (in + i)));
+                put(out, cap, &o, "<hidden>", 8);
+                i = (size_t)(lt - in);
             }
             while (i < n && !isspace((unsigned char)in[i]) && in[i] != '"' && in[i] != '\'') {
                 if (in[i] == '?' || in[i] == '#') {
@@ -128,6 +179,11 @@ static void scrub_line(const char *in, char *out, size_t cap) {
             for (int k = 0; k < 17 && mac; k++)
                 mac = (k % 3 == 2) ? p[k] == ':' : isxdigit((unsigned char)p[k]) != 0;
             if (mac) { put(out, cap, &o, "xx:xx:xx:xx:xx:xx", 17); i += 17; continue; }
+        }
+        /* IPv6 address */
+        if ((isxdigit((unsigned char)*p) || *p == ':') && (i == 0 || (!word_ch(in[i - 1]) && in[i - 1] != ':'))) {
+            size_t l = ipv6_len(p);
+            if (l) { put(out, cap, &o, "x:x::x", 6); i += l; continue; }
         }
         /* a word: an e-mail address, a secret name=value / name: value, or a long key */
         if (word_ch(*p) || *p == '.') {
@@ -158,6 +214,22 @@ static void scrub_line(const char *in, char *out, size_t cap) {
                 while (i < n && (q ? in[i] != qc : !isspace((unsigned char)in[i]) && in[i] != '&' && in[i] != ',' && in[i] != ';')) i++;
                 if (q && i < n) i++;
                 put(out, cap, &o, "<hidden>", 8);
+                continue;
+            }
+            size_t v = wl > 0 && secret_name(p, wl, false) ? json_value(in, e, n) : 0;
+            if (v) {
+                size_t a = v;
+                if (a < n && in[a] == '\\') a++;
+                bool q = a < n && in[a] == '"';
+                size_t b = q ? a + 1 : v;
+                bool esc = a > v; /* the quotes themselves are escaped: \"...\" */
+                if (q) while (b < n && in[b] != '"') b += in[b] == '\\' && !esc && b + 1 < n ? 2 : 1;
+                else while (b < n && !strchr(",}] ", in[b])) b++;
+                /* a short number, true, false, null, an object: no secret (and "code": 404 is worth keeping) */
+                bool plain = !q && (v >= n || !isdigit((unsigned char)in[v]) || b - v <= 3);
+                put(out, cap, &o, in + i, v - i);
+                i = v;
+                if (!plain) { put(out, cap, &o, "\"<hidden>\"", 10); i = q && b < n ? b + 1 : b; }
                 continue;
             }
             /* a long run of letters/digits (an API key, a token): hidden */
