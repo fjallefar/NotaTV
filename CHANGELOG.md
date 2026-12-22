@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.0.46
+
+> **In short:** More apps show their own content on the home screen, and it asks less of the box.
+> - TV 2 Play, Peezy, Twitch, Seerr, Flimmer and Immich now show something on the home screen
+> - Choose per app what the home screen shows: Settings → Apps
+> - New choice: Home during a film keeps it ready to continue. Turn it on under Settings → Home screen
+> - Open the App Store after updating and choose Update all
+
+<!-- tldr:da
+Kort: Flere apps viser deres eget indhold på forsiden, og den kræver mindre af boksen.
+- TV 2 Play, Peezy, Twitch, Seerr, Flimmer og Immich viser nu noget på forsiden
+- Vælg for hver app, hvad forsiden viser: Indstillinger → Apps
+- Nyt valg: Hjem under en film holder den klar til at fortsætte. Slå det til under Indstillinger → Forside
+- Åbn App Store bagefter og vælg Opdatér alle
+-->
+
+- **Home during a film** (off until you turn it on under Settings → Home screen → Keep the film on the home screen, because it has
+  not been tried on a Raspberry Pi yet): it goes on behind the home screen for a moment and then stops as the background, with *Continue*
+  on the same spot. Opening another app lets go of it. Works in Plex, Jellyfin, Peezy, DRTV, TV 2 Play, YouTube and Media.
+- **On the home screen:** what you can continue from TV 2 Play and Peezy, the channels you follow that are live on Twitch,
+  and your requests in Seerr and Flimmer. Immich can show photos from this day in earlier years. It is off until you turn it on.
+- **Per app:** Settings → Apps → the app → *Show on the home screen*.
+- **Speed:** the home screen and the pages with artwork ask about half as much of the graphics chip as before.
+- New versions: Plex 1.0.17, Jellyfin 1.0.15, DRTV 1.0.7, YouTube 1.0.14, TV 2 Play 1.0.13, Twitch 1.0.12, Seerr 1.0.11,
+  Flimmer 1.0.5, Immich 1.0.2, Media 1.0.6 and Peezy 2.0.5.
+
 ## 1.0.45
 
 > **In short:** The grid is back, Settings has more air, and the whole system now has the same look.
