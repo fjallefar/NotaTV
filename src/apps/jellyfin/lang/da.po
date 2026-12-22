@@ -276,8 +276,14 @@ msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en 
 msgid "Your username and password are sent to this server. Only choose a server you know. The connection on your network is not encrypted (http)."
 msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en server, du kender. Forbindelsen på dit netværk er ikke krypteret (http)."
 
-msgid "Subtitles without a key"
-msgstr "Undertekster uden nøgle"
+msgid "Keeps your place, and plays whole lists"
+msgstr "Husker din plads og afspiller hele lister"
 
-msgid "Search subtitles now uses your server first, so no OpenSubtitles key is needed"
-msgstr "Søg undertekster bruger nu din server først, så der ikke skal bruges en OpenSubtitles-nøgle"
+msgid "Back from a film: the home rows stay and the same title is selected"
+msgstr "Tilbage fra en film: rækkerne bliver stående, og den samme titel er valgt"
+
+msgid "\"Play on\" from the phone plays the whole season or playlist, with next, previous and queue"
+msgstr "\"Afspil på\" fra telefonen afspiller hele sæsonen eller listen med næste, forrige og kø"
+
+msgid "Big libraries are ready for Channels much faster"
+msgstr "Store biblioteker er meget hurtigere klar til Kanaler"

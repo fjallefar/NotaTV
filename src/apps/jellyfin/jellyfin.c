@@ -626,6 +626,7 @@ typedef struct {
     JItem *it;
     int n, cap;
     bool loading, landscape, cont; /* cont: continue rows (not hero candidates) */
+    bool renew;                    /* shown, and being fetched again (home_refresh) */
 } JRow;
 
 static void row_push(JRow *r, JItem *it) {
@@ -678,6 +679,7 @@ typedef struct {
     char bgl_key[100];
     float bgl_fade;
     int gen;           /* jf_play_gen when the home rows were fetched */
+    bool stale;        /* something was marked watched/unwatched since then */
 } Jf;
 
 #define HERO_H 600
@@ -716,6 +718,8 @@ static JRow *add_row(Jf *v, const char *title, const char *path, bool landscape)
 
 static void show_home(Jf *v) {
     free_rows(v);
+    v->gen = jf_play_gen;
+    v->stale = false;
     v->view = V_HOME;
     v->hero = hero_on(v); /* the home screen starts on the hero */
     char p[600];
@@ -731,6 +735,38 @@ static void show_home(Jf *v) {
         snprintf(p, sizeof p, "/Items/Latest?userId=%s&ParentId=%s&Limit=24&" FIELDS, jf_uid(), v->libs[i].id);
         add_row(v, t, p, false);
     }
+}
+
+static bool row_hidden(const JRow *r) { return !r->loading && !r->n; } /* empty rows are hidden (e.g. no "continue") */
+static void row_renewed(void *ud, cJSON *json, long status) {
+    JRow *r = ud;
+    Jf *v = live;
+    r->renew = false;
+    if (status != 200 || !json || !v || r < v->rows || r >= v->rows + v->n_rows) return; /* the old items stay */
+    int ri = (int)(r - v->rows);
+    JRow old = *r;
+    r->it = NULL;
+    r->n = r->cap = 0;
+    row_done(r, json, status);
+    if (ri == v->row && !v->hero) { /* the focus follows its title; a title that is gone leaves it in its place */
+        int c = v->col < r->n ? v->col : r->n ? r->n - 1 : 0;
+        for (int i = 0; v->col < old.n && i < r->n; i++) if (!strcmp(r->it[i].id, old.it[v->col].id)) { c = i; break; }
+        v->col = c;
+        for (int i = 0; row_hidden(&v->rows[v->row]) && i < v->n_rows; i++) { v->row = (v->row + 1) % v->n_rows; v->col = 0; }
+    }
+    for (int i = 0; i < old.n; i++) jitem_free(&old.it[i]);
+    free(old.it);
+}
+/* the home rows again, in place: what is on the screen and the focus stay while the server answers. all = false: only
+   the ones that were on their way when another page closed (their replies are ignored, see jf_gen) */
+static void home_refresh(Jf *v, bool all) {
+    jf_gen++;
+    for (int i = 0; i < v->n_rows; i++) {
+        JRow *r = &v->rows[i];
+        if (r->loading) jf_call("GET", r->path, NULL, row_done, r);
+        else if (all || r->renew) { r->renew = true; jf_call("GET", r->path, NULL, row_renewed, r); }
+    }
+    if (all) { v->gen = jf_play_gen; v->stale = false; }
 }
 
 static void show_grid(Jf *v, const char *title, const char *path) {
@@ -1159,7 +1195,7 @@ static void jw_done(void *ud, cJSON *json, long status) {
     if (status < 200 || status >= 300) app_toast(T("The Jellyfin server did not accept the change"));
     else {
         app_toast(w->a == JW_SEEN ? T("Marked as watched") : w->a == JW_UNSEEN ? T("Marked as unwatched") : T("Removed from Continue watching"));
-        if (live) jw_apply_rows(live, w->id, w->a);
+        if (live) { jw_apply_rows(live, w->id, w->a); live->stale = true; }
         jd_marked(w->id, w->a);
         jellyfin_row_refresh(); /* the row on the home screen */
     }
@@ -1222,8 +1258,7 @@ static void jf_enter(Screen *s) {
 static void jf_resume(Screen *s) {
     Jf *v = s->st;
     live = v;
-    v->gen = jf_play_gen; /* fetched here: jf_update must not fetch everything once more */
-    if (v->state == 2 && v->view == V_HOME) show_home(v); /* refresh "continue" after playback */
+    if (v->state == 2 && v->view == V_HOME) home_refresh(v, v->stale || v->gen != jf_play_gen);
 }
 
 static void jf_destroy(Screen *s) {
@@ -1240,7 +1275,6 @@ static void jf_destroy(Screen *s) {
 
 static float row_iw(const JRow *r) { return r->landscape ? 440 : 250; }
 static float row_ih(const JRow *r) { return r->landscape ? 248 : 375; }
-static bool row_hidden(const JRow *r) { return !r->loading && !r->n; } /* empty rows are hidden (e.g. no "continue") */
 
 /* hero candidates: the first movies/series with a backdrop from the rows (not "continue") */
 static int hero_items(Jf *v, JItem **out, int max) {
@@ -1269,10 +1303,7 @@ static void prefetch_bg(const JItem *h) {
 
 static void jf_update(Screen *s, float dt) {
     Jf *v = s->st;
-    if (v->gen != jf_play_gen) { /* after a playback: "Continue" and "Next episode" are fetched again */
-        v->gen = jf_play_gen;
-        if (v->state == 2 && v->view == V_HOME) show_home(v);
-    }
+    if (v->state == 2 && v->view == V_HOME && (v->stale || v->gen != jf_play_gen)) home_refresh(v, true); /* after a playback: "Continue" and "Next episode" */
     side_update(&v->side, dt);
     float avail = UI_W - (SIDE_W + 60) - 120;
     if (v->view == V_GRID) {
@@ -2184,8 +2215,12 @@ static void ws_handle(const char *txt) {
     cJSON *o = cJSON_Parse(txt);
     cJSON *t = cJSON_GetObjectItem(o, "MessageType");
     if (cJSON_IsString(t) && (!strcmp(t->valuestring, "Play") || !strcmp(t->valuestring, "Playstate") ||
-                              !strcmp(t->valuestring, "GeneralCommand")))
-        rpush(t->valuestring, cJSON_GetObjectItem(o, "Data"));
+                              !strcmp(t->valuestring, "GeneralCommand"))) {
+        cJSON *data = cJSON_GetObjectItem(o, "Data");
+        const char *pc = cJSON_GetStringValue(cJSON_GetObjectItem(data, "PlayCommand"));
+        bool queue = !strcmp(t->valuestring, "Play") && pc && (!strcmp(pc, "PlayNext") || !strcmp(pc, "PlayLast"));
+        rpush(queue ? "Queue" : t->valuestring, data); /* only a new Play stops what is playing */
+    }
     cJSON_Delete(o);
 }
 
@@ -2258,6 +2293,22 @@ static const char *str(cJSON *o, const char *k) { cJSON *v = cJSON_GetObjectItem
 
 static bool is_control(const char *t) { return strcmp(t, "Play") != 0; }
 
+/* the titles from "Play on" (a season, a playlist or some picked episodes): played one after the other */
+#define MAX_RLIST 500
+static struct { char (*id)[64]; int n, at, skip; } rlist; /* skip: Next/Previous was pressed on the phone (+1/-1) */
+static void rlist_add(cJSON *data, bool next) {
+    cJSON *ids = cJSON_GetObjectItem(data, "ItemIds"), *o;
+    int at = next && rlist.at < rlist.n ? rlist.at + 1 : rlist.n;
+    cJSON_ArrayForEach(o, ids) {
+        const char *id = cJSON_GetStringValue(o);
+        if (!id || !*id || strlen(id) >= sizeof *rlist.id || strspn(id, "0123456789abcdefABCDEF-") != strlen(id) || rlist.n >= MAX_RLIST) continue;
+        rlist.id = xrealloc(rlist.id, sizeof *rlist.id * (size_t)(rlist.n + 1));
+        memmove(rlist.id + at + 1, rlist.id + at, sizeof *rlist.id * (size_t)(rlist.n - at));
+        snprintf(rlist.id[at++], sizeof *rlist.id, "%s", id);
+        rlist.n++;
+    }
+}
+
 /* during playback: pause/seek/stop/volume; a new "Play" stops the current one (started afterwards) */
 static void remote_play_tick(void *ud) {
     (void)ud;
@@ -2270,11 +2321,19 @@ static void remote_play_tick(void *ud) {
             else if (!strcmp(cmd, "Unpause")) player_cmd((const char *[]){"set", "pause", "no", NULL});
             else if (!strcmp(cmd, "PlayPause")) player_cmd((const char *[]){"cycle", "pause", NULL});
             else if (!strcmp(cmd, "Stop")) player_cmd((const char *[]){"quit", NULL});
-            else if (!strcmp(cmd, "Seek")) {
+            else if (!strcmp(cmd, "NextTrack") || !strcmp(cmd, "PreviousTrack")) {
+                int to = *cmd == 'N' ? 1 : -1;
+                if (rlist.at + to >= 0 && rlist.at + to < rlist.n) {
+                    rlist.skip = to;
+                    player_cmd((const char *[]){"quit", NULL});
+                }
+            } else if (!strcmp(cmd, "Seek")) {
                 snprintf(a, sizeof a, "%.1f", num(m.data, "SeekPositionTicks") / TICKS);
                 player_cmd((const char *[]){"seek", a, "absolute", NULL});
             }
             if (strcmp(cmd, "Stop")) player_cmd((const char *[]){"script-message", "notatv-show", NULL});
+        } else if (!strcmp(m.type, "Queue")) { /* "Play next" / "Add to queue" */
+            if (rlist.n) rlist_add(m.data, !strcmp(str(m.data, "PlayCommand"), "PlayNext"));
         } else if (!strcmp(m.type, "GeneralCommand")) {
             const char *name = str(m.data, "Name");
             cJSON *args = cJSON_GetObjectItem(m.data, "Arguments");
@@ -2297,17 +2356,34 @@ static void remote_play_tick(void *ud) {
     if (new_play) player_cmd((const char *[]){"quit", NULL});
 }
 
-typedef struct { double start; } RemoteStart;
+static bool rlist_busy;    /* a title from the list is being fetched or played */
+static double rlist_start; /* where the first one starts */
+static char rlist_id[64];
 static void remote_item(void *ud, cJSON *json, long status) {
-    RemoteStart *rs = ud;
+    (void)ud;
+    if (rlist.at >= rlist.n || strcmp(rlist.id[rlist.at], rlist_id)) { rlist_busy = false; return; } /* a new Play came meanwhile */
+    double start = rlist_start;
+    rlist_start = 0;
+    rlist.skip = 0;
+    bool go_on = false;
     if (status == 200 && json) {
         JItem it;
         jitem_parse(&it, json);
-        it.pos = rs->start;
-        jf_play(&it, rs->start > 0, NULL, NULL);
+        it.pos = start;
+        go_on = it.id && jf_play(&it, start > 0, NULL, NULL);
         jitem_free(&it);
     } else app_toast(T("Jellyfin: could not load the title (%ld)"), status);
-    free(rs);
+    rlist.at += rlist.skip ? rlist.skip : 1;
+    if ((!go_on && !rlist.skip) || rlist.at >= rlist.n) rlist.n = rlist.at = 0; /* stopped, or the last one */
+    rlist_busy = false;
+}
+static void rlist_play(void) {
+    if (rlist_busy || rlist.at >= rlist.n) return;
+    rlist_busy = true;
+    snprintf(rlist_id, sizeof rlist_id, "%s", rlist.id[rlist.at]);
+    char *p = str_printf("/Items/%s?userId=%s&" FIELDS, rlist.id[rlist.at], jf_uid());
+    jf_call_ex("GET", p, NULL, remote_item, NULL, true);
+    free(p);
 }
 
 /* called every frame from the main loop */
@@ -2339,19 +2415,19 @@ void jellyfin_remote_tick(void) {
     RMsg m;
     while (rpop(&m, NULL)) {
         if (!strcmp(m.type, "Play")) {
-            cJSON *ids = cJSON_GetObjectItem(m.data, "ItemIds"), *id0 = cJSON_GetArrayItem(ids, 0);
-            if (cJSON_IsString(id0)) {
-                RemoteStart *rs = xcalloc(1, sizeof *rs);
-                rs->start = num(m.data, "StartPositionTicks") / TICKS;
-                char *p = str_printf("/Items/%s?userId=%s&" FIELDS, id0->valuestring, jf_uid());
-                jf_call_ex("GET", p, NULL, remote_item, rs, true);
-                free(p);
-            }
+            rlist.n = rlist.at = 0;
+            rlist_add(m.data, false);
+            int at = (int)num(m.data, "StartIndex");
+            rlist.at = at > 0 && at < rlist.n ? at : 0;
+            rlist_start = num(m.data, "StartPositionTicks") / TICKS;
+        } else if (!strcmp(m.type, "Queue")) {
+            rlist_add(m.data, false);
         } else if (!strcmp(m.type, "GeneralCommand") && !strcmp(str(m.data, "Name"), "DisplayMessage")) {
             app_toast("%s", str(cJSON_GetObjectItem(m.data, "Arguments"), "Text"));
         } /* Playstate without playback: nothing to control */
         rfree(&m);
     }
+    rlist_play();
 }
 
 /* ---------- the app (see NotaApp in tv.h) ---------- */
@@ -2369,6 +2445,8 @@ static const Item jf_items[] = {
 };
 
 /* ---------- the whole library for Channels (LibraryIface, runs in a job) ---------- */
+typedef struct { const char *id, *genre; } SerGenre;
+static int ser_cmp(const void *a, const void *b) { return strcmp(((const SerGenre *)a)->id, ((const SerGenre *)b)->id); }
 static int jf_library(LibItem **out) {
     *out = NULL;
     if (!*jf_url() || !*jf_token() || !*jf_uid()) return 0;
@@ -2383,8 +2461,16 @@ static int jf_library(LibItem **out) {
     path = str_printf("/Users/%s/Items?Recursive=true&IncludeItemTypes=Series&Fields=Genres&EnableImages=false&Limit=20000", jf_uid());
     cJSON *series = jf_get_sync("GET", path, NULL, 60);
     free(path);
+    const cJSON *it, *sl = cJSON_GetObjectItem(series, "Items");
+    SerGenre *sg = xcalloc((size_t)cJSON_GetArraySize(sl) + 1, sizeof *sg); /* sorted by id: a big library has 50,000 episodes */
+    int nsg = 0;
+    cJSON_ArrayForEach(it, sl) {
+        const char *x = cJSON_GetStringValue(cJSON_GetObjectItem(it, "Id")),
+                   *g = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(it, "Genres"), 0));
+        if (x && g) sg[nsg++] = (SerGenre){x, g};
+    }
+    qsort(sg, (size_t)nsg, sizeof *sg, ser_cmp);
     int n = 0;
-    const cJSON *it;
     cJSON_ArrayForEach(it, cJSON_GetObjectItem(r, "Items")) {
         const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(it, "Id"));
         double dur = json_num(it, "RunTimeTicks") / 1e7;
@@ -2405,15 +2491,15 @@ static int jf_library(LibItem **out) {
             snprintf(li->series, sizeof li->series, "%s", sn ? sn : "");
             li->season = (int)json_num(it, "ParentIndexNumber");
             li->episode = (int)json_num(it, "IndexNumber");
-            const cJSON *s;
-            if (!g && sid) cJSON_ArrayForEach(s, cJSON_GetObjectItem(series, "Items")) {
-                const char *x = cJSON_GetStringValue(cJSON_GetObjectItem(s, "Id"));
-                if (x && !strcmp(x, sid)) { g = cJSON_GetStringValue(cJSON_GetArrayItem(cJSON_GetObjectItem(s, "Genres"), 0)); break; }
+            if (!g && sid) {
+                SerGenre *f = bsearch(&(SerGenre){sid, NULL}, sg, (size_t)nsg, sizeof *sg, ser_cmp);
+                if (f) g = f->genre;
             }
         }
         snprintf(li->genre, sizeof li->genre, "%s", g ? g : "");
         snprintf(li->url, sizeof li->url, "%s/Videos/%s/stream?static=true&ApiKey=%s", base, id, tok);
     }
+    free(sg);
     cJSON_Delete(r);
     cJSON_Delete(series);
     explicit_bzero(tok, sizeof tok);

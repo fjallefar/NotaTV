@@ -1,6 +1,6 @@
 {
   "id": "jellyfin",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "api": 2,
   "name": "Jellyfin",
   "desc": "Movies and shows from your Jellyfin server",
@@ -11,9 +11,11 @@
   "order": 30,
   "default": false,
   "changes": {
-    "summary": "Subtitles without a key",
+    "summary": "Keeps your place, and plays whole lists",
     "points": [
-      "Search subtitles now uses your server first, so no OpenSubtitles key is needed"
+      "Back from a film: the home rows stay and the same title is selected",
+      "\"Play on\" from the phone plays the whole season or playlist, with next, previous and queue",
+      "Big libraries are ready for Channels much faster"
     ]
   }
 }
