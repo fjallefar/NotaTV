@@ -1086,6 +1086,8 @@ struct Image {
     unsigned char *pixels; /* RGBA, freed once the texture is made (fetched again from /tmp/tvimg if it is lost) */
     unsigned char *hdr_pixels; /* the same image converted to HDR (made in the background thread) */
     bool skipped;              /* skipped in the queue (was not on screen) - requested again */
+    int fails;                 /* tries that failed in a way that may pass (no network, a busy server) */
+    double retry_at;           /* when a failed one is asked for again (0 = never: it is not there, or no picture) */
     int pending;               /* jobs on their way for this image (it is never freed before they are done) */
     SDL_Texture *tex;
     SDL_Texture *mip[4]; /* half, quarter ... size copies (made on the GPU when the image is drawn much smaller) */
@@ -1484,12 +1486,27 @@ static void hint_size(int iw, int ih, int bw, int bh, bool cover, int *tw, int *
     if (*tw < 16 || *th < 16) *tw = *th = 0;
 }
 
-static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned char **hdr, int bw, int bh, bool cover, bool *reduced);
-static unsigned char *img_fetch(const char *url, int *ow, int *oh, unsigned char **hdr) {
-    return img_fetch_hint(url, ow, oh, hdr, 0, 0, false, NULL);
+/* a download into the picture cache: whole or not at all (/tmp may be full, and another thread may read the same
+   picture at the same time) */
+static void img_cache_write(const char *path, const void *data, size_t len) {
+    static SDL_AtomicInt seq;
+    char tmp[300];
+    snprintf(tmp, sizeof tmp, "%s.%d.part", path, SDL_AddAtomicInt(&seq, 1));
+    FILE *f = fopen(tmp, "wb");
+    if (!f) return;
+    bool ok = fwrite(data, 1, len, f) == len;
+    if (fclose(f) != 0) ok = false;
+    if (!ok || rename(tmp, path) != 0) unlink(tmp);
 }
-static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned char **hdr, int bw, int bh, bool cover, bool *reduced) {
+
+static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned char **hdr, int bw, int bh, bool cover, bool *reduced, bool *again);
+static unsigned char *img_fetch(const char *url, int *ow, int *oh, unsigned char **hdr) {
+    return img_fetch_hint(url, ow, oh, hdr, 0, 0, false, NULL, NULL);
+}
+/* again (may be NULL): it failed in a way that may pass - no answer, or the server is busy or has an error */
+static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned char **hdr, int bw, int bh, bool cover, bool *reduced, bool *again) {
     if (reduced) *reduced = false;
+    if (again) *again = false;
     /* read the cap once: gfx_init can change it, the image must use one consistent size */
     int cap_w = SDL_GetAtomicInt(&img_cap_w), cap_h = SDL_GetAtomicInt(&img_cap_h);
     bool is_logo;
@@ -1505,9 +1522,10 @@ static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned
         if (data) utimes(path, NULL); /* used: the cleanup deletes the oldest first */
         if (!data) {
             HttpBuf b = {0};
-            if (http_request("GET", url, NULL, NULL, &b, 8) && b.status == 200 && b.len > 0 && b.len <= IMG_MAX_BYTES) {
-                FILE *f = fopen(path, "wb");
-                if (f) { fwrite(b.data, 1, b.len, f); fclose(f); }
+            bool answered = http_request("GET", url, NULL, NULL, &b, 8);
+            if (again) *again = !answered || b.status >= 500 || b.status == 408 || b.status == 429;
+            if (answered && b.status == 200 && b.len > 0 && b.len <= IMG_MAX_BYTES) {
+                img_cache_write(path, b.data, b.len);
                 data = (unsigned char *)b.data;
                 len = b.len;
                 b.data = NULL;
@@ -1544,7 +1562,7 @@ static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned
 }
 
 /* the worker only fills in the job; the Image itself is only changed on the main thread (img_done) */
-typedef struct { Image *im; char *url; bool skipped, reduced, upgrade; unsigned char *px, *hdr; int w, h; } ImgJob;
+typedef struct { Image *im; char *url; bool skipped, reduced, upgrade, again; unsigned char *px, *hdr; int w, h; } ImgJob;
 
 static void img_work(void *arg) {
     ImgJob *j = arg;
@@ -1553,7 +1571,7 @@ static void img_work(void *arg) {
     if (app_time() - j->im->last_used > 2.0) { j->skipped = true; return; }
     /* the hint is set by the first draw, normally before the job gets here (atomics: the main thread writes them) */
     j->px = img_fetch_hint(j->url, &j->w, &j->h, &j->hdr, SDL_GetAtomicInt(&j->im->hint_w), SDL_GetAtomicInt(&j->im->hint_h),
-                           SDL_GetAtomicInt(&j->im->hint_cover) != 0, &j->reduced);
+                           SDL_GetAtomicInt(&j->im->hint_cover) != 0, &j->reduced, &j->again);
 }
 
 static void img_done(void *arg) {
@@ -1578,9 +1596,14 @@ static void img_done(void *arg) {
             img_fit_budget(im);
         }
     } else if (j->skipped) im->skipped = true; /* stays IMG_LOADING; img_get requests it again when needed */
-    else if (im->state == IMG_LOADING && !im->pixels) {
+    else if ((im->state == IMG_LOADING || im->state == IMG_FAILED) && !im->pixels) {
         im->pixels = j->px; im->hdr_pixels = j->hdr; im->w = j->w; im->h = j->h; im->reduced = j->reduced;
         im->state = im->pixels ? IMG_READY : IMG_FAILED;
+        /* a short outage must not leave the picture blank: asked for again after 5, 15, 45 ... s (at most 5 min) while
+           it is shown. It stays IMG_FAILED meanwhile, so whoever draws it keeps showing what it shows instead */
+        static const int waits[] = {5, 15, 45, 120, 300};
+        im->retry_at = im->pixels || !j->again ? 0 : app_time() + waits[im->fails < 4 ? im->fails : 4];
+        im->fails = im->pixels || !j->again ? 0 : im->fails + 1;
         j->px = j->hdr = NULL;
         img_mem_update(im);
         img_fit_budget(im);
@@ -1613,7 +1636,7 @@ Image *img_get(const char *url) {
     for (Image *im = img_list; im; im = im->next)
         if (strcmp(im->url, url) == 0) {
             im->last_used = app_time();
-            if (im->skipped && !im->pending) img_submit(im);
+            if (!im->pending && (im->skipped || (im->state == IMG_FAILED && im->retry_at > 0 && im->last_used >= im->retry_at))) img_submit(im);
             return im;
         }
     Image *im = calloc(1, sizeof *im);
