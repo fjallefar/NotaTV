@@ -1,6 +1,6 @@
 # Plan: redesign "Light in the living room"
 
-Status 2026-12-22 — system implementation on `redesign/lys-i-stuen`. No runtime or Pi testing yet. No release before a Raspberry Pi 4 trial.
+Status 2026-12-22 — included in NotaTV 1.0.43 on `main`. Runtime and Raspberry Pi 4 testing are still pending.
 The source references are [grid](../.github/media/home-v4-1-gitter-levende.webp), [carousel](../.github/media/home-v4-3-karrusel.webp), [Picture](../.github/media/settings-v1-a-billede.webp) and [Home screen settings](../.github/media/settings-v1-b-forside.webp).
 
 ## Decided

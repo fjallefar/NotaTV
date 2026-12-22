@@ -27,7 +27,7 @@ NotaTV is its own Linux distribution (Buildroot) with its own user interface, wr
 
 <p align="center">
   <img src=".github/media/home-v4-3-karrusel.webp" alt="Carousel design with Weather selected" width="800">
-  <br><em>Design reference for the upcoming interface</em>
+  <br><em>Design reference for the NotaTV 1.0.43 interface</em>
   <br>
   <a href=".github/media/demo.mp4"><b>▶ Watch the 30-second demo</b></a>
 </p>
