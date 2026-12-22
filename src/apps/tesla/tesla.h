@@ -38,6 +38,7 @@ bool tm_true(const char *v);
 bool tm_has(const char *v);
 const char *tm_num(char *buf, size_t n, const char *v, int d);
 const char *tm_num_unit(char *buf, size_t n, const char *v, int d, const char *unit);
+const char *tm_hours_text(char *buf, size_t n, const char *v); /* "1.5" -> "1 h 30 min" */
 const char *tm_since(char *buf, size_t n, const char *iso);
 const char *tm_state_text(const TmCar *c);
 Color tm_state_color(const TmCar *c);

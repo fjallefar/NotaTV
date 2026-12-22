@@ -1044,10 +1044,11 @@ void app_set_overlay(const char *app_id, void (*draw)(void)) {
 /* The top bar on the home screen. Pills are stacked from the right, in this order: the ones that are always there
    (weather, price, cars), then what comes and goes (Music, Radio), so a song never moves the others. They stop at
    the wordmark. A pill that does not fit is left out. */
-#define BAR_RIGHT (UI_W - 360.0f) /* left of the control center's button and the no-network icon */
-static float overlay_left = UI_W, overlay_limit;
+#define BAR_RIGHT (UI_W - 360.0f) /* until the home screen has said where its own line begins */
+static float overlay_left = UI_W, overlay_limit, overlay_right = BAR_RIGHT;
+bool home_has_status(const char *id); /* ui_home.c */
 static bool overlay_hidden;
-void home_overlay_limit(float x) { overlay_limit = x; }
+void home_overlay_limit(float x, float right) { overlay_limit = x; overlay_right = right; }
 float app_overlay_place(float right, float w) {
     if (overlay_limit > 0) right = overlay_left; /* home: plain stacking, whatever the app asked for */
     else if (right > overlay_left) right = overlay_left;
@@ -1069,13 +1070,14 @@ static void draw_overlays(void) {
     Screen *top = app_top();
     bool home = top && top->name && !strcmp(top->name, "home");
     if (!home) overlay_limit = 0;
-    overlay_left = home ? BAR_RIGHT : UI_W;
+    overlay_left = home ? overlay_right : UI_W;
     if (!player_state(&pos, &dur, &paused)) /* video: the player's own OSD */
         for (int pass = 0; pass < 2; pass++)
             for (int i = 0; i < MAX_OVERLAYS; i++) {
                 if (!overlays[i].draw || overlay_transient(overlays[i].id) != pass) continue;
                 const NotaApp *a = app_find(overlays[i].id);
                 if (!a || !app_installed(a)) continue;
+                if (home && home_has_status(a->id)) continue; /* its number is in the home screen's own line */
                 overlays[i].draw();
                 if (overlay_hidden) { clip_pop(); overlay_hidden = false; }
             }

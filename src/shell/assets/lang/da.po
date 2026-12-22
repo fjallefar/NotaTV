@@ -1792,29 +1792,8 @@ msgstr "Chat"
 msgid "Grid"
 msgstr "Gitter"
 
-msgid "Carousel"
-msgstr "Karrusel"
-
 msgid "Home screen"
 msgstr "Forside"
-
-msgid "Choose the home screen"
-msgstr "Vælg forsiden"
-
-msgid "Grid: the apps in rows of seven. Carousel: one row where the app in focus is the biggest. You can change it later under Settings → Home screen."
-msgstr "Gitter: apps i rækker med syv. Karrusel: én række, hvor den valgte app er størst. Du kan skifte senere under Indstillinger → Forside."
-
-msgid "Try the carousel"
-msgstr "Prøv karrusellen"
-
-msgid "Keep the grid"
-msgstr "Behold gitteret"
-
-msgid "New: the apps as a carousel\nOne row where the app in focus is the biggest."
-msgstr "Nyt: apps som karrusel\nÉn række, hvor den valgte app er størst."
-
-msgid "Layout"
-msgstr "Layout"
 
 msgid "Picture"
 msgstr "Billede"
@@ -1836,12 +1815,6 @@ msgstr "Overclock"
 
 msgid "None of the installed apps have settings"
 msgstr "Ingen af de installerede apps har indstillinger"
-
-msgid "Grid: the apps in rows of seven. Carousel: one row where the app in focus is the biggest"
-msgstr "Gitter: apps i rækker med syv. Karrusel: én række, hvor den valgte app er størst"
-
-msgid "Move apps or remove them from the home screen. Also from ↑ above the apps"
-msgstr "Flyt apps eller fjern dem fra forsiden. Også med ↑ over apps"
 
 msgid "If voices come before or after the lips move"
 msgstr "Hvis stemmerne kommer før eller efter munden bevæger sig"
@@ -2092,7 +2065,6 @@ msgstr "Swipe for at flytte. Tryk for at vælge."
 msgid "Menu"
 msgstr "Menu"
 
-
 msgid "Mute"
 msgstr "Lyd fra"
 
@@ -2213,8 +2185,8 @@ msgstr "NU"
 msgid "the video"
 msgstr "videoen"
 
-msgid "One row where the app in focus is the biggest."
-msgstr "Én række, hvor den valgte app er størst."
+msgid "Play"
+msgstr "Afspil"
 
-msgid "Rows of seven apps."
-msgstr "Syv apps i hver række."
+msgid "Move apps or remove them from the home screen. Also from ← on the home screen"
+msgstr "Flyt apps eller fjern dem fra forsiden. Også med ← på forsiden"

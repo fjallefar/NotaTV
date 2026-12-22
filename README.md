@@ -97,7 +97,6 @@ On first boot the data partition grows to fill the SD card. While the box starts
 3. **country and region** for the clock (daylight saving time follows the region)
 4. the box's **name** (NotaTV, Living room, Bedroom … or your own)
 5. which **apps** to install
-6. the **home screen**: a grid (the default) or a carousel
 
 At the end it shows a summary with the phone page address and code. Everything is chosen on the box and nothing is looked up online. You can run the guide again under *Settings → System*.
 
@@ -117,4 +116,4 @@ NotaTV's own code is open source. The licenses declared in the Buildroot package
 - the user interface (`src/shell`, tvshell) and `rpi-tools`: **MIT**
 - the game streaming client (`src/moon`, tvmoon): **GPL-3.0-or-later**, because it links to libgamestream (GPL-3.0+)
 
-Third-party components keep their own licenses. Examples are the Inter font (SIL OFL, `src/shell/assets/Inter-LICENSE.txt`), the time zone names from iso-codes (LGPL-2.1) and tzdata (public domain).
+Third-party components keep their own licenses. Examples are the fonts Inter, Albert Sans and Source Serif 4 (SIL OFL, the license files are in `src/shell/assets`), the time zone names from iso-codes (LGPL-2.1) and tzdata (public domain).

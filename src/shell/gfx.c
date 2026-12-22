@@ -590,7 +590,7 @@ static stbtt_fontinfo fb_fonts[2];
 static unsigned char *fb_data[2];
 static int fb_state[2]; /* 0 = not tried, 1 = loaded, -1 = not there */
 static stbtt_fontinfo *fallback_font(FontId f) {
-    int k = f == F_REG ? 0 : 1;
+    int k = f == F_REG || f == F_SANS || f == F_SERIF ? 0 : 1;
     if (!fb_state[k]) {
         static const char *const dirs[] = {"/usr/share/fonts/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/truetype/dejavu"};
         fb_state[k] = -1;
@@ -2119,6 +2119,16 @@ bool gfx_init(SDL_Renderer *r, int out_w, int out_h) {
         ok &= load_font(F_SEMI, "Inter-SemiBold.ttf");
         ok &= load_font(F_BOLD, "Inter-Bold.ttf");
         if (!ok) return false;
+        /* the home screen's own; without the files it is drawn with Inter */
+        static const struct { FontId id, instead; const char *file; } home[] = {
+            {F_SANS, F_REG, "AlbertSans-Regular.ttf"}, {F_SANS_SEMI, F_SEMI, "AlbertSans-SemiBold.ttf"},
+            {F_SERIF, F_REG, "SourceSerif4-Medium.ttf"}};
+        for (size_t i = 0; i < sizeof home / sizeof home[0]; i++)
+            if (!load_font(home[i].id, home[i].file)) {
+                free(font_data[home[i].id]);
+                font_data[home[i].id] = NULL;
+                fonts[home[i].id] = fonts[home[i].instead];
+            }
     }
     SDL_Log("gfx: output %dx%d scale %.2f", out_w, out_h, g_scale);
     return true;

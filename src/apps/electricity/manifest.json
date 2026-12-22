@@ -1,6 +1,6 @@
 {
   "id": "electricity",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "api": 2,
   "name": "Electricity price",
   "desc": "The electricity price hour by hour, today and tomorrow",
@@ -11,9 +11,9 @@
   "order": 78,
   "default": false,
   "changes": {
-    "summary": "Prices on the new home screen",
+    "summary": "Prices for the new home screen",
     "points": [
-      "The carousel shows the current price and the next three hours"
+      "Select the app to see the price now, the cheapest three hours and the next 24 hours"
     ]
   }
 }

@@ -1,6 +1,6 @@
 {
   "id": "weather",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "api": 2,
   "name": "Weather",
   "desc": "The weather now, the next hours and 7 days",
@@ -11,9 +11,9 @@
   "order": 77,
   "default": false,
   "changes": {
-    "summary": "Forecast on the new home screen",
+    "summary": "Forecast for the new home screen",
     "points": [
-      "See the next three hours when you select Weather in the carousel"
+      "Select the app to see the weather now and the next hours"
     ]
   }
 }

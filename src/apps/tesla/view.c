@@ -68,7 +68,7 @@ static const char *minutes_text(char *buf, size_t n, int m) {
 }
 
 /* hours as a float ("1.25") -> "1 h 15 min" */
-static const char *hours_text(char *buf, size_t n, const char *v) {
+const char *tm_hours_text(char *buf, size_t n, const char *v) {
     if (!tm_has(v)) { snprintf(buf, n, "-"); return buf; }
     return minutes_text(buf, n, (int)lround(atof(v) * 60));
 }
@@ -541,7 +541,7 @@ static void tile_charging(float x, float y, float w, const TmCar *c) {
     if (charging) {
         big = tm_num_unit(b2, sizeof b2, tm_get(c, "charger_power"), 0, "kW");
         bc = RGB(64, 196, 110);
-        snprintf(sub, sizeof sub, "%s %s", T("Full in"), hours_text(b1, sizeof b1, tm_get(c, "time_to_full_charge")));
+        snprintf(sub, sizeof sub, "%s %s", T("Full in"), tm_hours_text(b1, sizeof b1, tm_get(c, "time_to_full_charge")));
     } else if (plugged) {
         big = T("Plugged in");
         snprintf(sub, sizeof sub, "%s", T("Plugged in, not charging"));

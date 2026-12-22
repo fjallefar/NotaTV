@@ -43,7 +43,7 @@ run() { # name script screenshot-that-must-exist
 }
 
 KEYS="k:down;w:10;k:right;w:10;k:right;w:10;k:down;w:10;k:ok;w:60;k:back;w:20;k:left;w:10;k:left;w:10;k:left;w:10;k:down;w:10;k:ok;w:40;k:back;w:20;k:back;w:20;k:back;w:20"
-run home "w:90;s:home;k:right;w:10;k:down;w:10;k:up;w:10;k:up;w:20;k:ok;w:40;s:cc;k:back;w:20;q"
+run home "w:90;s:home;k:down;w:10;k:right;w:10;k:left;w:10;k:up;w:10;k:left;w:40;s:cc;k:back;w:20;q"
 # every app package, opened by its id (also the ones that are off until they are chosen, so they are not on the home screen)
 for m in "$ROOT"/src/apps/*/manifest.json; do
 	app=$(basename "$(dirname "$m")")

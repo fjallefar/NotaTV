@@ -1031,7 +1031,59 @@ static void price_preview(HomePreview *p) {
         snprintf(p->next[j-1], sizeof p->next[0], "%s:  %s", hour, kr);
     }
 }
+/* NotaTV after 1.0.43: the bottom right of the home screen */
+#define PANEL_HOURS 24
+/* the cheapest three hours in a row among those the small chart shows */
+static int panel_cheapest(int from, int to, float *avg) {
+    int best = -1;
+    float bs = 1e9f;
+    for (int i = from; i + 3 <= to; i++) {
+        float s = P.h[i].kr + P.h[i + 1].kr + P.h[i + 2].kr;
+        if (s < bs) { bs = s; best = i; }
+    }
+    *avg = bs / 3;
+    return best;
+}
+static bool price_panel(HomePanel *p) {
+    int ni = now_idx();
+    if (!P.ok || ni < 0) return false;
+    char kr[24], a[8], e[8];
+    fmt_kr(now_kr(ni), kr, sizeof kr);
+    snprintf(p->icon, sizeof p->icon, "bolt");
+    snprintf(p->title, sizeof p->title, T("%s kr"), kr);
+    if (cfg_int("el_topbar", 1)) snprintf(p->status, sizeof p->status, "%s", p->title);
+    snprintf(p->label, sizeof p->label, "%s", T("Right now"));
+    float avg;
+    int r = panel_cheapest(ni, ni + PANEL_HOURS < P.n ? ni + PANEL_HOURS : P.n, &avg);
+    if (r >= 0) {
+        fmt_hour(P.h[r].t, a, sizeof a);
+        fmt_hour(P.h[r].t + 3 * 3600, e, sizeof e);
+        fmt_kr(avg, kr, sizeof kr);
+        snprintf(p->aside, sizeof p->aside, T("Cheapest %s-%s  ·  %s kr"), a, e, kr);
+    }
+    return true;
+}
+/* a bar per hour from now on: now in the focus color, the cheapest three hours bright */
+static void price_chart(float x, float y, float w, float h) {
+    int ni = now_idx(), to = ni + PANEL_HOURS < P.n ? ni + PANEL_HOURS : P.n;
+    if (!P.ok || ni < 0) return;
+    float hi = 0.1f, lo = 0, avg, step = w / PANEL_HOURS, bars = h - 34;
+    for (int i = ni; i < to; i++) { hi = fmaxf(hi, P.h[i].kr); lo = fminf(lo, P.h[i].kr); }
+    int r = panel_cheapest(ni, to, &avg);
+    float zero = y + bars * hi / (hi - lo); /* a price can be below zero */
+    for (int i = ni; i < to; i++) {
+        float bh = fmaxf(4, bars * fabsf(P.h[i].kr) / (hi - lo)), bx = x + (i - ni) * step;
+        bool cheap = r >= 0 && i >= r && i < r + 3;
+        fill_rrect(bx, P.h[i].kr < 0 ? zero : zero - bh, step * .7f, bh, 3,
+                   i == ni ? HOME_FOCUS : color_alpha(HOME_TEXT, cheap ? .95f : .34f));
+        if ((i - ni) % 4) continue;
+        char hour[8];
+        fmt_hour(P.h[i].t, hour, sizeof hour);
+        text_draw(F_SANS, 26, bx, y + h - 28, color_alpha(HOME_TEXT, .8f), AL_LEFT, i == ni ? T("Now") : hour);
+    }
+}
 static void el_init(void) {
+    if (app_set_panel) app_set_panel("electricity", price_panel, price_chart);
     if (app_set_preview) app_set_preview("electricity", price_preview);
     prices_load();
     if (app_set_overlay) app_set_overlay("electricity", el_overlay);

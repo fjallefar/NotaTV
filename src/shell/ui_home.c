@@ -62,89 +62,71 @@ static void move_tile(int from, int to) {
     vis[to] = a;
 }
 
-/* app grid: up to 7 per row, left-aligned on the screen margin (the same edge as the header and the rows) */
-#define MARGIN 54.0f
-#define TILE_W 248.0f
-#define TILE_H 156.0f
-#define TILE_GAP 12.0f
-#define TILE_PITCH 176.0f
-#define TILE_R 14.0f
-#define APPS_Y 524.0f
-#define FADE_T 480.0f
-static bool carousel(void) { return !strcmp(cfg_get("home_layout", "grid"), "carousel"); }
-#define CAR_W 264.0f
-#define CAR_H 194.0f
-#define CAR_GAP 16.0f
-#define CAR_GROW .76f
-#define CAR_Y 810.0f
-#define CONT_Y 1018.0f
-static int grid_cols(void) {
-    if (carousel()) return n_vis ? n_vis : 1; /* one row */
-    return n_vis < 7 ? (n_vis ? n_vis : 1) : 7;
-}
-static int grid_rows(void) { return (n_vis + grid_cols() - 1) / grid_cols(); }
+/* The look of the home screen (docs/plan-redesign.md, "07 Sidelys"): a list of apps on the left, the app in focus
+   decides the photograph behind everything and what is told at the bottom right. */
+#define LIST_X 83.0f       /* the small pictures' left edge */
+#define NAME_X 353.0f
+#define ROW_PITCH 115.5f
+#define ROW_TOP 232.5f     /* center of the first row */
+#define ROW_EXTRA 9.5f     /* air above and below the app in focus */
+#define FOCUS_SLOT 3       /* a long list moves past the focus, which stays in the fourth place */
+#define THUMB_W 239.0f
+#define THUMB_H 95.0f
+#define PANEL_X 634.0f
+#define PANEL_W 1200.0f
+#define PANEL_LABEL 761.0f /* centers of the lines at the bottom right */
+#define PANEL_TITLE 834.0f
+#define PANEL_BAR 902.0f
+#define PANEL_LINE 958.0f
 
 typedef struct {
-    int row, col, col2;
-    Spring foc[MAX_VIS];  /* focus per tile (0..1 with a small overshoot) */
-    Spring foc2[64];      /* focus per item in the row below the apps */
-    const NotaApp *fallback; /* Continue below apps without their own carousel row */
-    float sx2; /* scroll in row 2 */
-    float row_anim;
-    float grid_anim; /* scroll for a fourth or later row */
-    HomeItem *cont;
+    int row, col, col2;    /* row 1: the panel at the right has focus, col2 = the item in it */
+    float pos;             /* the place in the list that is at the focus, follows col (wraps around) */
+    HomeItem *cont;        /* what the app in focus can continue */
     int n_cont;
-    const NotaApp *cont_app; /* the row below the apps follows the app in focus */
-    bool keep_row;           /* moved down onto an app without a row: the row of the app above stays (see pick_cont_app) */
+    const NotaApp *cont_app;
     double refreshed, fetched;
-    /* "top shelf": a big image from the focused app behind the top (drawn in a layer) */
+    /* the photograph behind everything (drawn in a layer) */
     char bg_url[512], prev_url[512], pend_url[512], bgl_key[600];
     double pend_t; /* when the focus reached the image in pend_url */
     float bg_fade, bgl_fade;
     Layer *bgl;
-    bool moving;       /* move mode: the arrows move the focused tile, OK/Back ends it */
-    /* on_edit: ↑ from the first row: the control center's button, or "Done" while editing.
-       Edit mode ("Edit home screen" in the control center): OK on an app picks it up to move it, OK on the
-       row below asks to remove the item, Back ends it. Green is a shortcut (LG CEC has no real "held OK") */
-    bool on_edit, editing;
+    bool moving;       /* move mode: the arrows move the app in focus, OK/Back ends it */
+    /* Edit mode ("Edit home screen" in the control center): OK on an app picks it up to move it, OK on an item at the
+       right asks to remove it, Back ends it. Green is a shortcut (LG CEC has no real "held OK") */
+    bool editing;
     float wiggle;
-    float cscroll; /* carousel: how far the row has slid to the left */
 } Home;
 
-/* where tile i is: its center, size and corner radius */
-typedef struct { float cx, cy, w, h, r; } TileGeo;
-static float home_shift(const Home *h);
-void home_overlay_limit(float x); /* main.c */
+void home_overlay_limit(float x, float right); /* main.c */
 
-static TileGeo tile_geo(const Home *h, int i) {
-    TileGeo g;
-    float f = h->foc[i].x, fc = f < 0 ? 0 : f > 1 ? 1 : f;
-    if (carousel()) {
-        /* the tiles before i that are (partly) in focus push it to the right, so the big one never overlaps */
-        float x = MARGIN - h->cscroll;
-        for (int j = 0; j < i; j++) {
-            float fj = h->foc[j].x;
-            x += CAR_W + CAR_GAP + CAR_W * CAR_GROW * (fj < 0 ? 0 : fj > 1 ? 1 : fj);
-        }
-        g.w = CAR_W * (1 + CAR_GROW * fc);
-        g.h = CAR_H + 30 * fc;
-        g.cx = x + g.w / 2;
-        g.cy = CAR_Y - home_shift(h);
-        g.r = TILE_R;
-        return g;
+/* a list longer than the screen goes round; a short one stands still and the focus moves in it */
+static bool list_wraps(void) { return n_vis > 7; }
+/* how many places row i is below the focus (negative: above) */
+static float row_offset(const Home *h, int i) {
+    float d = i - h->pos;
+    if (list_wraps()) {
+        d = fmodf(d, n_vis);
+        if (d > n_vis / 2.0f) d -= n_vis;
+        else if (d < -n_vis / 2.0f) d += n_vis;
     }
-    int cols = grid_cols(), r = i / cols, c = i % cols;
-    float x0 = MARGIN + c * (TILE_W + TILE_GAP), y0 = APPS_Y + r * TILE_PITCH - home_shift(h);
-    g.w = TILE_W + 4 * fc;
-    g.h = TILE_H + 4 * fc;
-    g.cx = x0 + TILE_W / 2;
-    g.cy = y0 + TILE_H / 2;
-    g.r = TILE_R;
+    return d;
+}
+typedef struct { float cy, f, a; } RowGeo; /* center, focus 0..1, opacity */
+static RowGeo row_geo(const Home *h, int i) {
+    float d = row_offset(h, i), side = d < -1 ? -1 : d > 1 ? 1 : d;
+    RowGeo g;
+    g.f = fabsf(d) < 1 ? 1 - fabsf(d) : 0;
+    if (list_wraps()) {
+        g.cy = ROW_TOP + (FOCUS_SLOT + d) * ROW_PITCH + ROW_EXTRA * (1 + side);
+        float out = fabsf(d) - FOCUS_SLOT;
+        g.a = out <= 0 ? 1 : out >= .8f ? 0 : 1 - out / .8f;
+    } else {
+        g.cy = ROW_TOP + i * ROW_PITCH + ROW_EXTRA * (1 + side);
+        g.a = 1;
+    }
     return g;
 }
-/* the top of the apps (the shelf text stops above it, "Edit home screen" sits on it) */
-static float apps_top(void) { return carousel() ? CAR_Y - (CAR_H + 30) / 2 - 10 : APPS_Y; }
-static float home_shift(const Home *h) { return h->row_anim * 350 + h->grid_anim; }
 
 /* the home screen owns its own copies: Plex/IPTV can rebuild their lists at any time */
 static void free_continue(Home *h) {
@@ -163,33 +145,6 @@ static void copy_item(HomeItem *d, const HomeItem *s) {
     d->key = str_dup(s->key);
     d->progress = s->progress;
     d->logo = str_dup(s->logo);
-}
-
-/* The row below the apps (an app's "Continue watching", "Recent channels" ...): only in the carousel (29/11, the
- * user). In the grid it was switched off 9/11 (no longer useful there under 3 rows of apps). */
-static bool home_rows(void) { return carousel(); }
-/* the apps' data is always fetched: the carousel shows the row, the grid's banner shows what you can continue */
-static bool home_fetch(void) { return true; }
-
-/* row 2 per app: title (NULL = no row) */
-static const char *cont_title(const NotaApp *a) {
-    return home_rows() && a && a->row ? T(a->row_title ? a->row_title : a->name) : NULL;
-}
-
-/* Prefer the app's own row. Keep the current row stable while the user is in it,
-   even when another service finishes refreshing its recommendations. */
-static bool app_visible(const NotaApp *app) {
-    for (int i = 0; i < n_vis; i++) if (vis[i] == app) return true;
-    return false;
-}
-static const NotaApp *pick_cont_app(const Home *h) {
-    if (!n_vis) return NULL;
-    const NotaApp *a = vis[h->col];
-    if (h->row && h->cont_app && app_visible(h->cont_app)) return h->cont_app;
-    if (a->row) return a;
-    if (h->keep_row && cont_title(h->cont_app) && app_visible(h->cont_app)) return h->cont_app;
-    if (carousel() && h->fallback && app_visible(h->fallback)) return h->fallback;
-    return a;
 }
 
 static bool str_same(const char *a, const char *b) { return a == b || (a && b && !strcmp(a, b)); }
@@ -278,8 +233,16 @@ void home_hidden_forget(const char *app) {
     hid_save();
 }
 
-/* Indexed by the loaded app, independently of the user's tile order. */
-typedef struct { const NotaApp *app; HomePreviewFn read; HomePreview data; } PreviewSlot;
+/* Indexed by the loaded app, independently of the user's order. */
+typedef struct {
+    const NotaApp *app;
+    HomePreviewFn read;
+    HomePreview data;
+    HomePanelFn fill;
+    HomeChartFn chart;
+    HomePanel panel;
+    bool panel_ok;
+} PreviewSlot;
 static PreviewSlot previews[MAX_VIS];
 
 static PreviewSlot *preview_for(const NotaApp *a) {
@@ -294,15 +257,27 @@ void app_set_preview(const char *id, HomePreviewFn fn) {
     PreviewSlot *slot = a ? preview_for(a) : NULL;
     if (slot) slot->read = fn;
 }
+void app_set_panel(const char *id, HomePanelFn fill, HomeChartFn chart) {
+    const NotaApp *a = id ? app_find(id) : NULL;
+    PreviewSlot *slot = a ? preview_for(a) : NULL;
+    if (slot) { slot->fill = fill; slot->chart = chart; }
+}
+/* the home screen writes this app's number at the top itself, so its own overlay is left out there (main.c) */
+bool home_has_status(const char *id) {
+    for (int i = 0; i < MAX_VIS && previews[i].app; i++)
+        if (previews[i].fill && !strcmp(previews[i].app->id, id)) return true;
+    return false;
+}
 
 /* Snapshot only on entry or refresh. Never hold pointers into an app's mutable row. */
-static void refresh_previews(Home *h) {
+static void refresh_previews(void) {
     hid_load();
-    h->fallback = NULL;
     for (int i = 0; i < n_vis; i++) {
         const NotaApp *a = vis[i];
         PreviewSlot *slot = preview_for(a);
         if (!slot) continue;
+        slot->panel = (HomePanel){.progress = -1, .mark = -1};
+        slot->panel_ok = slot->fill && slot->fill(&slot->panel);
         HomePreview *p = &slot->data;
         memset(p, 0, sizeof *p);
         if (slot->read) slot->read(p);
@@ -311,7 +286,6 @@ static void refresh_previews(Home *h) {
         int n = a->row(&items);
         for (int j = 0; items && j < n && j < 64; j++) {
             if (n_hid && hid_find(a->id, &items[j]) >= 0) continue;
-            if (!h->fallback && a->row_open && a->shelf_label && !(a->flags & APP_ROW_LOGOS)) h->fallback = a;
             const char *image = items[j].image;
             if (image && strlen(image) < sizeof p->image) snprintf(p->image, sizeof p->image, "%s", image);
             break;
@@ -320,9 +294,9 @@ static void refresh_previews(Home *h) {
 }
 
 static void collect_continue(Home *h) {
-    const NotaApp *app = pick_cont_app(h);
+    const NotaApp *app = n_vis ? vis[h->col] : NULL;
     HomeItem *all = NULL;
-    int nall = home_fetch() && app && app->row ? app->row(&all) : 0;
+    int nall = app && app->row ? app->row(&all) : 0;
     if (!all) nall = 0;
     /* leave out what was removed from the row - unless it has been watched again since */
     hid_load();
@@ -351,39 +325,19 @@ static void collect_continue(Home *h) {
     if (h->n_cont == 0 && h->row == 1) h->row = 0;
 }
 
-/* After the update with the carousel (STATUS 105): boxes set up before it are asked once on the home screen.
-   Try / Keep the grid answer for good; Later (or Back) asks again the next time the box starts. */
-static bool layout_asked; /* this run */
-static double home_since; /* when the home screen was last opened or came back */
-static void layout_offer_done(void *ud, int idx) {
-    (void)ud;
-    if (idx == 0) { cfg_set("home_layout", "carousel"); cfg_set_int("home_layout_offered", 1); }
-    else if (idx == 1) { cfg_set("home_layout", "grid"); cfg_set_int("home_layout_offered", 1); }
-}
-static void layout_offer(Screen *s, double since) {
-    if (layout_asked || app_top() != s || since < 1.5) return;
-    if (!cfg_int("setup_done", 0) || cfg_int("home_layout_offered", 0)) return;
-    if (getenv("TVSHELL_SCRIPT") && !getenv("TVSHELL_LAYOUT_TEST")) return; /* headless UI tests: not in the way */
-    layout_asked = true;
-    const char *items[] = {T("Try the carousel"), T("Keep the grid"), T("Later")};
-    choice_open(T("New: the apps as a carousel\nOne row where the app in focus is the biggest."),
-                items, 3, 0, layout_offer_done, NULL);
-}
-
 static void home_enter(Screen *s) {
     Home *h = s->st;
     if (h->moving) save_order();
-    h->moving = h->on_edit = h->editing = false;
+    h->moving = h->editing = false;
     /* Never cross-fade a previous account's backdrop after returning from an app. */
     h->bg_url[0] = h->prev_url[0] = h->bgl_key[0] = 0;
     build_vis();
     if (h->col >= n_vis) h->col = 0;
-    for (int i = 0; i < n_vis; i++) if (home_fetch() && vis[i]->row_refresh) vis[i]->row_refresh();
-    refresh_previews(h);
-    if (!carousel()) h->row = 0;
+    for (int i = 0; i < n_vis; i++) if (vis[i]->row_refresh) vis[i]->row_refresh();
+    refresh_previews();
+    h->pos = h->col;
     collect_continue(h);
     h->refreshed = h->fetched = app_time();
-    home_since = app_time();
 }
 
 static void home_resume(Screen *s) { home_enter(s); }
@@ -396,66 +350,27 @@ static void home_update(Screen *s, float dt) {
         if (h->moving) save_order(); /* keep what has been moved so far */
         build_vis();
         if (h->col >= n_vis) h->col = 0;
-        refresh_previews(h);
+        refresh_previews();
         collect_continue(h);
     }
-    layout_offer(s, app_time() - home_since);
     if (h->moving || h->editing) h->wiggle += dt;
-    for (int i = 0; i < n_vis; i++)
-        spring_to(&h->foc[i], (h->row == 0 && h->col == i && !h->moving && !h->on_edit) || (h->moving && h->col == i) ? 1 : 0, dt, SPRING_SNAPPY);
-    for (int i = 0; i < 64; i++)
-        spring_to(&h->foc2[i], h->row == 1 && h->col2 == i ? 1 : 0, dt, SPRING_SNAPPY);
-    h->row_anim = anim_to(h->row_anim, (float)h->row, dt, 12);
-    { /* Keep all three rows visible until a fourth row needs the space */
-        int r = n_vis ? h->col / grid_cols() : 0;
-        float need = !carousel() && h->row == 0 && r > 2 ? (r - 2) * TILE_PITCH : 0;
-        h->grid_anim = anim_to(h->grid_anim, need, dt, 12);
+    if (n_vis) { /* the shortest way round */
+        float d = row_offset(h, h->col);
+        h->pos = h->col - anim_to(d, 0, dt, 14);
     }
-    if (carousel() && n_vis) { /* slide so the app in focus stays on screen, near the middle once the row is long */
-        float pitch = CAR_W + CAR_GAP, big = CAR_W * (1 + CAR_GROW);
-        float total = n_vis * pitch - CAR_GAP + CAR_W * CAR_GROW, view = UI_W - 2 * MARGIN;
-        float t = h->col * pitch - (view - big) / 2, maxs = total - view;
-        if (maxs < 0) maxs = 0;
-        h->cscroll = anim_to(h->cscroll, t < 0 ? 0 : t > maxs ? maxs : t, dt, 12);
-    } else h->cscroll = 0;
-    if (h->row == 0 && h->cont_app != pick_cont_app(h)) { h->col2 = 0; h->sx2 = 0; collect_continue(h); }
+    if (h->row == 0 && h->cont_app != (n_vis ? vis[h->col] : NULL)) { h->col2 = 0; collect_continue(h); }
     h->bg_fade = anim_to(h->bg_fade, 1, dt, 6);
     /* the rows are fetched when the home screen opens and after playback (enter/resume); while it stays open they
        are fetched again every 5 minutes - not while nobody uses the box (screensaver, the box left on) */
     if (app_time() - h->refreshed > 2) {
         if (app_time() - h->fetched > 300 && app_time() - input_last_activity() < 600) {
-            for (int i = 0; i < n_vis; i++) if (home_fetch() && vis[i]->row_refresh) vis[i]->row_refresh();
+            for (int i = 0; i < n_vis; i++) if (vis[i]->row_refresh) vis[i]->row_refresh();
             h->fetched = app_time();
         }
-        refresh_previews(h);
+        refresh_previews();
         collect_continue(h);
         h->refreshed = app_time();
     }
-    float target = 0;
-    float iw = 420, gap = 32; /* the row below the apps */
-    float sel_x = h->col2 * (iw + gap);
-    if (sel_x - target > UI_W - 2 * MARGIN - iw) target = sel_x - (UI_W - 2 * MARGIN - iw);
-    h->sx2 = anim_to(h->sx2, target, dt, 12);
-}
-
-static const char *scene(const char *id) {
-    static const char *const names[] = {
-        "iptv", "channels", "plex", "drtv", "youtube", "twitch", "seerr", "music",
-        "weather", "electricity", "games", "retro", "cameras", "immich", "media", "radio"
-    };
-    static const char *const art[] = {
-        "scene-00", "scene-01", "scene-02", "scene-03", "scene-04", "scene-05", "scene-06", "scene-07",
-        "scene-08", "scene-09", "scene-10", "scene-11", "scene-12", "scene-13", "scene-14", "scene-15"
-    };
-    for (unsigned i = 0; i < sizeof names / sizeof *names; i++)
-        if (!strcmp(id, names[i])) return art[i];
-    if (!strcmp(id, "jellyfin")) return art[13];
-    if (!strcmp(id, "flimmer")) return art[6];
-    if (!strcmp(id, "tv2")) return art[0];
-    if (!strcmp(id, "peezy")) return art[5];
-    if (!strcmp(id, "homeassistant")) return art[12];
-    if (!strcmp(id, "tesla")) return art[2];
-    return NULL;
 }
 
 Image *home_art(const char *name) {
@@ -465,293 +380,274 @@ Image *home_art(const char *name) {
     return img_get(path);
 }
 
-/* Both Settings and the first-run guide draw the real arrangement in miniature. */
-void draw_layout_sample(float x, float y, float w, float h, bool car, float focus, float a) {
-    float light = focus * a;
-    focus_under(x, y, w, h, 22, light);
-    fill_rrect(x, y, w, h, 22, color_alpha(C_SURFACE, a));
-    img_draw_cover(home_art("coast"), x, y, w, h, 22, a);
-    fill_rrect_vgrad(x, y, w, h, 22, bg_fade(0), bg_fade(a));
-    float gap = w * .011f, small = (w * .93f - 6 * gap) / (car ? 8.5f : 7);
-    for (int row = 0; row < (car ? 1 : 3); row++) {
-        float xx = x + w * .035f;
-        for (int col = 0; col < (row == 2 ? 5 : 7); col++) {
-            bool big = car && col == 3;
-            float ww = small * (big ? 2.5f : 1), hh = h * (car ? big ? .23f : .18f : .13f);
-            float yy = y + h * (car ? .78f : .57f + row * .15f) - hh / 2;
-            if (big) draw_glow(xx, yy, ww, hh, 9, 24, C_FOCUS, light);
-            fill_rrect_vgrad(xx, yy, ww, hh, 9, color_alpha(C_SURFACE2, a), color_alpha(C_BG2, a));
-            if (big) {
-                fill_rrect(xx, yy, ww, hh, 9, color_alpha(C_FOCUS, .32f * light));
-                focus_over(xx, yy, ww, hh, 9, light);
-            }
-            xx += ww + gap;
-        }
-    }
-    stroke_rrect(x, y, w, h, 22, 1.5f, color_alpha(C_TEXT2, .4f * a));
-    focus_over(x, y, w, h, 22, light);
-}
-
 static const HomePreview *tile_preview(const NotaApp *a) {
     static const HomePreview empty;
     PreviewSlot *slot = preview_for(a);
     return slot ? &slot->data : &empty;
 }
 
-static void draw_tile(const NotaApp *a, float x, float y, float w, float h, float f, bool car) {
+static Color ht(float a) { return color_alpha(HOME_TEXT, a); }
+static Color hd(float a) { return color_alpha(HOME_DARK, a); }
+/* one line of text with its middle at cy */
+static float line(FontId f, float size, float x, float cy, float maxw, Color c, const char *s) {
+    return text_draw_clip(f, size, x, cy - size * .5f, maxw, c, AL_LEFT, s);
+}
+static bool glyph(const char *name, float x, float cy, float w, float h, float a) {
+    char path[512];
+    snprintf(path, sizeof path, "%s/home/%s.png", asset_dir(), name);
+    return img_draw(img_get(path), x, cy - h / 2, w, h, 0, a);
+}
+static const struct { const char *name; float w, h; } status_icons[] = {{"cloud", 38, 26}, {"bolt", 20, 30}, {"car", 48, 28}};
+#define N_STATUS (int)(sizeof status_icons / sizeof status_icons[0])
+/* returns the width */
+static float status_icon(const char *name, float x, float cy, float a) {
+    for (int i = 0; i < N_STATUS; i++)
+        if (!strcmp(name, status_icons[i].name)) {
+            char file[32];
+            snprintf(file, sizeof file, "icon-%s", name);
+            glyph(file, x, cy, status_icons[i].w, status_icons[i].h, a);
+            return status_icons[i].w;
+        }
+    return 0;
+}
+
+/* The app's own photograph: assets/home/bg-<id>.jpg behind everything, thumb-<id>.jpg in the list. An app without
+   them (new in the App Store) gets the coast. */
+static bool has_photo(const NotaApp *a) {
+    static struct { const NotaApp *app; bool has; } seen[MAX_VIS]; /* asked for in every frame: look once */
+    int i = 0;
+    while (i < MAX_VIS && seen[i].app && seen[i].app != a) i++;
+    if (i < MAX_VIS && seen[i].app == a) return seen[i].has;
+    char path[512];
+    snprintf(path, sizeof path, "%s/home/bg-%s.jpg", asset_dir(), a->id);
+    bool has = access(path, R_OK) == 0;
+    if (i < MAX_VIS) { seen[i].app = a; seen[i].has = has; }
+    return has;
+}
+static const char *photo(const NotaApp *a, const char *kind, char *buf, size_t n) {
+    if (!has_photo(a)) return "coast";
+    snprintf(buf, n, "%s-%s", kind, a->id);
+    return buf;
+}
+
+/* the small picture: what the app has right now, otherwise its photograph */
+static void draw_thumb(const NotaApp *a, float x, float y, float w, float h, float r, float alpha) {
     const HomePreview *p = tile_preview(a);
-    bool number = *p->value, expanded = car && w > 398 && number;
-    bool logo = (a->flags & APP_ROW_LOGOS) || !strcmp(a->id, "radio");
-    float r = TILE_R;
-    focus_under(x, y, w, h, r, f);
-    fill_rrect_vgrad(x, y, w, h, r, color_mix(C_SURFACE2, C_APP(a), .15f * f), C_BG2);
-    bool art = false;
-    if (*p->image) {
-        if (logo) art = img_draw(img_get_logo(p->image), x + w * .19f, y + 10, w * .62f, h - 68, 6, 1);
-        else art = img_draw_cover(img_get(p->image), x, y, w, h, r, 1);
-    }
-    if (!art && (car || !number)) {
-        const char *name = scene(a->id);
-        if (name) art = img_draw_cover(home_art(name), x, y, w, h, r, 1);
-    }
-    if (art) {
-        float wash = (car ? .22f : .54f) * (1 - f);
-        fill_rrect_vgrad(x, y, w, h, r, bg_fade(wash), color_alpha(C_INK, logo ? .60f : .86f));
-    } else if (!(a->flags & APP_SYSTEM) && !number) {
-        /* Unknown packages and missing art still have an individual mark. */
-        const char *name = T(a->name);
-        int n = *name ? 1 : 0;
-        while (n < 4 && (name[n] & 0xc0) == 0x80) n++;
-        char initial[5] = {0};
-        memcpy(initial, name, n);
-        text_draw(F_BOLD, 76, x + 20, y + 10, color_alpha(C_TEXT2, .62f), AL_LEFT, initial);
-    }
-    stroke_rrect(x, y, w, h, r, 1.5f, color_alpha(C_TEXT2, .23f));
-    focus_over(x, y, w, h, r, f);
-    Color ink = color_mix(C_TEXT, C_FOCUS, f);
-    float pad = expanded ? 36 : 20;
-    text_draw_clip(expanded ? F_BOLD : F_SEMI, expanded ? 38 : 30, x + pad,
-                   expanded ? y + 28 : y + h - 52, w - 2 * pad, ink, AL_LEFT, T(a->name));
-    if (!number) return;
-    bool hours = expanded && p->next[0][0];
-    float available = w - 2 * pad - (hours ? 140 : 0);
-    float size = expanded ? 132 : 80;
-    if (text_width(F_REG, size, p->value) > available) size = 52;
-    if (text_width(F_REG, size, p->value) > available) size = 38;
-    text_draw_clip(F_REG, size, x + pad, y + (expanded ? 138 : (h - 48) / 2) - size / 2,
-                   available, ink, AL_LEFT, p->value);
-    if (hours) {
-        fill_rect(x + w - 166, y + 84, 1, 108, color_alpha(C_TEXT2, .55f));
-        for (int j = 0; j < 3; j++)
-            text_draw_clip(F_REG, 26, x + w - 28, y + 82 + 37 * j, 126, C_TEXT, AL_RIGHT, p->next[j]);
+    bool logo = (a->flags & APP_ROW_LOGOS) || !strcmp(a->id, "radio"); /* a channel logo is not a photograph */
+    fill_rrect(x, y, w, h, r, color_alpha(RGB(48, 30, 42), alpha));
+    if (*p->image && !logo && img_draw_cover(img_get(p->image), x, y, w, h, r, alpha)) return;
+    char name[64];
+    if (img_draw_cover(home_art(photo(a, "thumb", name, sizeof name)), x, y, w, h, r, alpha)) return;
+    draw_icon(a->icon, x + w / 2, y + h / 2, h * .46f, ht(.8f * alpha));
+}
+
+static void draw_list(Home *h) {
+    float dim = 1 - .45f * focus_amt("home_panel", h->row == 1);
+    for (int pass = 0; pass < 2; pass++) /* the one in focus last, on top of its neighbours */
+    for (int i = 0; i < n_vis; i++) {
+        const NotaApp *a = vis[i];
+        RowGeo g = row_geo(h, i);
+        if ((g.f > .5f) != (pass == 1) || g.a < .01f) continue;
+        float f = g.f, alpha = g.a * (f > .5f ? 1 : dim);
+        float w = THUMB_W + 36 * f, hh = THUMB_H + 20 * f, x = LIST_X - 8 * f, y = g.cy - hh / 2, r = 9 + 7 * f;
+        if (h->moving && i == h->col) y -= 6 + 3 * sinf(h->wiggle * 6); /* picked up: lifted and bobbing */
+        else if (h->editing && h->row == 0 && i == h->col) x += 2.5f * sinf(h->wiggle * 11); /* can be picked up */
+        draw_thumb(a, x, y, w, hh, r, alpha);
+        if (f > .01f) stroke_rrect(x - 2, y - 2, w + 4, hh + 4, r + 2, 4.5f, color_alpha(HOME_FOCUS, f * alpha));
+        line(f > .5f ? F_SANS_SEMI : F_SANS, 36 + 8 * f, NAME_X + 24 * f, g.cy, PANEL_X - NAME_X - 24 * f - 20, ht(alpha), T(a->name));
+        int nu = !strcmp(a->id, "appstore") ? appcat_updates() : 0;
+        if (nu > 0) { /* updates waiting: a small badge with the count */
+            char nb[8];
+            snprintf(nb, sizeof nb, "%d", nu);
+            float bw = fmaxf(34, text_width(F_SANS_SEMI, 26, nb) + 18);
+            fill_rrect(x + w - bw - 8, y + 8, bw, 34, 17, color_alpha(HOME_FOCUS, alpha));
+            text_draw(F_SANS_SEMI, 26, x + w - bw / 2 - 8, y + 12, hd(alpha), AL_CENTER, nb);
+        }
     }
 }
 
-static void draw_shelf(Home *h, const NotaApp *a) {
-    bool car = carousel();
-    float x = 68, y = car ? 204 : 170;
-    const HomePreview *p = tile_preview(a);
-    if (*p->headline) {
-        text_draw(F_REG, 34, x, y, C_TEXT2, AL_LEFT, T(a->name));
-        text_draw_clip(F_REG, 92, x - 3, y + 48, 1320, C_TEXT, AL_LEFT, p->headline);
-        text_draw_clip(F_REG, 34, x, y + 158, 1280, C_TEXT2, AL_LEFT, p->detail);
+/* "Right now · Electricity price", with an optional sign in front */
+static void panel_label(const char *icon, const char *label, const char *app) {
+    float x = PANEL_X;
+    float w = icon && *icon ? status_icon(icon, x, PANEL_LABEL, 1) : 0;
+    if (w > 0) x += w + 18;
+    char t[240];
+    if (label && *label) snprintf(t, sizeof t, "%s  ·  %s", label, app);
+    else snprintf(t, sizeof t, "%s", app);
+    line(F_SANS, 33, x, PANEL_LABEL, PANEL_X + PANEL_W - x, HOME_TEXT, t);
+}
+static void panel_title(const char *title, const char *aside) {
+    bool more = aside && *aside;
+    float size = 121, room = PANEL_W - (more ? text_width(F_SANS, 36, aside) + 24 : 0);
+    if (room < 500) room = 500;
+    if (text_width(F_SERIF, size, title) > room) size = 96;
+    if (text_width(F_SERIF, size, title) > room) size = 76;
+    float w = text_draw_clip(F_SERIF, size, PANEL_X, PANEL_TITLE - size * .5f, room, HOME_TEXT, AL_LEFT, title);
+    if (more) line(F_SANS, 36, PANEL_X + w + 22, PANEL_TITLE + 17, PANEL_W - w - 22, HOME_TEXT, aside);
+}
+static void panel_bar(float progress, float mark) {
+    if (progress < 0) return;
+    if (progress > 1) progress = 1;
+    fill_rrect(PANEL_X, PANEL_BAR, 520, 12, 6, ht(.33f));
+    if (progress > 0) fill_rrect(PANEL_X, PANEL_BAR, fmaxf(12, 520 * progress), 12, 6, HOME_FOCUS);
+    if (mark > 0 && mark <= 1) fill_rect(PANEL_X + 520 * mark - 1.5f, PANEL_BAR - 7, 3.5f, 26, HOME_TEXT);
+}
+
+/* what the app can continue: a film, an episode, a channel */
+static bool has_items(const Home *h) { return h->n_cont > 0 && h->cont_app && h->cont_app->row_open; }
+static void draw_item(Home *h, const NotaApp *a) {
+    const HomeItem *it = &h->cont[h->col2 < h->n_cont ? h->col2 : 0];
+    bool going = it->progress > 0;
+    panel_label(NULL, a->row_title ? T(a->row_title) : NULL, T(a->name));
+    panel_title(it->title && *it->title ? it->title : T(a->name), NULL);
+    if (going) panel_bar((float)it->progress, -1);
+    float cy = going ? PANEL_LINE : PANEL_BAR + 20, x = PANEL_X;
+    if (it->subtitle && *it->subtitle) x += line(F_SANS, 36, x, cy, 780, HOME_TEXT, it->subtitle) + 50;
+    /* the button: → from the list, OK starts it */
+    const char *l = going ? T("Continue") : T("Play");
+    float f = focus_amt("home_panel", h->row == 1), fc = f < 0 ? 0 : f > 1 ? 1 : f;
+    float tw = text_width(F_SANS_SEMI, 32, l), w = tw + 82, bh = 46;
+    Color ink = RGB(26, 13, 18);
+    if (fc > .01f) stroke_rrect(x - 6, cy - bh / 2 - 6, w + 12, bh + 12, bh / 2 + 6, 3.5f, color_alpha(HOME_FOCUS, fc));
+    fill_rrect(x, cy - bh / 2, w, bh, bh / 2, color_mix(RGB(255, 238, 219), HOME_FOCUS, fc));
+    fill_tri(x + 26, cy - 11, x + 45, cy, x + 26, cy + 11, ink);
+    line(F_SANS_SEMI, 32, x + 58, cy, tw + 4, ink, l);
+    if (h->row == 1 && h->n_cont > 1) { /* ← → through what you can continue */
+        char n[32];
+        snprintf(n, sizeof n, "%d / %d", h->col2 + 1, h->n_cont);
+        line(F_SANS, 32, x + w + 34, cy, 200, ht(.8f), n);
+    }
+}
+
+static void draw_panel_right(Home *h, const NotaApp *a) {
+    PreviewSlot *slot = preview_for(a);
+    if (slot && slot->panel_ok) {
+        const HomePanel *p = &slot->panel;
+        panel_label(p->icon, p->label, T(a->name));
+        panel_title(p->title, p->aside);
+        if (slot->chart) { slot->chart(PANEL_X, 882, 758, 106); return; }
+        panel_bar(p->progress, p->mark);
+        float x = PANEL_X, cy = p->progress < 0 ? PANEL_BAR + 12 : PANEL_LINE;
+        if (*p->left) x += line(F_SANS, 36, x, cy, 700, HOME_TEXT, p->left) + 50;
+        if (*p->right) line(F_SANS, 36, x, cy, PANEL_X + PANEL_W - x, HOME_TEXT, p->right);
         return;
     }
-    if (a->draw_shelf && a->draw_shelf(x, y)) return; /* the app's own (e.g. what is playing in Music) */
-    /* No live summary yet. Keep the description useful before sign-in. */
-    text_draw_clip(F_REG, 88, x - 3, y + 16, 1350, C_TEXT, AL_LEFT, T(a->name));
-    text_draw_wrap(F_REG, 34, x, y + 122, 1100, 2, 42, C_TEXT2, T(a->desc));
+    if (has_items(h) && h->cont_app == a) { draw_item(h, a); return; }
+    const HomePreview *p = tile_preview(a);
+    if (*p->headline || *p->value) { /* an app from before app_set_panel */
+        panel_label(NULL, NULL, T(a->name));
+        panel_title(*p->headline ? p->headline : p->value, NULL);
+        line(F_SANS, 36, PANEL_X, PANEL_BAR + 12, PANEL_W, HOME_TEXT, p->detail);
+        return;
+    }
+    if (a->draw_shelf && a->draw_shelf(PANEL_X, 742)) return; /* the app's own (what is playing in Music) */
+    /* Nothing to tell yet. Keep the description useful before sign-in. */
+    panel_title(T(a->name), NULL);
+    char info[160];
+    const char *text = T(a->desc);
+    int nu = !strcmp(a->id, "appstore") ? appcat_updates() : 0;
     if (!strcmp(a->id, "settings")) {
-        char info[160];
         const char *ip = app_ip();
         snprintf(info, sizeof info, "NotaTV %s   ·   %s", TV_VERSION, ip[0] ? ip : T("No network connection"));
-        text_draw(F_REG, 26, x, y + 222, C_TEXT3, AL_LEFT, info);
+        text = info;
+    } else if (nu > 0) {
+        snprintf(info, sizeof info, nu == 1 ? T("1 app has an update") : T("%d apps have an update"), nu);
+        text = info;
     }
-    int nu = !strcmp(a->id, "appstore") ? appcat_updates() : 0;
-    if (nu > 0) {
-        char t[96];
-        snprintf(t, sizeof t, nu == 1 ? T("1 app has an update") : T("%d apps have an update"), nu);
-        text_draw(F_SEMI, 26, x, y + 222, C_ACCENT, AL_LEFT, t);
-    }
+    text_draw_wrap(F_SANS, 36, PANEL_X, PANEL_BAR - 6, 1000, 2, 44, HOME_TEXT, text);
 }
 
-static void home_draw(Screen *s) {
-    Home *h = s->st;
-    if (!n_vis) { draw_background(); draw_topbar("NotaTV"); return; }
-    const NotaApp *focus_app = vis[h->col], *fa = focus_app;
-    /* top shelf: Plex/YouTube show what you can continue (follows the choice in the row) */
-    char want[512] = "";
-    HomeItem *shelf_it = NULL;
-    if ((h->cont_app == focus_app || h->row) && h->n_cont && !h->cont_app->draw_shelf) {
-        shelf_it = &h->cont[h->row == 1 && h->col2 < h->n_cont ? h->col2 : 0];
-        if (shelf_it->image && strlen(shelf_it->image) < sizeof want) snprintf(want, sizeof want, "%s", shelf_it->image);
-    }
-    const HomePreview *p = tile_preview(fa);
-    if (!shelf_it && !want[0] && *p->image && !(fa->flags & APP_ROW_LOGOS) && strcmp(fa->id, "radio"))
-        snprintf(want, sizeof want, "%s", p->image);
-    const char *fallback = scene(fa->id);
-    if (!fallback || !strcmp(fa->id, "weather")) fallback = "coast";
-    if (!want[0]) snprintf(want, sizeof want, "%s/home/%s.jpg", asset_dir(), fallback);
-    /* Let quick key repeats pass without opening a new backdrop for each tile. */
+/* the line at the top right: car, price, weather and the clock, on one baseline. The number of the app in focus is
+   left out, it is large at the bottom right */
+static void draw_status(const NotaApp *focus_app) {
+    const float cy = 74;
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char clk[16];
+    strftime(clk, sizeof clk, "%H:%M", &tm);
+    float x = UI_W - 47 - text_width(F_SANS, 34, clk);
+    line(F_SANS, 34, x, cy, 200, HOME_TEXT, clk);
+    bool any = false;
+    float left = x - 34;
+    for (int k = 0; k < N_STATUS; k++)
+        for (int i = 0; i < n_vis; i++) {
+            PreviewSlot *slot = preview_for(vis[i]);
+            if (!slot || !slot->panel_ok || !*slot->panel.status || strcmp(slot->panel.icon, status_icons[k].name)) continue;
+            if (vis[i] == focus_app) continue;
+            if (!any) { fill_rect(left, cy - 15, 1.5f, 31, ht(.6f)); any = true; }
+            float tw = text_width(F_SANS, 34, slot->panel.status);
+            left -= 37 + tw;
+            line(F_SANS, 34, left, cy, tw + 4, HOME_TEXT, slot->panel.status);
+            left -= 13 + status_icons[k].w;
+            status_icon(status_icons[k].name, left, cy, 1);
+        }
+    if (!app_ip()[0]) { left -= 60; draw_icon(ICON_WIFI, left + 17, cy, 34, C_DANGER); } /* only without a network */
+    home_overlay_limit(370, left - 30);
+}
+
+/* the photograph, with shadow where the texts are: they must be readable on a white poster too */
+static void draw_backdrop(Home *h, const NotaApp *a) {
+    char want[512] = "", name[64];
+    const char *fallback = photo(a, "bg", name, sizeof name);
+    bool logo = (a->flags & APP_ROW_LOGOS) || !strcmp(a->id, "radio");
+    const HomePreview *p = tile_preview(a);
+    const char *image = has_items(h) && h->cont_app == a ? h->cont[h->col2 < h->n_cont ? h->col2 : 0].image : p->image;
+    if (!logo && image && *image && strlen(image) < sizeof want) snprintf(want, sizeof want, "%s", image);
+    else snprintf(want, sizeof want, "%s/home/%s.jpg", asset_dir(), fallback);
+    /* Let quick key repeats pass without opening a new backdrop for each app. */
     if (strcmp(want, h->pend_url)) { snprintf(h->pend_url, sizeof h->pend_url, "%s", want); h->pend_t = app_time(); }
     if (!h->bg_url[0] || (strcmp(want, h->bg_url) && app_time() - h->pend_t >= .15)) {
         snprintf(h->prev_url, sizeof h->prev_url, "%s", h->bg_url);
         snprintf(h->bg_url, sizeof h->bg_url, "%s", want);
         h->bg_fade = 0;
     }
-    bool car = carousel();
-    float top_h = car ? 774 : 554;
-    Image *ni = img_get(h->bg_url);
-    if (img_state(ni) == IMG_FAILED) ni = home_art(fallback);
-    bool ready = img_state(ni) == IMG_READY;
+    Image *im = img_get(h->bg_url);
+    if (img_state(im) == IMG_FAILED) im = home_art(fallback);
+    bool ready = img_state(im) == IMG_READY;
     if (!ready) h->bg_fade = 0;
     float fade = h->bg_fade;
     if (!h->bgl) { h->bgl = layer_new(UI_W, UI_H); layer_set_opaque(h->bgl, true); }
     char key[600];
-    snprintf(key, sizeof key, "%s|%d|%s|%d", h->bg_url, ready, fa->id, car);
+    snprintf(key, sizeof key, "%s|%d", h->bg_url, ready);
     bool settled = fade > .995f && h->bgl_fade > .995f;
     if ((!layer_valid(h->bgl) || strcmp(key, h->bgl_key) || !settled) && layer_begin(h->bgl)) {
-        draw_background();
-        if (fade < .995f && h->prev_url[0])
-            img_draw_cover(img_get(h->prev_url), 0, 0, UI_W, top_h, 0, 1);
-        bool drawn = img_draw_cover(ni, 0, 0, UI_W, top_h, 0, fade);
-        /* Keep the title legible even on white posters. The coast has a dark sky already. */
-        bool weather = !strcmp(fa->id, "weather");
-        if (weather) fill_hgrad(0, 0, 780, top_h, C_BG, bg_fade(0));
-        else {
-            fill_hgrad(0, 0, 1150, top_h, C_BG, bg_fade(.66f));
-            fill_hgrad(1150, 0, 700, top_h, bg_fade(.66f), bg_fade(0));
-        }
-        fill_vgrad(0, 0, UI_W, 185, bg_fade(.55f), bg_fade(0));
-        fill_vgrad(0, top_h - 172, UI_W, 172, bg_fade(0), C_BG);
-        fill_rect(0, top_h, UI_W, UI_H - top_h, C_BG);
+        fill_rect(0, 0, UI_W, UI_H, HOME_DARK);
+        if (fade < .995f && h->prev_url[0]) img_draw_cover(img_get(h->prev_url), 0, 0, UI_W, UI_H, 0, 1);
+        bool drawn = img_draw_cover(im, 0, 0, UI_W, UI_H, 0, fade);
+        fill_hgrad(0, 0, 326, UI_H, hd(.94f), hd(.82f));
+        fill_hgrad(326, 0, 500, UI_H, hd(.82f), hd(0));
+        fill_vgrad(0, 640, UI_W, UI_H - 640, hd(0), hd(.84f));
+        fill_vgrad(0, 0, UI_W, 170, hd(.6f), hd(0));
         layer_end(h->bgl);
         snprintf(h->bgl_key, sizeof h->bgl_key, "%s", key);
         h->bgl_fade = drawn ? fade : 0;
     }
     if (layer_valid(h->bgl)) layer_draw(h->bgl, 0, 0, 1);
-    else draw_background();
-    draw_topbar("NotaTV");
-    home_overlay_limit(370);
-    const char *ip = app_ip();
-    if (!ip[0]) draw_icon(ICON_WIFI, UI_W - 330, 82, 34, C_DANGER); /* only when there is no network */
-    { /* the button for the control center by the clock: ↑ from the first row of apps */
-        float f = focus_amt("home_cc", h->on_edit && !h->editing), fc = f < 0 ? 0 : f > 1 ? 1 : f;
-        float cx = UI_W - 250, cy = 79, r = 29 * (1 + 0.06f * f);
-        if (fc > 0.01f) draw_shadow(cx - r, cy - r, 2 * r, 2 * r, r, 16, fc);
-        fill_circle(cx, cy, r, color_mix(bg_fade(.60f), C_FOCUS, fc));
-        Color g = color_mix(C_TEXT, C_INK, fc); /* two sliders */
-        fill_rrect(cx - 14, cy - 8.5f, 28, 3, 1.5f, g);
-        fill_rrect(cx - 14, cy + 5.5f, 28, 3, 1.5f, g);
-        fill_circle(cx + 6, cy - 7, 5.5f, g);
-        fill_circle(cx - 6, cy + 7, 5.5f, g);
-    }
-    if (h->editing && !h->moving) { /* "Done", reached with ↑ from the first row of apps */
-        const char *l = T("Done");
-        float right = carousel() ? UI_W - MARGIN : MARGIN + grid_cols() * (TILE_W + TILE_GAP) - TILE_GAP; /* over the apps' right edge */
-        float w = text_width(F_SEMI, 24, l) + 48, bx = right - w, by = car ? apps_top() - 78 - home_shift(h) : APPS_Y - 66; /* grid: in the banner's corner */
-        if (!car) fill_rrect(bx, by, w, 50, 25, bg_fade(.85f)); /* readable on top of the banner's image */
-        draw_chips(bx, by, &l, 1, h->on_edit ? 0 : -1);
-        text_draw(F_REG, 22, bx - 24, by + 12, C_TEXT2, AL_RIGHT,
-                      h->row == 1 ? T("OK removes it from the row  ·  Back: done") : T("OK picks up the app to move it  ·  Back: done"));
-    }
-
-    float shift = home_shift(h);
-    float shelf_bottom = car ? apps_top() - 20 - shift : FADE_T; /* nothing from the banner reaches the rows */
-    clip_push(0, 150, UI_W, shelf_bottom > 150 ? shelf_bottom - 150 : 0);
-    bool shelf_vis = h->row_anim < 0.2f; /* the row below the apps scrolls up over the top */
-    if (shelf_vis && shelf_it) { /* big image behind: the title of what you can continue */
-        float x = 68, y = car ? 210 : 160;
-        text_draw(F_BOLD, 24, x, y, C_TEXT2, AL_LEFT,
-                  T(fa->shelf_label ? fa->shelf_label : fa->name));
-        int tl = text_draw_wrap(F_BOLD, 60, x, y + 40, 1100, 2, 70, C_TEXT, shelf_it->title ? shelf_it->title : "");
-        float sy = y + 40 + tl * 70 + 10;
-        if (shelf_it->subtitle) { text_draw_clip(F_REG, 30, x, sy, 1100, C_TEXT2, AL_LEFT, shelf_it->subtitle); sy += 50; }
-        if (shelf_it->progress > 0) {
-            fill_rrect(x, sy + 6, 420, 6, 3, RGBA(255, 255, 255, 60));
-            fill_rrect(x, sy + 6, 420 * (float)shelf_it->progress, 6, 3, C_TEXT);
-        }
-    } else if (shelf_vis) draw_shelf(h, focus_app);
-    clip_pop();
-
-    /* At rest the previous row ends 20 px above the grid. Keep that strip clear. */
-    float grid_clip = h->grid_anim > 1 ? APPS_Y - 18 : FADE_T;
-    if (!car) clip_push(0, grid_clip, UI_W, UI_H - grid_clip);
-    int focus_i = -1; /* the focused tile is drawn last, on top of its neighbours */
-    for (int pass = 0; pass < 2; pass++)
-    for (int i = 0; i < n_vis; i++) {
-        const NotaApp *a = vis[i];
-        float f = h->foc[i].x, fc = f < 0 ? 0 : f > 1 ? 1 : f;
-        bool top = fc > 0.02f && (focus_i < 0 || focus_i == i);
-        if (pass == 0 && top) { focus_i = i; continue; }
-        if (pass == 1 && i != focus_i) continue;
-        TileGeo tg = tile_geo(h, i);
-        if (tg.cy - tg.h > UI_H || tg.cy + tg.h + 60 < (car ? 0 : FADE_T) || tg.cx + tg.w / 2 < 0 || tg.cx - tg.w / 2 > UI_W) continue;
-        float w = tg.w, hh = tg.h, cx = tg.cx, cy = tg.cy;
-        float x = cx - w / 2, y = cy - hh / 2;
-        bool mv = h->moving && i == h->col;
-        if (mv) y -= 10 + 4 * sinf(h->wiggle * 6); /* picked up: lifted and bobbing */
-        bool ready = h->editing && !h->moving && !h->on_edit && h->row == 0 && i == h->col; /* edit mode: this one can be picked up */
-        if (ready) x += 2.5f * sinf(h->wiggle * 11); /* a small shake */
-        draw_tile(a, x, y, w, hh, fc, car);
-        if (mv) stroke_rrect(x - 5, y - 5, w + 10, hh + 10, TILE_R + 5, 3, C_ACCENT);
-        else if (ready) stroke_rrect(x - 5, y - 5, w + 10, hh + 10, TILE_R + 5, 3, color_alpha(C_ACCENT, 0.55f + 0.4f * sinf(h->wiggle * 4)));
-        if (!strcmp(a->id, "appstore") && appcat_updates() > 0) { /* updates waiting: a small badge with the count */
-            char nb[8];
-            snprintf(nb, sizeof nb, "%d", appcat_updates());
-            float bs = 40, bx = x + w - bs * 0.7f, by = y - bs * 0.3f;
-            float bw = bs + (strlen(nb) > 1 ? text_width(F_BOLD, 24, nb) - 14 : 0);
-            fill_rrect(bx - (bw - bs) / 2, by, bw, bs, bs / 2, C_ACCENT);
-            text_draw(F_BOLD, 24, bx + bs / 2, by + 7, C_INK, AL_CENTER, nb);
-        }
-    }
-    if (!car) clip_pop();
-
-    if (h->moving) {
-        text_draw(F_REG, 26, UI_W / 2, car ? UI_H - 70 : APPS_Y - 70, C_TEXT, AL_CENTER, T("Move with the arrows · OK when you are done"));
-        return;
-    }
-    if (home_rows() && h->n_cont > 0) {
-        /* carousel: under the names of the big tiles; it peeks in at the bottom until you move down to it */
-        float ry = CONT_Y - shift;
-        text_draw(F_SEMI, 30, MARGIN, ry - 48, h->row == 1 ? C_TEXT : C_TEXT2, AL_LEFT, cont_title(h->cont_app));
-        clip_push(0, ry - 20, UI_W, 420);
-        float iw = 420, ih = 236, gap2 = 32;
-        for (int i = 0; i < h->n_cont; i++) {
-            HomeItem *it = &h->cont[i];
-            float x = MARGIN + i * (iw + gap2) - h->sx2, y = ry;
-            if (x > UI_W || x + iw < 0) continue;
-            bool f = h->row == 1 && h->col2 == i;
-            float fs = i < 64 ? h->foc2[i].x : (f ? 1 : 0), fc = fs < 0 ? 0 : fs > 1 ? 1 : fs;
-            float sc = 1 + 0.07f * fs;
-            float w = iw * sc, hh = ih * sc;
-            float xx = x - (w - iw) / 2, yy = y - (hh - ih) / 2 - 4 * fs;
-            focus_under(xx, yy, w, hh, 18, fc);
-            bool logo = h->cont_app && (h->cont_app->flags & APP_ROW_LOGOS); /* channel logos: cleaned, on the dark card */
-            fill_rrect(xx, yy, w, hh, 18, logo ? color_mix(C_SURFACE, C_SURFACE2, fc) : C_SURFACE);
-            Image *im = logo ? img_get_logo(it->image) : img_get(it->image);
-            if (logo ? !img_draw(im, xx + w * 0.2f, yy + hh * 0.16f, w * 0.6f, hh * 0.42f, 12, 1) : !img_draw_cover(im, xx, yy, w, hh, 18, 1)) {
-                /* no logo (none, still loading or not readable): the name on a logo card, otherwise the app's icon */
-                if (logo && it->title && *it->title)
-                    text_draw_wrap(F_BOLD, 34, xx + 28, yy + hh / 2 - 44, w - 56, 2, 42, C_TEXT2, it->title);
-                else draw_icon(h->cont_app ? h->cont_app->icon : ICON_TV, xx + w / 2, yy + hh / 2 - 20, 70, C_TEXT3);
-            }
-            if (it->progress > 0) {
-                fill_rrect(xx + 14, yy + hh - 16, w - 28, 6, 3, RGBA(0, 0, 0, 150));
-                fill_rrect(xx + 14, yy + hh - 16, (w - 28) * (float)it->progress, 6, 3, C_TEXT);
-            }
-            if (!logo && fc < 0.99f) fill_rrect(xx, yy, w, hh, 18, RGBA(0, 0, 0, (uint8_t)(70 * (1 - fc)))); /* only the focused one is bright */
-            stroke_rrect(xx, yy, w, hh, 18, 1.5f, RGBA(255, 255, 255, (uint8_t)(18 + 40 * fc)));
-            focus_over(xx, yy, w, hh, 18, fc);
-            /* title under the tile (like in Plex) - no text on the image */
-            text_draw_clip(F_SEMI, 25, x, y + ih + 16, iw, f ? C_TEXT : C_TEXT2, AL_LEFT, it->title ? it->title : "");
-            if (it->subtitle) text_draw_clip(F_REG, 22, x, y + ih + 48, iw, C_TEXT3, AL_LEFT, it->subtitle);
-        }
-        clip_pop();
-    }
+    else fill_rect(0, 0, UI_W, UI_H, HOME_DARK);
 }
 
-/* Green on an item in the row below the apps: remove it from the row (until it is watched again) */
+static void home_draw(Screen *s) {
+    Home *h = s->st;
+    if (!n_vis) { draw_background(); draw_topbar("NotaTV"); home_overlay_limit(370, UI_W - 220); return; }
+    const NotaApp *a = vis[h->col];
+    draw_backdrop(h, a);
+    glyph("brand", 82, 79, 71, 50.5f, 1);
+    text_draw(F_SERIF, 45, 116, 53, HOME_TEXT, AL_CENTER, "n");
+    line(F_SANS, 50, 175, 79, 300, HOME_TEXT, "NotaTV");
+    draw_status(a);
+    draw_list(h);
+    if (h->moving || (h->editing && h->row == 0)) {
+        panel_title(T(a->name), NULL);
+        line(F_SANS, 36, PANEL_X, PANEL_BAR + 12, PANEL_W, HOME_TEXT,
+             h->moving ? T("Move with the arrows · OK when you are done") : T("OK picks up the app to move it  ·  Back: done"));
+        return;
+    }
+    draw_panel_right(h, a);
+    if (h->editing) line(F_SANS, 32, PANEL_X, 1022, PANEL_W, ht(.85f), T("OK removes it from the row  ·  Back: done"));
+}
+
+/* Green on an item at the right: remove it (until it is watched again) */
 static Home *rm_home;
 static HomeItem rm_item;
 static char rm_app[32];
@@ -761,7 +657,7 @@ static void remove_cb(void *ud, bool yes) {
     if (yes && rm_home) {
         hid_add(rm_app, &rm_item, rm_idx);
         free_continue(rm_home); /* collected again without it */
-        refresh_previews(rm_home);
+        refresh_previews();
         collect_continue(rm_home);
         rm_home->bg_url[0] = rm_home->prev_url[0] = 0;
     }
@@ -785,99 +681,85 @@ static void remove_ask(Home *h) {
     confirm_open(title, T("It comes back by itself when you watch it again."), T("Remove"), T("Cancel"), remove_cb, NULL);
 }
 
+/* one step in the list; a long one goes round */
+static int list_step(const Home *h, int by) {
+    int to = h->col + by;
+    if (list_wraps()) return (to + n_vis) % n_vis;
+    return to < 0 ? 0 : to >= n_vis ? n_vis - 1 : to;
+}
+
 static bool home_input(Screen *s, const InputEvent *ev) {
     Home *h = s->st;
-    if (h->on_edit) { /* the "Edit home screen" button has focus */
-        switch (ev->a) {
-        case A_OK:
-            if (ev->repeat) return true;
-            h->on_edit = false;
-            if (h->editing) h->editing = false;
-            else quick_open();
-            return true;
-        case A_DOWN: case A_BACK: h->on_edit = false; return true;
-        case A_HOME: h->on_edit = h->editing = false; return true;
-        case A_LEFT: case A_RIGHT: case A_UP: return true;
-        default: break;
-        }
+    if (!n_vis) { /* no app on the home screen */
+        if (ev->a == A_MENU) power_menu_open();
+        return ev->a == A_MENU || ev->a == A_OK || ev->a == A_BACK || ev->a == A_HOME;
     }
-    if (h->moving) { /* move mode: the arrows move the tile, OK/Back/Home put it down */
-        int cols = grid_cols(), to = h->col;
+    if (h->moving) { /* move mode: ↑ ↓ move the app, OK/Back/Home put it down */
         switch (ev->a) {
-        case A_LEFT: to = h->col - 1; break;
-        case A_RIGHT: to = h->col + 1; break;
-        case A_UP: if (h->col >= cols) to = h->col - cols; break;
-        case A_DOWN: if (h->col / cols + 1 < grid_rows()) to = h->col + cols < n_vis ? h->col + cols : n_vis - 1; break;
+        case A_UP: case A_DOWN: {
+            int to = list_step(h, ev->a == A_UP ? -1 : 1);
+            move_tile(h->col, to);
+            h->col = to;
+            return true;
+        }
         case A_OK: case A_INFO: case A_BACK: case A_HOME:
             h->moving = false;
             save_order();
             return true;
-        case A_MENU: return true;
+        case A_LEFT: case A_RIGHT: case A_MENU: return true;
         default: return false;
         }
-        if (to >= 0 && to < n_vis && to != h->col) {
-            move_tile(h->col, to);
-            Spring f = h->foc[h->col]; h->foc[h->col] = h->foc[to]; h->foc[to] = f; /* the focus glow moves with it */
-            h->col = to;
-        }
+    }
+    bool panel = h->row == 1 && has_items(h) && h->col2 < h->n_cont;
+    switch (ev->a) {
+    case A_UP: case A_DOWN:
+        h->row = 0;
+        h->col = list_step(h, ev->a == A_UP ? -1 : 1);
+        return true;
+    case A_RIGHT: {
+        PreviewSlot *slot = preview_for(vis[h->col]);
+        if (panel) { if (h->col2 < h->n_cont - 1) h->col2++; }
+        else if (has_items(h) && h->cont_app == vis[h->col] && !(slot && slot->panel_ok)) { h->row = 1; h->col2 = 0; }
         return true;
     }
-    switch (ev->a) {
     case A_LEFT:
-        if (h->row == 0) { h->col = n_vis ? (h->col + n_vis - 1) % n_vis : 0; h->keep_row = false; }
-        else if (h->col2 > 0) h->col2--;
-        return true;
-    case A_RIGHT:
-        if (h->row == 0) { h->col = n_vis ? (h->col + 1) % n_vis : 0; h->keep_row = false; }
-        else if (h->col2 < h->n_cont - 1) h->col2++;
-        return true;
-    case A_DOWN:
-        if (h->row == 0) {
-            int cols = grid_cols();
-            if (h->col / cols + 1 < grid_rows()) { h->col = h->col + cols < n_vis ? h->col + cols : n_vis - 1; h->keep_row = true; }
-            else if (home_rows() && h->n_cont > 0) h->row = 1;
-        }
-        return true;
-    case A_UP:
-        if (h->row == 1) h->row = 0;
-        else if (h->col >= grid_cols()) { h->col -= grid_cols(); h->keep_row = false; }
-        else h->on_edit = true;
+        if (panel && h->col2 > 0) h->col2--;
+        else if (h->row == 1) h->row = 0;
+        else if (!h->editing && !ev->repeat) quick_open(); /* the control center */
         return true;
     case A_OK:
         if (h->editing) { /* edit mode: pick up the app / remove the item instead of opening it */
             if (ev->repeat) return true;
-            if (h->row == 0 && n_vis > 1) { h->moving = true; h->wiggle = 0; }
-            else if (h->row == 1 && h->col2 < h->n_cont && h->cont_app) remove_ask(h);
+            if (panel) remove_ask(h);
+            else if (n_vis > 1) { h->moving = true; h->wiggle = 0; }
             return true;
         }
-        if (h->row == 0 && !n_vis) return true; /* no app on the home screen */
-        if (h->row == 0) {
-            /* the app grows out of its tile (and shrinks back into it on Back) */
-            TileGeo tg = tile_geo(h, h->col);
-            app_set_origin(tg.cx - tg.w / 2, tg.cy - tg.h / 2, tg.w, tg.h, tg.r);
+        if (panel) {
+            app_set_origin(PANEL_X, PANEL_BAR + 32, 240, 46, 23);
+            stats_app_enter(h->cont_app->id);
+            h->cont_app->row_open(&h->cont[h->col2], h->col2);
+        } else {
+            /* the app grows out of its picture (and shrinks back into it on Back) */
+            RowGeo g = row_geo(h, h->col);
+            app_set_origin(LIST_X - 8, g.cy - (THUMB_H + 20) / 2, THUMB_W + 36, THUMB_H + 20, 16);
             Screen *sc2 = vis[h->col]->open ? vis[h->col]->open() : NULL;
             if (sc2) stats_app_enter(vis[h->col]->id);
             if (sc2) app_push(sc2);
-        } else if (h->col2 < h->n_cont && h->cont_app && h->cont_app->row_open) {
-            float iw = 420, ih = 236, sc = 1.07f;
-            float x = MARGIN + h->col2 * (iw + 32) - h->sx2, y = CONT_Y - home_shift(h);
-            app_set_origin(x - iw * (sc - 1) / 2, y - ih * (sc - 1) / 2 - 4, iw * sc, ih * sc, 18);
-            stats_app_enter(h->cont_app->id);
-            h->cont_app->row_open(&h->cont[h->col2], h->col2);
         }
         return true;
-    case A_INFO: /* green: pick up the tile to move it (LG CEC has no real "held OK", see STATUS) */
-        if (h->row == 0 && n_vis > 1 && !ev->repeat) { h->moving = true; h->wiggle = 0; }
-        else if (h->row == 1 && h->col2 < h->n_cont && h->cont_app && !ev->repeat) remove_ask(h);
+    case A_INFO: /* green: pick up the app to move it (LG CEC has no real "held OK", see STATUS) */
+        if (ev->repeat) return true;
+        if (panel) remove_ask(h);
+        else if (n_vis > 1) { h->moving = true; h->row = 0; h->wiggle = 0; }
         return true;
     case A_MENU:
         power_menu_open();
         return true;
     case A_BACK: case A_HOME:
         if (h->editing) { h->editing = false; if (ev->a == A_BACK) return true; }
+        if (h->row == 1 && ev->a == A_BACK) { h->row = 0; return true; }
         h->row = 0;
         h->col = 0;
-        h->keep_row = false;
         return true;
     default:
         return false;
@@ -885,7 +767,7 @@ static bool home_input(Screen *s, const InputEvent *ev) {
 }
 
 static Home *home_st;
-void home_begin_edit(void) { if (home_st) { home_st->editing = true; home_st->on_edit = false; } }
+void home_begin_edit(void) { if (home_st) home_st->editing = true; }
 
 Screen *home_screen(void) {
     Screen *s = calloc(1, sizeof *s);

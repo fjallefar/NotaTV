@@ -113,7 +113,9 @@ double input_last_activity(void);
 void input_touch(void); /* counts as a key press (activity) - e.g. after game streaming, where tvmoon had the input */
 
 /* ---------- Grafik ---------- */
-typedef enum { F_REG, F_SEMI, F_BOLD, F_COUNT } FontId;
+typedef enum { F_REG, F_SEMI, F_BOLD,
+    F_SANS, F_SANS_SEMI, F_SERIF, /* the home screen's own; for apps only in a HomeChartFn */
+    F_COUNT } FontId;
 typedef enum { AL_LEFT, AL_CENTER, AL_RIGHT } Align;
 
 bool gfx_init(SDL_Renderer *r, int out_w, int out_h);
@@ -469,6 +471,26 @@ typedef struct {
 typedef void (*HomePreviewFn)(HomePreview *out);
 NOTA_NEW void app_set_preview(const char *id, HomePreviewFn fn);
 
+/* What the home screen tells at the bottom right when the app is in focus, and the app's number at the top. The home
+   screen draws the texts, so every app looks the same. Filled on the UI thread with stored data only, no I/O.
+   false = nothing to tell (not signed in, no data yet): the app's name and description are shown. */
+typedef struct {
+    char icon[16];             /* "car", "bolt" or "cloud" (assets/home/icon-<name>.png), "" = none */
+    char status[24];           /* at the top: "78 %". "" = not shown there */
+    char label[96];            /* small, above the title: "Right now" (the app's name follows) */
+    char title[160], aside[160]; /* large: "1.36 kr", and small next to it */
+    float progress, mark;      /* a bar under the title, 0..1, and a mark on it; less than 0 = none (preset) */
+    char left[96], right[96];  /* the line under the bar */
+} HomePanel;
+typedef bool (*HomePanelFn)(HomePanel *out);
+/* the app's own small chart where the bar and the line are, drawn straight on the photograph. NULL = the bar.
+   Use F_SANS and F_SANS_SEMI, HOME_TEXT and HOME_FOCUS there */
+typedef void (*HomeChartFn)(float x, float y, float w, float h);
+NOTA_NEW void app_set_panel(const char *id, HomePanelFn fill, HomeChartFn chart);
+#define HOME_TEXT RGB(253, 243, 234)
+#define HOME_FOCUS RGB(255, 148, 102)
+#define HOME_DARK RGB(18, 6, 15)
+
 typedef struct HomeItem HomeItem;
 enum {
     APP_SYSTEM = 1,      /* part of the system: always installed, not in the App Store (Settings, App Store) */
@@ -628,7 +650,6 @@ NOTA_NEW void focus_under(float x, float y, float w, float h, float r, float f);
 NOTA_NEW void focus_over(float x, float y, float w, float h, float r, float f);
 NOTA_NEW void draw_selection(float x, float y, float w, float h, float alpha);
 NOTA_NEW void draw_brand(float x, float y, float scale, float alpha);
-NOTA_NEW void draw_layout_sample(float x, float y, float w, float h, bool carousel, float focus, float alpha);
 NOTA_NEW Image *home_art(const char *name);
 void draw_background(void);
 void draw_topbar(const char *title);

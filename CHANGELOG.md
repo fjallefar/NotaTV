@@ -21,6 +21,15 @@ the player controls and the phone remote.
 Update your apps in the App Store for the new tile previews in Weather, Electricity price, Music,
 Radio, Tesla and Home Assistant. Availability depends on sign-in and data from each service.
 
+### App Store updates 2026-12-22
+
+These updates shipped separately after 1.0.43. Choose **App Store → Update all** to install them.
+
+- **Plex 1.0.15** keeps the selected title in view in long libraries and search results. After playback,
+  the list returns directly to your selection.
+- **Games 1.0.9** scrolls long lists of games and PCs to keep the selected row visible.
+- **Tesla 1.0.6** scrolls the TeslaMate server list so you can reach the manual address option at the end.
+
 ## 1.0.42
 
 > **In short:** Many fixes - AirPlay no longer freezes the box, pictures come back after a network failure, and safer undo of updates.

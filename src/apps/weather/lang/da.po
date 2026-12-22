@@ -145,8 +145,11 @@ msgstr "%s og skyet"
 msgid "Rain from %s"
 msgstr "Regn fra kl. %s"
 
-msgid "Forecast on the new home screen"
-msgstr "Vejrudsigt på den nye forside"
+msgid "Feels like %s"
+msgstr "Føles som %s"
 
-msgid "See the next three hours when you select Weather in the carousel"
-msgstr "Se de næste tre timer, når du vælger Vejr i karrusellen"
+msgid "Forecast for the new home screen"
+msgstr "Vejrudsigt til den nye forside"
+
+msgid "Select the app to see the weather now and the next hours"
+msgstr "Vælg appen for at se vejret nu og de næste timer"

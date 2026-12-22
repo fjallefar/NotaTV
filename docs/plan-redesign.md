@@ -1,9 +1,55 @@
 # Plan: redesign "Light in the living room"
 
-Status 2026-12-22 — included in NotaTV 1.0.43 on `main`. Runtime and Raspberry Pi 4 testing are still pending.
+NotaTV 1.0.43 shipped on the stable channel on 2026-12-22. The design below records what shipped.
+The preferred layout for the next revision is **07 · Sidelys**. Concepts 01–09 had appeal, while
+10 was ruled out. The visual style still needs work. The original 1.0.43 decisions below are historical.
+
+The local reference for 07 is `/home/Claude/notatv-design/10-bud/07-sidelys.png`.
+
+## Decided 2026-12-22 for the next revision
+
+- 07 · Sidelys **replaces** both the grid and the carousel: one home screen.
+- The chosen picture is `/home/Claude/notatv-design/sidelys/a-forside.png`. Work with it as it is: full photograph behind
+  everything, small pictures and names in the list, serif title, orange focus and the light **Fortsæt** button.
+- The background follows the app in focus. Elpris, Tesla and similar apps show their information in the same place and style
+  as the film does.
+- **Tried and rejected:** a near-black version with coloured glows, Inter titles and drawn icons (`sidelys/mockup`), and all
+  icon rounds in `icons`, `icons2` and `icons3`.
+- **Status:** written in `ui_home.c`, with panels in Elpris, Tesla and Vejr. The layout choice is gone from Settings and
+  the setup guide. It has not been run or tried on a Raspberry Pi yet.
+- **Pictures:** an app's own content comes first (what you can continue, the album cover). Otherwise its photograph
+  `src/shell/assets/home/bg-<id>.jpg`, with `thumb-<id>.jpg` in the list. An app without them gets `coast.jpg`.
+- **Still missing:** content from TV 2, Peezy, Twitch, Seerr, Flimmer and other apps without a home row, new README screenshots, the changelog entry for the release, and Settings in the new colours if we want that.
+
+## TODO
+
+- [ ] Jeg hader det nye ui
+- [ ] Try the new home screen on the TV: speed on a Raspberry Pi 4, text size from the sofa, long titles, white posters.
+- [x] Explore **07 · Sidelys** with a vertically scrollable app list on the left. Keep the selected
+      app visible as the list moves. Let the right side follow focus with cover art, the last title
+      or episode watched, progress and time remaining. Blend the artwork and type into the background
+      so the list and details read as one screen.
+- [ ] Prototype **returning Home during a film**. Let the film keep playing through the transition
+      to Home and for another 2–3 seconds after the animation finishes. Then pause, hold that frame
+      in the artwork area and offer **Fortsæt** at the exact position shown.
+      - Moving focus through the app list keeps the quick resume available. Opening another app
+        cancels it immediately, even during the delay. Release the player and keep normal watch history.
+      - Check memory use and playback on Raspberry Pi 4. Explore saving the frame and playback
+        position so the app can close. Verify whether resuming from that position is precise enough.
+- [ ] Scale down the entire Settings interface slightly, including titles, menu labels, rows, spacing,
+      previews and the selection bar.
+- [x] Fix the top overlays for TeslaMate, electricity prices and weather. They no longer line up or match
+      visually. Use the same baseline, type size, icon size and spacing, both together and individually.
+- [ ] Review the running interface alongside the original mockups and identify what should change.
+- [ ] Check the [App Store updates](../CHANGELOG.md#app-store-updates-2026-12-22) on a Raspberry Pi 4.
+      In Plex, hold Down past 15 rows, move back up and return from playback. Check that the selected
+      title stays in view. In Games and Tesla, check lists with more than ten entries.
+
+## Design references for 1.0.43
+
 The source references are [grid](../.github/media/home-v4-1-gitter-levende.webp), [carousel](../.github/media/home-v4-3-karrusel.webp), [Picture](../.github/media/settings-v1-a-billede.webp) and [Home screen settings](../.github/media/settings-v1-b-forside.webp).
 
-## Decided
+## Original design decisions
 - **The idea:** light shows where you are. Everything is calm and dimmed, and only the selected thing is lit.
 - **Colours:** petrol green as the base, warm off-white text, lamp yellow only on the selected thing and the light it throws.
 - **Not cartoonish and not an icon pack:** refined and precise, no glossy tiles, no row of identical outline icons.
@@ -19,12 +65,12 @@ The source references are [grid](../.github/media/home-v4-1-gitter-levende.webp)
 - **Logo:** an "n" in a screen.
 - **The new look applies to the whole system**, Settings included, not only to the home screen.
 
-## Settings: the approved look
-The owner loves these two pictures. The code must catch what makes them work, not just their colours. They are kept outside the
-repo, on the development machine: `/home/Claude/notatv-design/settings-v1-a-billede.png` (Picture) and
-`settings-v1-b-forside.png` (Home screen). Open them before writing any code.
+## Settings in 1.0.43
 
-**What makes it work**
+The original Picture and Home screen mockups were favourites during planning. Compare them with the
+running Settings screens, especially the spacing, typography and focus bar.
+
+**Design goals**
 - Much empty space and few things: no boxes, no cards, no panels behind the menu or the list. The text stands straight on the petrol.
 - One lit thing at a time. The lamp-yellow bar with dark text is the only strong colour on the screen, so the eye finds it at once.
 - Large, calm type. The title of the section is by far the biggest, then the rows, then the help text.
@@ -54,9 +100,9 @@ repo, on the development machine: `/home/Claude/notatv-design/settings-v1-a-bill
 The faint sunset in the top right corner and the yellow outline around the chosen layout belong to the look: they tie Settings to
 the home screen. One slip in the pictures not to copy: "Billede" is fainter than the other sections in one of them.
 
-## Home screen: the approved look
-The pictures are in the same folder: `home-v4-1-gitter-levende.png` (grid) and `home-v4-3-karrusel.png` (carousel). The
-background picture that follows the app in focus is part of what the owner likes.
+## Home screen in 1.0.43
+
+Both the grid and the carousel use the v4 mockups. The background follows the app in focus.
 
 **Tried and rejected by the owner, do not go back to it:** `home-v5-a-vejr.png` and `home-v5-b-plex.png`, with a plain petrol
 background, drawn curves instead of pictures and the whole selected app filled with yellow. Also rejected: the cartoonish first
@@ -74,7 +120,7 @@ picture, icons that look like an icon pack, and a loudspeaker as the sign for Ra
 - [x] Shared colours, type and focus light (`gfx.c`, `ui_focus*`, `draw_panel`, `slide_to`)
 - [x] Logo: start-up picture, home screen, screensaver, phone page, README
 - [x] Home screen: grid, carousel, dynamic background, and what it shows when there is nothing to continue
-- [x] Settings: all ten sections, the pages under them and the value pickers, as in "Settings: the approved look"
+- [x] Settings: all ten sections, the pages under them and the value pickers, as in [Settings in 1.0.43](#settings-in-1043)
 - [x] App Store
 - [x] Setup guide
 - [x] Control center, on-screen keyboard, dialogs, sheets, short messages and the update card
@@ -114,7 +160,7 @@ In step 2, app by app:
       Media, Channels
 - [ ] Peezy keeps Plezy's layout, but gets the shared colours, menu and light
 
-## Check before release
+## Pending checks on the TV
 - Text is readable on bright pictures and from the sofa.
 - Moving around is smooth on a Raspberry Pi 4 (the GPU is the limit).
 - English and Danish texts fit, also the long ones.

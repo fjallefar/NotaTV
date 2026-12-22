@@ -26,26 +26,27 @@ run() { # name script [record.mp4]
 
 # home screen: Live TV 0 ... Music 6, Radio 7, Weather 8, Electricity price 9, Games 10, Media 11, App Store 12,
 # Settings 13. Without recording "w:" counts frames at full speed (hundreds per second), so the waits are long.
-R5="k:right;w:5;k:right;w:5;k:right;w:5;k:right;w:5;k:right;w:5"
+# The apps are one list: ↓ and ↑ step through it, ← opens the control center.
+keys() { local i; for ((i = 0; i < $2; i++)); do printf 'k:%s;w:%s;' "$1" "$3"; done; } # key times wait
 run home "w:150;s:a;q"
-run control-center "w:120;k:up;w:20;k:ok;w:600;s:a;q"
-run weather "w:90;k:down;w:5;k:right;w:5;k:ok;w:240;s:a;q"
-run electricity "w:90;k:down;w:5;k:right;w:5;k:right;w:5;k:ok;w:240;s:a;q"
-run radio "w:90;k:down;w:5;k:ok;w:600;s:a;q"
-run drtv "w:90;k:right;w:5;k:right;w:5;k:ok;w:1500;s:a;q"
-run appstore "w:90;k:down;w:5;$R5;w:10;k:ok;w:900;k:down;w:20;k:down;w:20;k:down;w:20;k:down;w:60;s:a;q"
+run control-center "w:120;k:left;w:600;s:a;q"
+run weather "w:90;$(keys down 8 5)w:60;k:ok;w:240;s:a;q"
+run electricity "w:90;$(keys down 9 5)w:60;k:ok;w:240;s:a;q"
+run radio "w:90;$(keys down 7 5)w:60;k:ok;w:600;s:a;q"
+run drtv "w:90;$(keys down 2 5)w:60;k:ok;w:1500;s:a;q"
+run appstore "w:90;$(keys down 12 5)w:60;k:ok;w:900;k:down;w:20;k:down;w:20;k:down;w:20;k:down;w:60;s:a;q"
 for n in home control-center weather electricity radio drtv appstore; do
 	python3 -c "import sys; from PIL import Image; Image.open(sys.argv[1]).convert('RGB').resize((1600, 900), Image.LANCZOS).save(sys.argv[2], 'WEBP', quality=85, method=6)" \
 		"$W/$n/a.png" "$OUT/$n.webp"
 done
 
 # the demo: recorded at 30 fps, here "w:30" is one second
-P="w:60;k:right;w:14;k:right;w:14;k:right;w:16;k:down;w:14;k:left;w:14;k:left;w:20"           # home -> Weather
+P="w:60;$(keys down 8 14)w:10"           # home -> Weather
 P="$P;k:ok;w:90;k:back;w:20"                                                                # Weather
-P="$P;k:right;w:16;k:ok;w:60;k:left;w:7;k:left;w:7;k:left;w:7;k:left;w:25;k:back;w:20"       # Electricity price
-P="$P;k:left;w:10;k:left;w:16;k:ok;w:70;k:down;w:15;k:down;w:30;k:back;w:20"               # Radio
-P="$P;k:up;w:12;k:right;w:12;k:right;w:16;k:ok;w:110;k:down;w:22;k:down;w:40;k:back;w:20"  # DRTV
-P="$P;k:up;w:16;k:ok;w:60;k:back;w:20;q"                                                    # control center
+P="$P;k:down;w:30;k:ok;w:60;k:left;w:7;k:left;w:7;k:left;w:7;k:left;w:25;k:back;w:20"       # Electricity price
+P="$P;$(keys up 2 14)w:16;k:ok;w:70;k:down;w:15;k:down;w:30;k:back;w:20"               # Radio
+P="$P;$(keys up 5 12)w:16;k:ok;w:110;k:down;w:22;k:down;w:40;k:back;w:20"  # DRTV
+P="$P;k:left;w:60;k:back;w:20;q"                                                    # control center
 run demo "$P" "$W/demo-full.mp4"
 ffmpeg -loglevel error -y -i "$W/demo-full.mp4" -vf scale=1280:720:flags=lanczos -c:v libx264 -preset veryslow -crf 28 \
 	-tune animation -pix_fmt yuv420p -movflags +faststart -an "$OUT/demo.mp4"

@@ -555,7 +555,42 @@ static void weather_preview(HomePreview *p) {
     snprintf(p->detail, sizeof p->detail, T("%s  ·  feels like %s  ·  wind %.0f m/s"), town(), feels, W.wind);
 }
 
+/* NotaTV after 1.0.43: the bottom right of the home screen */
+static bool wet(int c) { return (c >= 51 && c <= 67) || (c >= 80 && c <= 82) || c >= 95; }
+static bool weather_panel(HomePanel *p) {
+    if (!W.ok) return false;
+    char t[16];
+    fmt_temp(W.temp, t, sizeof t);
+    snprintf(p->icon, sizeof p->icon, "cloud");
+    if (cfg_int("wx_topbar", 1)) snprintf(p->status, sizeof p->status, "%s", t);
+    snprintf(p->label, sizeof p->label, "%s", town());
+    if (W.code == 3) snprintf(p->title, sizeof p->title, T("%s and cloudy"), t);
+    else snprintf(p->title, sizeof p->title, "%s  %s", t, wx_text(W.code));
+    for (int i = 1; !wet(W.code) && i < W.nh && i <= 12; i++)
+        if (wet(W.h[i].code)) {
+            char hour[3];
+            snprintf(hour, sizeof hour, "%.2s", W.h[i].t + 11);
+            snprintf(p->aside, sizeof p->aside, T("Rain from %s"), hour);
+            return true;
+        }
+    fmt_temp(W.feels, t, sizeof t);
+    snprintf(p->aside, sizeof p->aside, T("Feels like %s"), t);
+    return true;
+}
+/* the next hours: the time above the temperature, hours with rain in the focus color */
+static void weather_chart(float x, float y, float w, float h) {
+    for (int i = 0; i < 8 && i < W.nh; i++) {
+        char t[16], hour[3];
+        float cx = x + i * w / 8;
+        fmt_temp(i ? W.h[i].temp : W.temp, t, sizeof t);
+        snprintf(hour, sizeof hour, "%.2s", W.h[i].t + 11);
+        text_draw(F_SANS, 28, cx, y + 12, color_alpha(HOME_TEXT, .8f), AL_LEFT, i ? hour : T("Now"));
+        text_draw(F_SANS_SEMI, 36, cx, y + 48, wet(i ? W.h[i].code : W.code) ? HOME_FOCUS : HOME_TEXT, AL_LEFT, t);
+    }
+}
+
 static void weather_init(void) {
+    if (app_set_panel) app_set_panel("weather", weather_panel, weather_chart);
     if (app_set_preview) app_set_preview("weather", weather_preview);
     if (app_set_overlay) app_set_overlay("weather", wx_overlay);
 }

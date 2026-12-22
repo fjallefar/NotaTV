@@ -496,16 +496,11 @@ const char *set_hdr_locked(void) { return display_hdr_ok() ? NULL : T("Not suppo
 static const char *ac3_locked(void) { return display_audio_ok(DA_AC3) ? NULL : T("The TV does not accept it (check its sound output, e.g. Bitstream)"); }
 static const char *dts_locked(void) { return display_audio_ok(DA_DTS) ? NULL : T("The TV does not accept it (check its sound output, e.g. Bitstream)"); }
 static const char *hd_locked(void) { return display_audio_ok(DA_HD) ? NULL : T("The TV does not accept it (check its sound output, e.g. Bitstream)"); }
-/* Home screen: the layout of the apps (STATUS 105). Chosen here, in the setup guide or on the card after an update */
-static const char *const layout_o[] = {"grid", "carousel", NULL}, *const layout_l[] = {N_("Grid"), N_("Carousel"), NULL};
-static void layout_changed(void) { cfg_set_int("home_layout_offered", 1); } /* chosen: the home screen no longer asks */
 /* to the home screen in edit mode (as from the control center); the input handler returns right after an action */
 static void act_home_edit(void) { app_home(); home_begin_edit(); }
 static const Item home_items[] = {
-    {N_("Layout"), IT_CYCLE, "home_layout", "grid", layout_o, layout_l, .changed = layout_changed,
-     .help = N_("Grid: the apps in rows of seven. Carousel: one row where the app in focus is the biggest")},
     {N_("Edit home screen"), IT_ACTION, .action = act_home_edit,
-     .help = N_("Move apps or remove them from the home screen. Also from ↑ above the apps")},
+     .help = N_("Move apps or remove them from the home screen. Also from ← on the home screen")},
 };
 static const char *const hdrm_o[] = {"apple", "film", NULL}, *const hdrm_l[] = {N_("Like Apple TV"), N_("From the movie"), NULL};
 static const Item pic_items[] = {
@@ -981,60 +976,37 @@ static void settings_draw(Screen *sc) {
     float size = text_width(F_REG, 108, title) > 1212 ? 76 : 108;
     text_draw_clip(F_REG, size, 620, 214 - size / 2, 1224, C_TEXT, AL_LEFT, title);
 
-    bool home = sec->items == home_items;
-    float help_y = 854;
-    if (home) {
-        bool car = opt_index(&home_items[0]) == 1;
-        float focus = s->item == 0 ? s->col_f : 0;
-        text_draw(F_BOLD, 40, 630, 308, C_TEXT, AL_LEFT, T(home_items[0].label));
-        for (int i = 0; i < 2; i++) {
-            float x = 628 + i * 604;
-            bool chosen = i == car;
-            draw_layout_sample(x, 380, i ? 612 : 576, 338, i, chosen ? focus : 0, 1);
-            if (chosen && focus < .5f) stroke_rrect(x, 380, i ? 612 : 576, 338, 22, 3, C_TEXT);
-            text_draw(chosen ? F_BOLD : F_REG, 38, x + 6, 732, chosen && focus > .5f ? C_FOCUS : C_TEXT,
-                      AL_LEFT, T(layout_l[i]));
-        }
-        float edit = s->item == 1 ? s->col_f : 0;
-        fill_rect(632, 822, 1212, 1, color_alpha(C_TEXT2, .55f));
-        fill_rect(632, 914, 1212, 1, color_alpha(C_TEXT2, .55f));
-        draw_selection(598, 824, 1280, 88, edit);
-        setting_row(s, &home_items[1], 1, 818, edit);
-        help_y = 934;
-    } else {
-        const float top = 304, step = 102;
-        int count = item_row(sec, sec->n);
-        float target = item_row(sec, s->item) * step - s->scroll;
-        float bar = top + slide_to(sec, target);
-        float alpha = selectable(sec, s->item) ? s->col_f : 0;
-        clip_push(566, top - 4, 1344, 518);
-        int row = 0;
-        for (int i = 0; i < sec->n; i++) {
-            if (item_hidden(&sec->items[i])) continue;
-            float y = top + ++row * step - s->scroll;
-            fill_rect(632, y - 1, 1212, 1, color_alpha(C_TEXT2, .48f));
-        }
-        draw_selection(598, bar, 1280, 100, alpha);
-        row = 0;
-        for (int i = 0; i < sec->n; i++) {
-            const Item *it = &sec->items[i];
-            if (item_hidden(it)) continue;
-            float y = top + row++ * step - s->scroll;
-            if (y + step <= top || y >= top + 5 * step) continue;
-            setting_row(s, it, i, y, fmaxf(0, 1 - fabsf(y - bar) / step) * alpha);
-        }
-        clip_pop();
-        if (count > 5) {
-            fill_rrect(1894, top, 4, 510, 2, color_alpha(C_TEXT2, .2f));
-            fill_rrect(1894, top + s->scroll * 5 / count, 4, 2550.0f / count, 2, C_TEXT2);
-        }
+    const float top = 304, step = 102;
+    int count = item_row(sec, sec->n);
+    float target = item_row(sec, s->item) * step - s->scroll;
+    float bar = top + slide_to(sec, target);
+    float alpha = selectable(sec, s->item) ? s->col_f : 0;
+    clip_push(566, top - 4, 1344, 518);
+    int row = 0;
+    for (int i = 0; i < sec->n; i++) {
+        if (item_hidden(&sec->items[i])) continue;
+        float y = top + ++row * step - s->scroll;
+        fill_rect(632, y - 1, 1212, 1, color_alpha(C_TEXT2, .48f));
+    }
+    draw_selection(598, bar, 1280, 100, alpha);
+    row = 0;
+    for (int i = 0; i < sec->n; i++) {
+        const Item *it = &sec->items[i];
+        if (item_hidden(it)) continue;
+        float y = top + row++ * step - s->scroll;
+        if (y + step <= top || y >= top + 5 * step) continue;
+        setting_row(s, it, i, y, fmaxf(0, 1 - fabsf(y - bar) / step) * alpha);
+    }
+    clip_pop();
+    if (count > 5) {
+        fill_rrect(1894, top, 4, 510, 2, color_alpha(C_TEXT2, .2f));
+        fill_rrect(1894, top + s->scroll * 5 / count, 4, 2550.0f / count, 2, C_TEXT2);
     }
     if (s->col && selectable(sec, s->item)) {
         const Item *it = &sec->items[s->item];
         const char *help = it->locked ? it->locked() : NULL;
         if (!help && it->help) help = T(it->help);
-        if (home && !s->item) help = opt_index(it) ? T("One row where the app in focus is the biggest.") : T("Rows of seven apps.");
-        if (help) text_draw_wrap(F_REG, 34, 632, help_y, 1212, 3, 40, C_TEXT2, help);
+        if (help) text_draw_wrap(F_REG, 34, 632, 854, 1212, 3, 40, C_TEXT2, help);
     }
 }
 

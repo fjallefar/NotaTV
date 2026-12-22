@@ -326,7 +326,35 @@ static void tesla_preview(HomePreview *p) {
     const char *level = tm_get(chosen[0], "battery_level");
     if (tm_has(level)) snprintf(p->value, sizeof p->value, "%.0f %%", atof(level));
 }
+/* NotaTV after 1.0.43: the bottom right of the home screen (the first car chosen for it) */
+static bool tesla_panel(HomePanel *p) {
+    const TmCar *chosen[TM_HOME_MAX];
+    char b[48];
+    int n = tm_cars(shelf_buf, TM_MAX_CARS);
+    int top = tm_home_cars(shelf_buf, n, chosen); /* none chosen: nothing in the top line */
+    const TmCar *c = top > 0 ? chosen[0] : &shelf_buf[0];
+    if (!n || !tm_has(tm_get(c, "battery_level"))) return false;
+    float level = atof(tm_get(c, "battery_level")), limit = atof(tm_get(c, "charge_limit_soc"));
+    snprintf(p->icon, sizeof p->icon, "car");
+    snprintf(p->title, sizeof p->title, "%.0f %%", level);
+    for (int i = 0, at = 0; i < top && at < (int)sizeof p->status; i++)
+        if (tm_has(tm_get(chosen[i], "battery_level")))
+            at += snprintf(p->status + at, sizeof p->status - at, "%s%.0f %%", at ? "  " : "", atof(tm_get(chosen[i], "battery_level")));
+    snprintf(p->label, sizeof p->label, "%s", tm_state_text(c));
+    if (tm_has(tm_range(c))) snprintf(p->aside, sizeof p->aside, "%s", tm_num_unit(b, sizeof b, tm_range(c), 0, "km"));
+    p->progress = level / 100;
+    if (limit > 0) {
+        p->mark = limit / 100;
+        snprintf(b, sizeof b, "%.0f", limit);
+        snprintf(p->right, sizeof p->right, T("Charge limit %s %%"), b);
+    }
+    if (!strcmp(tm_get(c, "state"), "charging") && tm_has(tm_get(c, "time_to_full_charge")))
+        snprintf(p->left, sizeof p->left, "%s %s", T("Full in"), tm_hours_text(b, sizeof b, tm_get(c, "time_to_full_charge")));
+    else snprintf(p->left, sizeof p->left, "%s", tm_car_name(c));
+    return true;
+}
 static void tesla_init(void) {
+    if (app_set_panel) app_set_panel("tesla", tesla_panel, NULL);
     if (app_set_preview) app_set_preview("tesla", tesla_preview);
     tm_conn_apply();
     if (app_set_overlay) app_set_overlay("tesla", tm_home_overlay); /* NotaTV 1.0.5+: the cars at the top of home */

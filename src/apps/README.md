@@ -131,6 +131,18 @@ cJSON as well.
 
 The system owns navigation, card movement and focus. Use `side_*` for menus, `C_BG` and `bg_fade(alpha)` for the background, and `C_INK` on `C_FOCUS`. Keep your brand colour in the app descriptor (`C_APP(&nota_app)`). Status colours may carry information such as charging, a warning or a high electricity price. Document these in `scripts/ui-colors.py` when migrating an app.
 
+For scrollable lists, use the same row measurements for drawing and scrolling. Include headings, artwork
+and spacing. In [Plex](plex/plex.c), `row_layout()` supplies both calculations. A 25 px difference per row
+used to move the selection 300 px off target after 12 rows. In fixed-height lists, reserve space for the
+bottom action bar and keep the selected row inside the visible range.
+
+For the home screen, register `if (app_set_panel) app_set_panel("yourid", panel, chart);` in the app's init function.
+`bool panel(HomePanel *out)` fills in the label, title, bar and lines that are shown at the bottom right when your app is in
+focus, and an optional `icon` + `status` for the line by the clock. Return false when there is nothing to show. `chart` can be
+NULL. Otherwise it draws in the given box instead of the bar and the lines. Use `HOME_TEXT`, `HOME_FOCUS` and the `F_SANS` fonts
+in it. Both run on the UI thread, so use data you already have. An app with a home row needs no panel: its titles are shown. Keep
+the preview and the shelf callback below for older systems. See `price_panel` in [Electricity price](electricity/electricity.c).
+
 For a live tile, register `if (app_set_preview) app_set_preview("yourid", preview);` in the app's init function. The shell calls `void preview(HomePreview *out)` on its UI thread with zeroed storage. Copy existing data only. Leave unavailable fields empty. The shell can use a value, three short lines in the expanded tile, a cover URL, or a headline and detail for the top of the screen. Existing home rows already supply artwork. Keep the old shelf callback for older systems.
 
 

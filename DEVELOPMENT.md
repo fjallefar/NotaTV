@@ -62,10 +62,11 @@ error or undefined behaviour. On GitHub it only runs by hand (Actions > Test, `.
 
 **The look**
 
-- The approved images are in [the redesign plan](docs/plan-redesign.md). Layout uses a 1920 × 1080 canvas. Home has a 54 px grid margin, the brand starts at 64 px and Settings labels start at 80 and 632 px. App pages keep their 96 px content margin.
+- See the [1.0.43 design references](docs/plan-redesign.md#design-references-for-1043) and [open UI feedback](docs/plan-redesign.md#todo). Layout uses a 1920 × 1080 canvas. Settings labels start at 80 and 632 px. App pages keep their 96 px content margin.
 - Use the bundled Inter faces. Warm text sits on petrol. Reserve lamp yellow for the active control. Use `ui_focus_under` and `ui_focus_over` on artwork and `draw_selection` with `C_INK` for text lists. Move the selection with `slide_to`.
 - Use `draw_panel` for overlays, `choice_open` for choices and `app_toast` for short messages. Keep the player colours in sync in ASS byte order.
-- Use `app_set_preview` for cached tile data. Home renders the photos in `src/shell/assets/home` when an app has no artwork. The App Store still uses `scripts/gen-icons.py`.
+- The home screen has its own fonts (`F_SANS`, `F_SANS_SEMI`, `F_SERIF`) and colours (`HOME_TEXT`, `HOME_FOCUS`, `HOME_DARK`). They are not for app pages.
+- Use `app_set_panel` for what an app tells on the home screen and `app_set_preview` for its small picture. Without artwork from the app, home shows its photo `src/shell/assets/home/bg-<id>.jpg` (1920 × 1080, dark on the left) and `thumb-<id>.jpg` in the list. The App Store still uses `scripts/gen-icons.py`.
 - Keep animation short and reuse cached shadows and layers. Track existing app colour literals with `python3 scripts/ui-colors.py`. Enable it alongside the translation check in the release workflows after the app migration.
 
 ## Project layout
