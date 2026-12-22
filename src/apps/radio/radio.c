@@ -932,6 +932,8 @@ static void rd_draw(Screen *s) {
     /* burn-in: the key hints (white, always in the same place) go away 30 s after the last key press.
        No button bar (it covered the stations and could not be reached): OK opens the station's sheet, ← the side menu */
     if (!oled || app_time() - fmax(input_last_activity(), v->opened) < 30) {
+        fill_vgrad(SIDE_W, UI_H - 170, UI_W - SIDE_W, 90, RGBA(C_BG.r, C_BG.g, C_BG.b, 0), C_BG); /* the stations fade out behind the hints */
+        fill_rect(SIDE_W, UI_H - 80, UI_W - SIDE_W, 80, C_BG);
         draw_hint(x0, UI_H - 62, "OK", ok);
         draw_hint(x0 + text_width(F_SEMI, 20, "OK") + 30 + text_width(F_REG, 22, ok) + 44, UI_H - 62, "←", T("Menu and search"));
     }
@@ -1008,7 +1010,8 @@ static bool rd_input(Screen *s, const InputEvent *ev) {
                 if (tolower((unsigned char)v->t[k].label[0]) == tolower((int)ev->ch)) { v->row = k / GCOLS; v->col = k % GCOLS; break; }
             return true;
         }
-        char init[8] = {(char)ev->ch, 0};
+        char init[8];
+        ch_text(ev->ch, init);
         open_search(v, init);
         return true;
     }

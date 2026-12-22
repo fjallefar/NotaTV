@@ -1,6 +1,6 @@
 {
   "id": "radio",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": 2,
   "name": "Radio",
   "desc": "Radio stations from your country and the whole world",
@@ -11,10 +11,10 @@
   "order": 75,
   "default": false,
   "changes": {
-    "summary": "Your favourites first",
+    "summary": "Easier to read",
     "points": [
-      "Favourites are at the top of the menu, before Popular",
-      "If the radio directory cannot be reached: Try again"
+      "The key hints no longer lie on top of the stations",
+      "Search: a Danish or accented letter can also be the first one you type"
     ]
   }
 }

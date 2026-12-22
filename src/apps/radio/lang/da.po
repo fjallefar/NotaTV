@@ -174,14 +174,14 @@ msgstr "Lyt, favorit"
 msgid "Menu and search"
 msgstr "Menu og søg"
 
-msgid "Your favourites first"
-msgstr "Dine favoritter først"
-
-msgid "Favourites are at the top of the menu, before Popular"
-msgstr "Favoritter står øverst i menuen, før Populære"
-
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "If the radio directory cannot be reached: Try again"
-msgstr "Kan radiokataloget ikke nås: Prøv igen"
+msgid "Easier to read"
+msgstr "Lettere at læse"
+
+msgid "The key hints no longer lie on top of the stations"
+msgstr "Tasthjælpen ligger ikke længere oven på stationerne"
+
+msgid "Search: a Danish or accented letter can also be the first one you type"
+msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"
