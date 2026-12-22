@@ -289,6 +289,7 @@ static std::vector<std::string> pssh_list_from_mpd(const std::string& mpd){
 
 int main(int argc,char** argv){
   if(argc<4){ fprintf(stderr,"brug: %s <so> <tv2-token|@fil> <guid> [port]\n",argv[0]); return 2; }
+  signal(SIGPIPE,SIG_IGN); // a player that closes its connection early must not end the server
   const char* so=argv[1]; std::string token=argv[2],guid=argv[3]; g_port=argc>4?atoi(argv[4]):8888;
   // "@<file>": the token is read from the file, so it never shows in the process list (ps, the log bundle)
   if(!token.empty()&&token[0]=='@'){

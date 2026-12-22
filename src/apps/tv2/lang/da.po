@@ -308,11 +308,14 @@ msgstr "Søg…"
 msgid "Clear history"
 msgstr "Ryd historik"
 
+msgid "Remembers your place, and shows all episodes"
+msgstr "Husker hvor du kom til og viser alle afsnit"
 
+msgid "A programme that fails to start, or is stopped at once, keeps the place you had reached"
+msgstr "Et program, der ikke starter eller stoppes med det samme, beholder det sted, du var nået til"
 
+msgid "Series with more than 100 episodes show all of them"
+msgstr "Serier med over 100 afsnit viser dem alle"
 
-msgid "Smoother scrolling"
-msgstr "Mere flydende rulning"
-
-msgid "The background is drawn once instead of every frame, so the Raspberry Pi 4 has more time for scrolling"
-msgstr "Baggrunden tegnes én gang i stedet for i hvert billede, så Raspberry Pi 4 har mere tid til at rulle"
+msgid "The picture no longer freezes while the sign-in is renewed"
+msgstr "Billedet fryser ikke længere, mens loginet fornyes"

@@ -34,7 +34,7 @@
 #define CARD_GAP 24.0f
 #define CARD_COLS 5
 #define SEC_H 300.0f
-#define MAX_SEC 64
+#define MAX_SEC 256 /* rows of 5 cards: a long series has many hundred episodes */
 
 enum { S_LOGIN, S_CODE, S_LOADING, S_READY, S_ERROR };
 enum { CARD_VOD, CARD_SERIES, CARD_COLLECTION, CARD_LIVE };
@@ -78,6 +78,8 @@ typedef struct {
     char device_code[256], user_code[64], verify_uri[512], verify_complete[2048];
     double poll_next, code_expires, interval;
     Section sec[MAX_SEC];
+    char ep_list[400]; /* the series page: the list its episodes come from, and how many were fetched */
+    int ep_off;
     Hero hero[MAX_HERO];
     int nhero, hero_i;
     bool hero_focus;
@@ -891,28 +893,52 @@ static void refresh_done(void *ud, cJSON *json, long status) {
     v->refresh[0] = 0;
 }
 
-static bool refresh_sync(Tv2 *v) {
+/* a new access token before playback. The request runs in a job, with a spinner here meanwhile. Back does not stop
+   it: TV 2 hands out a new refresh token each time, and losing it would sign the box out */
+typedef struct { char *body, *data; long status; SDL_AtomicInt fin; bool read, done_ran; } RefreshJob;
+static void rjob_free(RefreshJob *j) {
+    if (j->data) explicit_bzero(j->data, strlen(j->data));
+    explicit_bzero(j->body, strlen(j->body));
+    free(j->data);
+    free(j->body);
+    free(j);
+}
+static void rjob_work(void *arg) {
+    RefreshJob *j = arg;
+    const char *hdr[] = {"Accept: application/json", "Content-Type: application/x-www-form-urlencoded", NULL};
+    HttpBuf b;
+    memset(&b, 0, sizeof b);
+    if (http_request("POST", AUTH_TOKEN_URL, hdr, j->body, &b, 20)) {
+        j->status = b.status;
+        j->data = str_dup(b.data);
+    }
+    http_free(&b);
+    SDL_SetAtomicInt(&j->fin, 1);
+}
+static void rjob_done(void *arg) { RefreshJob *j = arg; j->done_ran = true; if (j->read) rjob_free(j); }
+static bool refresh_wait(Tv2 *v) {
     if (!v->refresh[0]) return false;
     char *rt = url_encode(v->refresh);
     char *aud = url_encode(TV2_AUDIENCE);
     char *body = str_printf("grant_type=refresh_token&client_id=%s&refresh_token=%s&audience=%s", TV2_CLIENT_ID, rt, aud);
     free(rt); free(aud);
-    const char *hdr[] = {"Accept: application/json", "Content-Type: application/x-www-form-urlencoded", NULL};
-    HttpBuf b;
-    memset(&b, 0, sizeof b);
+    RefreshJob *r = xcalloc(1, sizeof *r);
+    r->body = body;
+    job_submit(rjob_work, rjob_done, r);
+    while (!SDL_GetAtomicInt(&r->fin)) app_wait_frame(T("Renewing sign-in…"));
     bool ok = false;
-    if (http_request("POST", AUTH_TOKEN_URL, hdr, body, &b, 20) && b.status == 200 && b.data) {
-        cJSON *j = cJSON_Parse(b.data);
+    if (r->status == 200 && r->data) {
+        cJSON *j = cJSON_Parse(r->data);
         char *at = j ? json_dup(j, "access_token") : NULL;
         if (at) { free(at); save_token_json(v, j); ok = true; }
         cJSON_Delete(j);
     }
-    if (!ok && (b.status == 400 || b.status == 401)) {
+    if (!ok && (r->status == 400 || r->status == 401)) {
         cfg_set("tv2_refresh", "");
         v->refresh[0] = 0;
     }
-    http_free(&b);
-    free(body);
+    r->read = true;
+    if (r->done_ran) rjob_free(r);
     return ok;
 }
 
@@ -1287,19 +1313,24 @@ static void search_done(void *ud, const char *q) {
     free(t);
 }
 
+#define EP_PAGE 100
+static void episodes_get(Tv2 *v);
 static void episodes_done(void *ud, cJSON *json, long status) {
     Tv2 *v = ud;
     if (status == 401) { auth_failed(v); return; }
+    if (v->ep_off && (status != 200 || !json)) return; /* the first episodes are shown: keep them */
     if (status != 200 || !json) { set_error(v, T("Could not load episodes (%ld)"), status); return; }
     cJSON *data = cJSON_GetObjectItem(json, "data");
     cJSON *items = data ? cJSON_GetObjectItem(data, "detailsPageCardListItems") : NULL;
+    if (v->ep_off && !cJSON_IsArray(items)) return;
     if (!cJSON_IsArray(items)) { set_error(v, T("Could not load episodes")); return; }
-    clear_sections(v);
+    if (!v->ep_off) clear_sections(v);
     Section *s = NULL;
     int n = cJSON_GetArraySize(items);
     for (int i = 0; i < n; i++) {
         if (i % CARD_COLS == 0) {
             s = add_section(v, T("Episodes"));
+            if (!s) break;
         }
         cJSON *item = cJSON_GetArrayItem(items, i);
         cJSON *act = cJSON_GetObjectItem(item, "action");
@@ -1321,19 +1352,25 @@ static void episodes_done(void *ud, cJSON *json, long status) {
     v->state = S_READY;
     v->msg[0] = 0;
     if (v->nsec == 0) snprintf(v->msg, sizeof v->msg, T("No episodes found"));
+    if (n >= EP_PAGE / 2 && v->nsec < MAX_SEC) { v->ep_off += n; episodes_get(v); } /* the rest, while the first ones are shown */
+}
+static void episodes_get(Tv2 *v) {
+    cJSON *vars = cJSON_CreateObject();
+    cJSON_AddStringToObject(vars, "detailsPageCardListId", v->ep_list);
+    cJSON_AddNumberToObject(vars, "limit", EP_PAGE);
+    cJSON_AddNumberToObject(vars, "offset", v->ep_off);
+    char *body = graphql_body("DetailPageCardList", EPISODES_QUERY, vars);
+    tv2_api(PLAY_API, body, episodes_done, v);
+    free(body);
 }
 
 static void load_episodes(Tv2 *v, const char *id) {
     v->gen++;
     v->state = S_LOADING;
     snprintf(v->msg, sizeof v->msg, T("Loading episodes…"));
-    cJSON *vars = cJSON_CreateObject();
-    cJSON_AddStringToObject(vars, "detailsPageCardListId", id);
-    cJSON_AddNumberToObject(vars, "limit", 100);
-    cJSON_AddNumberToObject(vars, "offset", 0);
-    char *body = graphql_body("DetailPageCardList", EPISODES_QUERY, vars);
-    tv2_api(PLAY_API, body, episodes_done, v);
-    free(body);
+    snprintf(v->ep_list, sizeof v->ep_list, "%s", id);
+    v->ep_off = 0;
+    episodes_get(v);
 }
 
 static void details_done(void *ud, cJSON *json, long status) {
@@ -1548,8 +1585,7 @@ static void profiles_done(void *ud, cJSON *json, long status) {
 /* ---------- playback ---------- */
 static bool token_ensure(Tv2 *v) {
     if (token_valid(v)) return true;
-    if (refresh_sync(v)) return true;
-    return false;
+    return refresh_wait(v);
 }
 
 /* wvserve writes the reason to serve.log. Show something useful instead of the
@@ -1702,12 +1738,10 @@ static PlayResult play_one(Tv2 *v, const char *guid, const char *title,
     /* Wait for wvserve to finish its UNLOCK (progress) before reloading Page. */
     run_cmd("kill $(pidof wvserve) 2>/dev/null; "
             "for i in 1 2 3 4 5 6 7 8 9 10; do pidof wvserve >/dev/null || break; sleep 0.1; done");
-    if (!res.cancelled) {
-        if (res.pos > 5 && res.dur > 0 && res.pos < res.dur - 15)
-            progress_write(guid, res.pos, res.dur, false);
-        else
-            progress_write(guid, 0, 0, true);
-    }
+    /* a video that never started, or was stopped in the first seconds, leaves the saved position as it was */
+    bool ran = res.dur > 0;
+    if (ran && (res.eof || res.pos >= res.dur - 15)) progress_write(guid, 0, 0, true);
+    else if (ran && res.pos > 5) progress_write(guid, res.pos, res.dur, false);
     free(dir); free(wv); free(cdm); free(tok); free(log); free(posf);
     *started = true;
     return res;
@@ -2428,7 +2462,7 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
             search_submit(v, v->query);
         } else if ((ev->a == A_OK && v->hist_sel == 0) || ev->a == A_SEARCH || ev->a == A_CHAR) {
             char init[8] = {0};
-            if (ev->a == A_CHAR) { init[0] = (char)ev->ch; init[1] = 0; }
+            if (ev->a == A_CHAR) ch_text(ev->ch, init);
             keyboard_open(T("Search TV 2 Play"), init, false, search_done, v);
         } else if (ev->a == A_BACK) back_home(v);
         else if (ev->a == A_MENU || ev->a == A_LEFT) side_open(&v->side);
@@ -2444,7 +2478,8 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
         else if (ev->a == A_MENU) side_open(&v->side);
         else if (ev->a == A_BACK) return false;
         else if (ev->a == A_CHAR) {
-            char init[8] = {(char)ev->ch, 0};
+            char init[8];
+            ch_text(ev->ch, init);
             keyboard_open(T("Search TV 2 Play"), init, false, search_done, v);
         }
         return true;
@@ -2511,7 +2546,8 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
     case A_MENU: side_open(&v->side); return true;
     case A_SEARCH: search_open(v); return true;
     case A_CHAR: {
-        char init[8] = {(char)ev->ch, 0};
+        char init[8];
+        ch_text(ev->ch, init);
         keyboard_open(T("Search TV 2 Play"), init, false, search_done, v);
         return true;
     }
