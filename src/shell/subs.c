@@ -116,15 +116,26 @@ static bool os_login(void) {
 
 char *subs_fetch(int idx) {
     if (idx < 0 || idx >= n_found) return NULL;
-    os_login(); /* downloading requires an OpenSubtitles login (otherwise it is tried without) */
     char body[64];
     snprintf(body, sizeof body, "{\"file_id\":%d}", found_ids[idx]);
-    char hb[4][600];
-    const char *hp[5];
-    HttpBuf b;
-    bool ok = http_request("POST", OS_API "/download", os_headers(hb, hp, true), body, &b, 15);
-    cJSON *root = ok && b.data ? cJSON_Parse(b.data) : NULL;
-    http_free(&b);
+    cJSON *root = NULL;
+    for (int t = 0; t < 2; t++) {
+        bool had = token[0] != 0;
+        os_login(); /* downloading requires an OpenSubtitles login (otherwise it is tried without) */
+        char hb[4][600];
+        const char *hp[5];
+        HttpBuf b;
+        memset(&b, 0, sizeof b);
+        bool ok = http_request("POST", OS_API "/download", os_headers(hb, hp, true), body, &b, 15);
+        long st = ok ? b.status : 0;
+        root = ok && b.data ? cJSON_Parse(b.data) : NULL;
+        http_free(&b);
+        if (!had || st != 401) break;
+        /* the login lasts 24 hours, and the TV may be on for weeks: sign in again */
+        explicit_bzero(token, sizeof token);
+        cJSON_Delete(root);
+        root = NULL;
+    }
     cJSON *link = cJSON_GetObjectItem(root, "link");
     char *path = NULL;
     if (cJSON_IsString(link)) {
