@@ -1,6 +1,6 @@
 # Plan: redesign "Light in the living room"
 
-Status 2026-12-22: the direction is approved, nothing is built yet. Work on a separate branch. No release before it has
+Status 2026-12-22: the direction and the home screen are approved, nothing is built yet. Work on a separate branch. No release before it has
 been tried on a Raspberry Pi 4.
 
 ## Decided
@@ -11,11 +11,16 @@ been tried on a Raspberry Pi 4.
   that fade, no video behind the menu.
 - **Home screen:** both layouts stay. The grid has three rows (seven apps in a row), the carousel one row where the app in
   focus is the biggest.
+- **Living apps, no icons:** each app is a small window that shows something real - what you can continue, 6°, 1.36 kr, the
+  album cover. The grid and the carousel are the same design. In the carousel the app in focus also shows more, e.g. the
+  weather for the next hours.
+- **Calm at rest, colour in focus:** all apps are toned towards petrol, and the one in focus gets its real colours and the light.
+- **An app with nothing to show** (a new box, not signed in) must look right too: its name and a sign. Solve this first.
 - **Logo:** an "n" in a screen.
 - **The new look applies to the whole system**, Settings included, not only to the home screen.
 
 ## To decide
-- What an app shows on the home screen: something live (a picture, 6°, 1.36 kr), NotaTV's own signs, or both.
+- The sign for an app with nothing to show, and for App Store and Settings (or something useful, like "3 updates").
 - Whether an app gets its own colour in focus (Plex, YouTube and DRTV are known by theirs).
 - The typeface. It must be free to ship and readable from three metres.
 
