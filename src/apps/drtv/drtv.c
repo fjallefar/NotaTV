@@ -7,6 +7,7 @@
 #include "vendor/cJSON.h"
 #include "json_util.h"
 #include <curl/curl.h>
+#include <ctype.h>
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -519,7 +520,9 @@ static bool item_parse(cJSON *o, DItem *t, bool big) {
 /* ---------- rows ---------- */
 typedef struct {
     char *title;
-    char *list_id; /* the items are fetched when the row comes near (DR only sends the first lists with items) */
+    char *next;     /* where the (rest of the) items are, "/lists/<id>?...": fetched when the row or its end comes near */
+    unsigned uid;   /* rows move and go while a list is on its way: the answer finds its row by this */
+    double retry_at;
     DItem *it;
     int n, cap, off;
     bool big, loading, episodes;
@@ -562,7 +565,7 @@ static void row_free(Row *r) {
     for (int i = 0; i < r->n; i++) ditem_free(&r->it[i]);
     free(r->it);
     free(r->title);
-    free(r->list_id);
+    free(r->next);
     memset(r, 0, sizeof *r);
 }
 static void detail_clear(Dr *v) {
@@ -607,7 +610,25 @@ static void row_items(Row *r, cJSON *items) {
         if (item_parse(o, &t, r->big)) *row_push(r) = t;
     }
 }
-static bool row_empty(const Row *r) { return r->n == 0 && !r->list_id; }
+static bool row_empty(const Row *r) { return r->n == 0 && !r->next; }
+/* the address of the next items. DR sends it with every list, and it must be used as it is: on the A-Å pages all
+   rows are the same list, only a parameter in the address says which letter */
+static void row_set_next(Row *r, cJSON *list) {
+    free(r->next);
+    r->next = NULL;
+    const char *u = jv(cJSON_GetObjectItem(list, "paging"), "next");
+    if (u && !strncmp(u, "/lists/", 7) && strlen(u) < 600) {
+        const char *p = u;
+        while (isalnum((unsigned char)*p) || (*p && strchr("/?&=%._-:,~+", *p))) p++;
+        if (!*p) r->next = str_dup(u);
+    }
+    if (!r->next && !r->n) { /* no address: the list's first items by its id */
+        char *id = jid(list, "id");
+        cJSON *sz = cJSON_GetObjectItem(list, "size");
+        if (id_ok(id) && !(cJSON_IsNumber(sz) && sz->valuedouble == 0)) r->next = str_printf("/lists/%s?page_size=24", id);
+        free(id);
+    }
+}
 
 /* a ListEntry from a page: its items now, or the list id to fetch them later */
 static void page_entries(Dr *v, cJSON *page) {
@@ -625,28 +646,33 @@ static void page_entries(Dr *v, cJSON *page) {
         if (!r) break;
         r->big = hero;
         row_items(r, cJSON_GetObjectItem(l, "items"));
-        if (!r->n) r->list_id = jid(l, "id");
+        row_set_next(r, l);
         if (row_empty(r)) row_remove(v, v->nrows - 1);
     }
 }
 
-/* lazy rows: fetch the next few as they come near the focus */
-typedef struct { Dr *v; char list_id[24]; } LazyCtx;
+/* lazy rows: fetch the next few as they come near the focus, and more of a long row before its end is reached */
+typedef struct { Dr *v; unsigned uid; } LazyCtx;
 static void lazy_done(void *ud, cJSON *json, long status) {
     LazyCtx *c = ud;
     Dr *v = c->v;
-    char id[24];
-    snprintf(id, sizeof id, "%s", c->list_id);
+    unsigned uid = c->uid;
     free(c);
     if (v != live) return;
     for (int i = 0; i < v->nrows; i++) {
         Row *r = &v->rows[i];
-        if (!r->list_id || strcmp(r->list_id, id)) continue;
+        if (r->uid != uid || !uid) continue;
         r->loading = false;
-        free(r->list_id);
-        r->list_id = NULL;
-        if (status == 200) row_items(r, cJSON_GetObjectItem(json, "items"));
+        r->uid = 0;
+        if (status != 200 && r->n) { r->retry_at = app_time() + 10; break; } /* the rest of a row: again in a while */
+        int had = r->n;
+        if (status == 200) {
+            row_items(r, cJSON_GetObjectItem(json, "items"));
+            if (r->n > had) row_set_next(r, json);
+        }
+        if (r->n == had) { free(r->next); r->next = NULL; }
         if (!r->n) row_remove(v, i);
+        else if (i == v->row && v->col >= r->n) v->col = r->n - 1;
         break;
     }
 }
@@ -655,14 +681,17 @@ static void lazy_tick(Dr *v) {
     for (int i = 0; i < v->nrows; i++) if (v->rows[i].loading) busy++;
     for (int i = 0; i < v->nrows && busy < 3; i++) {
         Row *r = &v->rows[i];
-        if (!r->list_id || r->loading || i > v->row + 4) continue;
-        if (!id_ok(r->list_id)) { free(r->list_id); r->list_id = NULL; continue; }
+        if (!r->next || r->loading || i > v->row + 4) continue;
+        if (r->n && (i != v->row || v->col + 12 < r->n || app_time() < r->retry_at)) continue;
+        static unsigned uid;
+        if (!++uid) uid = 1;
+        r->uid = uid;
         r->loading = true;
         busy++;
         LazyCtx *c = xcalloc(1, sizeof *c);
         c->v = v;
-        snprintf(c->list_id, sizeof c->list_id, "%s", r->list_id);
-        dr_get_ex(str_printf(DR_API "/lists/%s?page_size=24", r->list_id), 0, lazy_done, c, true);
+        c->uid = uid;
+        dr_get_ex(str_printf(DR_API "%s", r->next), 0, lazy_done, c, true);
     }
 }
 
@@ -2025,7 +2054,8 @@ static bool dr_input(Screen *s, const InputEvent *ev) {
     if (ev->a == A_MENU) { side_open(&v->side); return true; }
     if (ev->a == A_SEARCH) { open_search(v); return true; }
     if (ev->a == A_CHAR) {
-        char init[8] = {(char)ev->ch, 0};
+        char init[8];
+        ch_text(ev->ch, init);
         keyboard_open(T("Search DRTV"), init, false, search_kb_done, v);
         return true;
     }

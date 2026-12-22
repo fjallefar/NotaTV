@@ -204,14 +204,14 @@ msgstr "Menu og søg"
 msgid "Sign-in cancelled"
 msgstr "Login afbrudt"
 
-msgid "Fast seeking"
-msgstr "Hurtig spoling"
-
-msgid "Seeking in programmes takes under a second instead of a minute or more"
-msgstr "Spoling i programmer tager under et sekund i stedet for et minut eller mere"
-
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "Programmes start faster"
-msgstr "Programmer starter hurtigere"
+msgid "A-Z shows every letter"
+msgstr "A-Z viser alle bogstaver"
+
+msgid "A-Z and long rows now show all programmes - before, most of them were missing"
+msgstr "A-Z og lange rækker viser nu alle programmer - før manglede de fleste"
+
+msgid "Rows that could not be fetched are asked for again"
+msgstr "Rækker, der ikke kunne hentes, spørges der om igen"

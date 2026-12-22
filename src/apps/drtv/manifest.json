@@ -1,6 +1,6 @@
 {
   "id": "drtv",
-  "version": "1.0.4",
+  "version": "1.0.5",
   "api": 2,
   "name": "DRTV",
   "desc": "DR's live channels and programmes - free, no account needed",
@@ -11,10 +11,10 @@
   "order": 36,
   "default": false,
   "changes": {
-    "summary": "Fast seeking",
+    "summary": "A-Z shows every letter",
     "points": [
-      "Seeking in programmes takes under a second instead of a minute or more",
-      "Programmes start faster"
+      "A-Z and long rows now show all programmes - before, most of them were missing",
+      "Rows that could not be fetched are asked for again"
     ]
   }
 }
