@@ -44,6 +44,25 @@ Shared colours and helpers reach the apps by themselves, so check every app afte
 - [ ] App icons in the App Store (`scripts/gen-icons.py`): Cameras, Channels, Home Assistant, Immich, Retro
       games and TV 2 Play have no drawing of their own today
 
+## One design in every app
+Today every app uses the system's text colours, type and player, but draws its own screens, and nothing makes it use the
+shared parts all the way. Plex, Jellyfin and Seerr, for example, have the system's near-black background typed in as
+numbers, so their shadows would stay black on a petrol background.
+
+In step 1, with the shared colours:
+- [ ] Shared names for what apps type in themselves: the fade into the background, text on a light surface, and the app's own colour
+- [ ] Shared parts for the side menu, cards, lists and the light on the selected thing, for the system and all apps
+- [ ] The rule in `src/apps/README.md`: layout, movement and the light on the selected thing come from the system. An app may
+      keep its own colour (Plex yellow) and colours that mean something (Tesla's green, amber and red)
+- [ ] A check in `scripts/` that stops on a colour typed into an app. Colours that mean something are allowed by a short list.
+      It runs with `i18n-check.py` in the release workflow, but only when all apps pass it
+
+In step 2, app by app:
+- [ ] Replace the typed-in colours with the shared names
+- [ ] The shared light on the selected thing in the seven apps without it: Tesla, Weather, Electricity price, Games, Music,
+      Media, Channels
+- [ ] Peezy keeps Plezy's layout, but gets the shared colours, menu and light
+
 ## Check before release
 - Text is readable on bright pictures and from the sofa.
 - Moving around is smooth on a Raspberry Pi 4 (the GPU is the limit).
