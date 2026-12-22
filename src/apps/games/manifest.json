@@ -1,6 +1,6 @@
 {
   "id": "games",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "api": 2,
   "name": "Games",
   "desc": "Play games from your PC via Sunshine (Moonlight)",
@@ -11,10 +11,9 @@
   "order": 80,
   "default": true,
   "changes": {
-    "summary": "Uninstalling deletes the pairing",
+    "summary": "The list of PCs stays right",
     "points": [
-      "Uninstalling Games now deletes the pairing with your PC (certificate and key)",
-      "Pair the PC again after installing it again"
+      "Going back quickly no longer mixes up the lists of PCs and games"
     ]
   }
 }

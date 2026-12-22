@@ -117,11 +117,8 @@ msgstr "OK = start · Under spillet: Rød på fjernbetjeningen åbner menuen, Se
 msgid "Settings"
 msgstr "Indstillinger"
 
-msgid "Uninstalling deletes the pairing"
-msgstr "Afinstallation sletter parringen"
+msgid "The list of PCs stays right"
+msgstr "Listen over pc'er passer"
 
-msgid "Uninstalling Games now deletes the pairing with your PC (certificate and key)"
-msgstr "Når Spil afinstalleres, slettes parringen med din pc nu også (certifikat og nøgle)"
-
-msgid "Pair the PC again after installing it again"
-msgstr "Par pc'en igen, når du har installeret appen igen"
+msgid "Going back quickly no longer mixes up the lists of PCs and games"
+msgstr "Et hurtigt tryk på tilbage blander ikke længere listerne med pc'er og spil sammen"

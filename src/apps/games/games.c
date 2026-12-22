@@ -108,11 +108,16 @@ static void *discover_job(void *arg) {
     return NULL;
 }
 
-static void *apps_job(void *arg) {
-    Games *g = arg;
-    const char *av[] = {"/usr/bin/tvmoon", "apps", g->host, NULL};
+/* the app list of the PC; dropped when the user has left it meanwhile (gen, host: from when the job started) */
+static void fetch_apps(Games *g, unsigned gen, const char *host) {
+    const char *av[] = {"/usr/bin/tvmoon", "apps", host, NULL};
     char *out = run_capture_argv(av);
     pthread_mutex_lock(&g->mu);
+    if (gen != g->gen) { /* another job has taken over (and owns busy): its rows stay */
+        pthread_mutex_unlock(&g->mu);
+        free(out);
+        return;
+    }
     g->n = 0;
     g->running = 0;
     g->msg[0] = 0;
@@ -130,6 +135,18 @@ static void *apps_job(void *arg) {
     g->busy = false;
     pthread_mutex_unlock(&g->mu);
     free(out);
+}
+static unsigned job_start(Games *g, char *host, size_t n) {
+    pthread_mutex_lock(&g->mu);
+    unsigned gen = g->gen;
+    snprintf(host, n, "%s", g->host);
+    pthread_mutex_unlock(&g->mu);
+    return gen;
+}
+static void *apps_job(void *arg) {
+    char host[sizeof ((Games *)0)->host];
+    unsigned gen = job_start(arg, host, sizeof host);
+    fetch_apps(arg, gen, host);
     return NULL;
 }
 
@@ -305,9 +322,11 @@ static void stream(Games *g, int appid) {
 
 static void *quit_job(void *arg) {
     Games *g = arg;
-    const char *av[] = {"/usr/bin/tvmoon", "quit", g->host, NULL};
+    char host[sizeof g->host];
+    unsigned gen = job_start(g, host, sizeof host);
+    const char *av[] = {"/usr/bin/tvmoon", "quit", host, NULL};
     free(run_capture_argv(av));
-    apps_job(g);
+    fetch_apps(g, gen, host);
     return NULL;
 }
 
