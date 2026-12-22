@@ -356,54 +356,53 @@ int appcat_updates(void) {
 }
 bool appcat_restart_needed(void) { return restart_needed; }
 
-/* ---------- installing (one at a time) ---------- */
-static char queue[MAX_QUEUE][40];
+/* ---------- installing (one at a time) ----------
+ * The queue has its own copy of what an install needs: the catalog is fetched again each time the App Store opens, and
+ * while that is on its way (or when it fails) there is no catalog to look the next app up in. */
+typedef struct { char id[40], url[400], file[128], sha[72], version[24], name[64]; } InstJobInfo;
+static InstJobInfo queue[MAX_QUEUE];
 static int q_n, q_pos, q_total, q_done_n; /* q_pos: the one being installed; q_total/q_done_n: progress */
 static bool q_running;
 static int q_failed; /* since the start (the move below tries again) */
 
 int appcat_pending(const char *id) {
-    for (int i = q_pos; i < q_n; i++) if (!strcmp(queue[i], id)) return i == q_pos && q_running ? 2 : 1;
+    for (int i = q_pos; i < q_n; i++) if (!strcmp(queue[i].id, id)) return i == q_pos && q_running ? 2 : 1;
     return 0;
 }
 bool appcat_busy(int *done, int *total, const char **current) {
     if (done) *done = q_done_n;
     if (total) *total = q_total;
-    if (current) {
-        const CatApp *c = q_pos < q_n ? appcat_find(queue[q_pos]) : NULL;
-        *current = c ? c->name : "";
-    }
+    if (current) *current = q_pos < q_n ? queue[q_pos].name : "";
     return q_pos < q_n;
 }
 
-typedef struct { char id[40], url[400], file[128], sha[72]; char *out; } InstJob;
+typedef struct { InstJobInfo a; char *out; } InstJob;
 static void inst_work(void *arg) {
     InstJob *j = arg;
     char prog[300];
     snprintf(prog, sizeof prog, "%s/apppkg", helper_path());
-    const char *argv[] = {prog, "install", j->url, apps_pkg_root(), j->id, j->file, j->sha, NULL}; /* no shell */
+    const char *argv[] = {prog, "install", j->a.url, apps_pkg_root(), j->a.id, j->a.file, j->a.sha, NULL}; /* no shell */
     j->out = run_capture_argv(argv);
 }
 static void start_next(void);
 static void inst_done(void *arg) {
     InstJob *j = arg;
     q_running = false;
-    const CatApp *c = appcat_find(j->id);
     char *out = j->out ? j->out : str_dup("");
     str_trim(out);
     const char *last = strrchr(out, '\n');
     last = last ? last + 1 : out;
     if (!strcmp(last, "OK")) {
-        const NotaApp *a = app_find(j->id);
+        const NotaApp *a = app_find(j->a.id);
         if (a) { /* already loaded (an update, or installed again): the new code is used after a restart */
-            if (c) app_set_next_version(a, c->version);
+            app_set_next_version(a, j->a.version);
             if (*app_next_version(a)) restart_needed = true;
-        } else a = apps_load_pkg(j->id);
+        } else a = apps_load_pkg(j->a.id);
         if (a) app_install(a);
-        else app_toast(T("%s could not be started on this version of NotaTV"), c ? c->name : j->id);
+        else app_toast(T("%s could not be started on this version of NotaTV"), j->a.name);
     } else {
         q_failed++;
-        app_toast("%s: %s", c ? c->name : j->id, *last ? tr_msg(last) : T("Could not install the app"));
+        app_toast("%s: %s", j->a.name, *last ? tr_msg(last) : T("Could not install the app"));
     }
     free(out);
     free(j);
@@ -414,22 +413,25 @@ static void inst_done(void *arg) {
 static void start_next(void) {
     if (q_running) return;
     if (q_pos >= q_n) { q_n = q_pos = 0; return; } /* empty: q_total/q_done_n stay for the last view */
-    const CatApp *c = appcat_find(queue[q_pos]);
-    char url[400];
-    if (!c || !base_url(url, sizeof url)) { q_pos++; q_done_n++; start_next(); return; }
     InstJob *j = xcalloc(1, sizeof *j);
-    snprintf(j->id, sizeof j->id, "%s", c->id);
-    snprintf(j->url, sizeof j->url, "%s", url);
-    snprintf(j->file, sizeof j->file, "%s", c->file);
-    snprintf(j->sha, sizeof j->sha, "%s", c->sha);
+    j->a = queue[q_pos];
     q_running = true;
     job_submit_q(JQ_SLOW, inst_work, inst_done, j);
 }
 
 void appcat_install(const char *id) {
-    if (!appcat_find(id) || appcat_pending(id) || q_n >= MAX_QUEUE) return;
+    const CatApp *c = appcat_find(id);
+    char url[400];
+    if (!c || appcat_pending(id) || q_n >= MAX_QUEUE || !base_url(url, sizeof url)) return;
     if (q_pos >= q_n) { q_total = 0; q_done_n = 0; } /* a new round */
-    snprintf(queue[q_n++], sizeof queue[0], "%s", id);
+    InstJobInfo *q = &queue[q_n++];
+    memset(q, 0, sizeof *q);
+    snprintf(q->id, sizeof q->id, "%s", c->id);
+    snprintf(q->url, sizeof q->url, "%s", url);
+    snprintf(q->file, sizeof q->file, "%s", c->file);
+    snprintf(q->sha, sizeof q->sha, "%s", c->sha);
+    snprintf(q->version, sizeof q->version, "%s", c->version);
+    snprintf(q->name, sizeof q->name, "%s", c->name[0] ? c->name : c->id);
     q_total++;
     start_next();
 }
@@ -489,13 +491,17 @@ static void migrate_tick(void) {
 #define CAT_CHECK_EVERY (6 * 3600.0)
 static void bg_check_tick(void) {
     static double next = -1;
+    static bool asked; /* our own fetch is on its way */
     if (getenv("TVSHELL_SCRIPT") || !cfg_int("setup_done", 0)) return;
     double now = app_time();
     if (next < 0) next = now + 120;
-    if (now < next || state == CAT_LOADING) return;
+    if (state == CAT_LOADING) return;
+    if (asked) { asked = false; if (state == CAT_ERROR) next = now + 1800; } /* failed: again in half an hour */
+    if (now < next) return;
     Screen *top = app_top();
     if (!top || !top->name || strcmp(top->name, "home")) return;
-    next = now + (state == CAT_ERROR ? 1800 : CAT_CHECK_EVERY);
+    next = now + CAT_CHECK_EVERY;
+    asked = true;
     appcat_refresh();
 }
 

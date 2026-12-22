@@ -39,7 +39,7 @@ typedef struct {
     bool experimental; /* not fully tested: in the section Experimental apps */
 } StoreItem;
 
-typedef struct { char sel[40]; float sy; bool asked_restart; } Store;
+typedef struct { char sel[40]; float sy; bool asked_restart, moved; } Store;
 
 typedef struct { StoreItem it; int row, col; float y; } StoreCell;
 typedef struct { StoreCell c[STORE_MAX + 2]; int n, rows; float hdr_y[3]; int cnt[3], first_row[3]; } StoreLayout;
@@ -218,7 +218,9 @@ static void store_update(Screen *s, float dt) {
     store_layout(&L);
     int i = store_find(&L, st->sel);
     if (i >= 0) {
-        snprintf(st->sel, sizeof st->sel, "%s", L.c[i].it.id);
+        /* until the catalog has come the check box can be the only thing here: the focus does not stick to it unless
+           the user went there, it goes to the first app */
+        if (st->moved || strcmp(L.c[i].it.id, NF_ID)) snprintf(st->sel, sizeof st->sel, "%s", L.c[i].it.id);
         float t = L.c[i].y - 300;
         if (L.c[i].row == L.first_row[0] || L.c[i].row == L.first_row[1]) t -= STORE_HDR; /* show the section heading */
         else if (L.c[i].row == L.first_row[2]) t -= STORE_HDR + STORE_SUB;
@@ -441,7 +443,11 @@ static bool store_input(Screen *s, const InputEvent *ev) {
     case A_OK:
         if (ev->repeat || appcat_pending(c.it.id)) return true;
         if (!strcmp(c.it.id, ALL_ID)) { ask_update_all(); return true; }
-        if (!strcmp(c.it.id, NF_ID)) { cfg_set("store_nonfree", show_nonfree() ? "0" : "1"); return true; }
+        if (!strcmp(c.it.id, NF_ID)) {
+            if (!st->moved && appcat_state() == CAT_LOADING) return true; /* meant for an app that is on its way */
+            cfg_set("store_nonfree", show_nonfree() ? "0" : "1");
+            return true;
+        }
         snprintf(pending_id, sizeof pending_id, "%s", c.it.id);
         if (c.it.installed) {
             const char *items[3];
@@ -461,7 +467,7 @@ static bool store_input(Screen *s, const InputEvent *ev) {
         return true;
     default: return false;
     }
-    if (t >= 0) snprintf(st->sel, sizeof st->sel, "%s", L.c[t].it.id);
+    if (t >= 0) { snprintf(st->sel, sizeof st->sel, "%s", L.c[t].it.id); st->moved = true; }
     return true;
 }
 
