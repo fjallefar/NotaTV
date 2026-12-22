@@ -1,6 +1,6 @@
 # Plan: redesign "Light in the living room"
 
-Status 2026-12-22: the direction and the home screen are approved, nothing is built yet. Work on a separate branch. No release before it has
+Status 2026-12-22: the direction, the home screen and Settings are approved, nothing is built yet. Work on a separate branch. No release before it has
 been tried on a Raspberry Pi 4.
 
 ## Decided
@@ -19,6 +19,52 @@ been tried on a Raspberry Pi 4.
 - **Logo:** an "n" in a screen.
 - **The new look applies to the whole system**, Settings included, not only to the home screen.
 
+## Settings: the approved look
+The owner loves these two pictures. The code must catch what makes them work, not just their colours. They are kept outside the
+repo, on the development machine: `/home/Claude/notatv-design/settings-v1-a-billede.png` (Picture) and
+`settings-v1-b-forside.png` (Home screen). Open them before writing any code.
+
+**What makes it work**
+- Much empty space and few things: no boxes, no cards, no panels behind the menu or the list. The text stands straight on the petrol.
+- One lit thing at a time. The lamp-yellow bar with dark text is the only strong colour on the screen, so the eye finds it at once.
+- Large, calm type. The title of the section is by far the biggest, then the rows, then the help text.
+- Name to the left, value to the right, a hairline between the rows. A value that is off is dimmer than one that is on.
+- One line of help under the list, for the row in focus. No help text on the other rows.
+- The menu stays put. The section you are in has bold, bright text and a thin upright line to the left; the others are dimmed.
+- A choice that is about looks is shown, not described: Layout is two small drawings of the home screen, not a value to step through.
+
+**Measures from the pictures, on 1920 x 1080** (a starting point, the eye decides)
+
+| Part | Value |
+|---|---|
+| Background | `#02252B` |
+| Lit bar | `#FECA63`, dark petrol text, about 100 high, corners about 20, a soft and short glow |
+| Text | warm off-white; dimmed towards petrol for the menu, help and "Off" |
+| Menu | text from x = 80, 78 between the lines, the upright line at x = 44 |
+| List | text from x = 632 to 1844, 102 between the rows; the lit bar goes about 34 further out on each side |
+| Type | title about 90, rows about 40, menu about 38, help about 34 |
+
+**How it is built**
+- In `ui_settings.c` with the rows it has today (`IT_INFO`, `IT_TOGGLE`, `IT_CYCLE`, `IT_ACTION`), so no setting is lost or moved.
+- The bar slides between the rows with `slide_to`, and the glow is drawn once and reused: the Pi 4 GPU is the limit.
+- The menu, the row and the lit bar become shared parts, so the pages under Settings, the value pickers and the apps get the same look.
+- Also design what the pictures do not show: focus in the menu, long lists that scroll, locked rows, long texts in both
+  languages, and a value that is still loading.
+
+**Suggested changes, not confirmed by the owner yet**
+- No sunset in the top right corner: plain petrol.
+- "Carousel" is lit from within instead of with a yellow outline.
+- The lit bar a little softer, so a full-width bar is not harsh in a dark room.
+- The layout drawings follow the final home screen. All sections in the menu are equally dimmed ("Billede" is too faint in one picture).
+
+## Home screen: newest pictures, waiting for the owner
+`home-v5-a-vejr.png` and `home-v5-b-plex.png` in the same folder, made because the first ones felt like XBMC:
+- Plain petrol, no wallpaper behind the menu. A picture is only shown when it is the user's own content, in its own clean frame.
+- Weather and electricity price are drawn (a curve, bars), not photographed. Radio is an FM scale, never a loudspeaker.
+- The selected app is lit from within like a lampshade, with no outline.
+
+If approved, this replaces "Dynamic background" and "it gets its real colours" under Decided, and the grid is redrawn the same way.
+
 ## To decide
 - The sign for an app with nothing to show, and for App Store and Settings (or something useful, like "3 updates").
 - Whether an app gets its own colour in focus (Plex, YouTube and DRTV are known by theirs).
@@ -28,7 +74,7 @@ been tried on a Raspberry Pi 4.
 - [ ] Shared colours, type and focus light (`gfx.c`, `ui_focus*`, `draw_panel`, `slide_to`)
 - [ ] Logo: start-up picture, home screen, screensaver, phone page, README
 - [ ] Home screen: grid, carousel, dynamic background, and what it shows when there is nothing to continue
-- [ ] Settings: all ten sections, the pages under them and the value pickers
+- [ ] Settings: all ten sections, the pages under them and the value pickers, as in "Settings: the approved look"
 - [ ] App Store
 - [ ] Setup guide
 - [ ] Control center, on-screen keyboard, dialogs, sheets, short messages and the update card
