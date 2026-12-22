@@ -7,6 +7,7 @@
 #define _GNU_SOURCE
 #include "tv.h"
 #include <arpa/inet.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
@@ -30,7 +31,8 @@ static double ux_next_try;
 static char ux_name[128];
 static struct {
     bool airplay_start;  /* video came from UxPlay */
-    int sink;            /* write end of the pipe to mpv (-1 = no player) */
+    int sink;            /* write end of the pipe to mpv (-1 = no player); non-blocking, see pipe_put */
+    bool writing;        /* video_thread is writing to sink right now (outside the lock) */
     unsigned char *keep; /* video since the latest SPS, for a player that starts in the middle of the stream */
     size_t nkeep;
     int android_fd;      /* pending Android connection */
@@ -118,6 +120,41 @@ static long last_sps(const unsigned char *d, size_t n) {
     return -1;
 }
 
+static SDL_AtomicInt pipe_stop; /* the player has ended: give up a write that waits for room in the pipe */
+/* all of d into the pipe to mpv; waits while the pipe is full. false = mpv closed it, or the player has ended */
+static bool pipe_put(int fd, const unsigned char *d, size_t n) {
+    while (n > 0) {
+        if (SDL_GetAtomicInt(&pipe_stop)) return false;
+        ssize_t w = write(fd, d, n);
+        if (w > 0) { d += w; n -= (size_t)w; continue; }
+        if (w < 0 && errno == EINTR) continue;
+        if (w == 0 || errno != EAGAIN) return false;
+        struct pollfd p = {fd, POLLOUT, 0};
+        poll(&p, 1, 200);
+    }
+    return true;
+}
+
+/* the video saved before the player started goes to mpv from its own thread: it can be more than the pipe holds, and
+   mpv only reads once player_run has started it - on the main thread that waited forever. What arrives meanwhile is
+   still saved (from the latest SPS); when nothing is left, video_thread writes to the pipe itself */
+static int feed_thread(void *arg) {
+    int fd = (int)(intptr_t)arg;
+    for (bool ok = true;;) {
+        SDL_LockMutex(mu);
+        size_t n = M.nkeep;
+        unsigned char *keep = M.keep;
+        M.keep = NULL;
+        M.nkeep = 0;
+        if (!n || !ok) M.sink = fd;
+        SDL_UnlockMutex(mu);
+        if (n && ok) ok = pipe_put(fd, keep, n);
+        free(keep);
+        if (!n || !ok) break;
+    }
+    return 0;
+}
+
 /* reads the video from UxPlay all the time; keeps it from the latest SPS, or passes it on to mpv */
 static int video_thread(void *arg) {
     (void)arg;
@@ -147,17 +184,13 @@ static int video_thread(void *arg) {
                 if (k > 0) { memmove(M.keep, M.keep + k, M.nkeep - (size_t)k); M.nkeep -= (size_t)k; }
                 if (M.nkeep > (16u << 20)) M.nkeep = 0; /* no SPS in 16 MB: throw it away */
                 M.airplay_start = true;
-            }
+            } else M.writing = true;
             SDL_UnlockMutex(mu);
             if (sink >= 0) {
-                const unsigned char *p = buf;
-                size_t left = (size_t)r;
-                while (left > 0) {
-                    ssize_t w = write(sink, p, left);
-                    if (w <= 0) break; /* mpv lukket */
-                    p += w;
-                    left -= (size_t)w;
-                }
+                pipe_put(sink, buf, (size_t)r);
+                SDL_LockMutex(mu);
+                M.writing = false;
+                SDL_UnlockMutex(mu);
             }
         }
         close(s);
@@ -216,20 +249,21 @@ static void play_airplay(void) {
     int p[2];
     if (pipe(p) < 0) return;
     fcntl(p[1], F_SETFD, FD_CLOEXEC); /* only the read end goes to mpv */
-    /* saved video (from the latest SPS) first, so the picture comes right away */
+    fcntl(p[1], F_SETPIPE_SZ, 1 << 20);
+    fcntl(p[1], F_SETFL, O_NONBLOCK); /* the write end only: mpv reads as usual */
+    SDL_SetAtomicInt(&pipe_stop, 0);
     SDL_LockMutex(mu);
     size_t n = M.nkeep;
-    unsigned char *keep = M.keep;
-    M.keep = NULL;
-    M.nkeep = 0;
     M.airplay_start = false;
     SDL_UnlockMutex(mu);
-    fcntl(p[1], F_SETPIPE_SZ, 1 << 20);
-    if (n && write(p[1], keep, n) < 0) n = 0;
-    free(keep);
-    SDL_LockMutex(mu);
-    M.sink = p[1];
-    SDL_UnlockMutex(mu);
+    /* saved video (from the latest SPS) first, so the picture comes right away */
+    SDL_Thread *feed = SDL_CreateThread(feed_thread, "mirror-feed", (void *)(intptr_t)p[1]);
+    if (!feed) { /* without it: only what comes from now on */
+        SDL_LockMutex(mu);
+        M.nkeep = 0;
+        M.sink = p[1];
+        SDL_UnlockMutex(mu);
+    }
     char url[32];
     snprintf(url, sizeof url, "fd://%d", p[0]);
     const char *extra[12];
@@ -249,11 +283,18 @@ static void play_airplay(void) {
     since_disconnect = 0;
     SDL_Log("mirror: AirPlay-spejling starter (%zu byte gemt)", n);
     player_run(&rq);
-    SDL_LockMutex(mu);
-    M.sink = -1;
-    M.airplay_start = false;
-    M.nkeep = 0;
-    SDL_UnlockMutex(mu);
+    /* nobody may write to the pipe any more when it is closed (its number is used again for something else) */
+    SDL_SetAtomicInt(&pipe_stop, 1);
+    if (feed) SDL_WaitThread(feed, NULL);
+    for (bool busy = true; busy;) {
+        SDL_LockMutex(mu);
+        M.sink = -1;
+        M.airplay_start = false;
+        M.nkeep = 0;
+        busy = M.writing;
+        SDL_UnlockMutex(mu);
+        if (busy) SDL_Delay(2);
+    }
     close(p[0]);
     close(p[1]);
     /* closed with Back while the phone still mirrors: no new start until the phone has disconnected (otherwise
