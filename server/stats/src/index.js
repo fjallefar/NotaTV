@@ -31,12 +31,32 @@ function floodGuard(ip) {
   return n <= PER_IP_PER_DAY;
 }
 
+// The body as text, or null when it is longer than max bytes. Counted while it is read: a chunked request has no
+// Content-Length, so the header alone says nothing.
+async function bodyText(req, max) {
+  if (Number(req.headers.get("content-length") || 0) > max) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader(), parts = [];
+  let n = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.byteLength;
+    if (n > max) {
+      await reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  return new Blob(parts).text();
+}
+
 async function ping(req, env) {
-  const len = Number(req.headers.get("content-length") || 0);
-  if (len > 200) return new Response("too large", { status: 413 });
+  const body = await bodyText(req, 200);
+  if (body === null) return new Response("too large", { status: 413 });
   let v;
   try {
-    v = (await req.json()).v;
+    v = JSON.parse(body).v;
   } catch {
     return new Response("bad json", { status: 400 });
   }
@@ -54,11 +74,11 @@ async function ping(req, env) {
 }
 
 async function report(req, env) {
-  const len = Number(req.headers.get("content-length") || 0);
-  if (!len || len > REPORT_MAX) return new Response("too large", { status: 413 });
+  const body = await bodyText(req, REPORT_MAX);
+  if (body === null) return new Response("too large", { status: 413 });
   let j;
   try {
-    j = JSON.parse(await req.text());
+    j = JSON.parse(body);
   } catch {
     return new Response("bad json", { status: 400 });
   }
