@@ -178,8 +178,12 @@ static void lib_work(void *arg) {
         free(got);
     }
 }
+/* the channels play right now: PlayCtx holds numbers of channels and titles, so the library must not change under it */
+static bool in_play;
+static LibJob *lib_wait; /* a library that came meanwhile */
 static void lib_done(void *arg) {
     LibJob *j = arg;
+    if (in_play) { lib_wait = j; return; } /* loading stays true until it is used (play_channels) */
     if (lib) explicit_bzero(lib, sizeof *lib * nlib);
     free(lib);
     lib = j->it;
@@ -374,11 +378,14 @@ static void play_channels(const int *vis, int n, int start) {
     rq.ud = &pc;
     rq.extra = extra;
     show_channel(&pc, start);
+    in_play = true;
     player_run(&rq);
+    in_play = false;
     free(pc.vis);
     free(pc.t0);
     free(pc.cover);
     unlink(path); /* the addresses in it include the login */
+    if (lib_wait) { LibJob *j = lib_wait; lib_wait = NULL; lib_done(j); }
 }
 
 /* ---------- the guide ---------- */
@@ -528,7 +535,7 @@ static void ch_forget(void) {
 /* signed out of Plex or Jellyfin: its titles (and their logins) leave memory at once */
 static void ch_tick(void) {
     static double next;
-    if (lib_at < 0 || app_time() < next) return; /* nothing fetched yet: nothing to check */
+    if (in_play || lib_at < 0 || app_time() < next) return; /* playing, or nothing fetched yet: nothing to check */
     next = app_time() + 2;
     /* also when the library came back empty: signing in to Plex/Jellyfin afterwards fetches it again at once,
        instead of "Not enough for a channel" for 6 hours */

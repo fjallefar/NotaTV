@@ -1,6 +1,6 @@
 {
   "id": "channels",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 2,
   "name": "Channels",
   "desc": "Your own TV channels from your movies and shows",
@@ -12,13 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Channels keep running and zap quicker",
+    "summary": "More stable while playing",
     "points": [
-      "A channel no longer jumps to the next channel after a few programs",
-      "Zapping back to a channel starts where it is now",
-      "Zapping is quicker",
-      "Titles without a known length are left out, so the channels keep to the clock",
-      "Signing in to Plex or Jellyfin later makes the channels at once"
+      "The library is no longer replaced while a channel plays, which could show the wrong title or stop it"
     ]
   }
 }
