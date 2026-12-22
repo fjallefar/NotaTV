@@ -1541,7 +1541,10 @@ static void pin_cb(void *ud, Req *r) {
     (void)ud;
     if (!l) return;
     l->req = NULL;
+    /* a code lasts 15 minutes; plex.tv then answers 404 for it: forget it, and link_update fetches a new one */
+    if (l->pin_id && (r->status == 404 || r->status == 410)) { l->pin_id = 0; l->code[0] = 0; l->last_poll = -1e9; return; }
     if (!r->json) { snprintf(l->status, sizeof l->status, T("Cannot reach plex.tv - check the network")); return; }
+    if (l->step == 0) l->status[0] = 0;
     cJSON *code = cJSON_GetObjectItem(r->json, "code"), *id = cJSON_GetObjectItem(r->json, "id");
     cJSON *tok = cJSON_GetObjectItem(r->json, "authToken");
     if (cJSON_IsString(code) && !l->code[0]) snprintf(l->code, sizeof l->code, "%s", code->valuestring);
@@ -1557,6 +1560,10 @@ static void pin_cb(void *ud, Req *r) {
 static void link_update(Screen *s, float dt) {
     (void)dt;
     Link *l = s->st;
+    if (l->step == 0 && !l->pin_id && !l->req && app_time() - l->last_poll > 5) { /* no code yet (no network), or it expired */
+        l->last_poll = app_time();
+        l->req = req_send("POST", "https://plex.tv/api/v2/pins?strong=false", NULL, pin_cb, NULL);
+    }
     if (l->step == 0 && l->pin_id && !l->req && app_time() - l->last_poll > 2) {
         l->last_poll = app_time();
         char *u = str_printf("https://plex.tv/api/v2/pins/%ld", l->pin_id);
@@ -1673,6 +1680,7 @@ typedef struct {
     bool loading, changed;
     char testing[96];
     char msg[160];
+    float scroll;
 } Servers;
 static Servers *live_servers;
 
@@ -1717,6 +1725,10 @@ static void servers_leave(Screen *s) {
     if (v->changed) plex_refresh_ondeck();
 }
 
+static void servers_update(Screen *s, float dt) {
+    Servers *v = s->st;
+    v->scroll = anim_to(v->scroll, v->sel > 5 ? (v->sel - 5) * 104.0f : 0, dt, 12);
+}
 static void servers_draw(Screen *s) {
     Servers *v = s->st;
     draw_background();
@@ -1727,9 +1739,10 @@ static void servers_draw(Screen *s) {
         else text_draw(F_REG, 28, UI_W / 2, UI_H / 2, C_TEXT2, AL_CENTER, T("No servers on the account"));
         return;
     }
+    clip_push(0, 190, UI_W, UI_H - 190 - 160);
     for (int i = 0; i < nS; i++) {
         PSrv *sv = &S[i];
-        float y = 200 + i * 104;
+        float y = 200 + i * 104 - v->scroll;
         bool f = v->sel == i;
         fill_rrect(120, y, UI_W - 240, 90, 18, f ? C_FOCUS : C_SURFACE);
         Color tc = f ? RGB(10, 10, 10) : C_TEXT, sc = f ? RGB(70, 70, 75) : C_TEXT3;
@@ -1751,6 +1764,7 @@ static void servers_draw(Screen *s) {
             fill_tri(UI_W - 176, y + 34, UI_W - 164, y + 44, UI_W - 176, y + 54, sc);
         }
     }
+    clip_pop();
     if (v->msg[0]) text_draw(F_REG, 24, UI_W / 2, UI_H - 140, C_DANGER, AL_CENTER, v->msg);
     draw_hint(120, UI_H - 70, "OK", T("Select / deselect"));
     draw_hint(420, UI_H - 70, T("Right"), T("Choose libraries"));
@@ -1794,7 +1808,7 @@ static bool servers_input(Screen *s, const InputEvent *ev) {
 }
 
 /* ---- libraries on one server (checkboxes) ---- */
-typedef struct { int srv, sel; PItem *libs; int n; bool loading; Req *req; bool *changed; } Libs;
+typedef struct { int srv, sel; PItem *libs; int n; bool loading; Req *req; bool *changed; float scroll; } Libs;
 
 static void libsel_cb(void *ud, Req *r) {
     Libs *l = ud;
@@ -1822,6 +1836,10 @@ static void libsel_destroy(Screen *s) {
     free(s);
 }
 
+static void libsel_update(Screen *s, float dt) {
+    Libs *l = s->st;
+    l->scroll = anim_to(l->scroll, l->sel > 6 ? (l->sel - 6) * 96.0f : 0, dt, 12);
+}
 static void libsel_draw(Screen *s) {
     Libs *l = s->st;
     draw_background();
@@ -1831,8 +1849,9 @@ static void libsel_draw(Screen *s) {
     text_draw(F_REG, 26, 120, 130, C_TEXT2, AL_LEFT, T("Tick the libraries that should be shown in Plex."));
     if (l->loading) { draw_spinner(UI_W / 2, UI_H / 2, 30, C_TEXT); return; }
     if (l->n == 0) { text_draw(F_REG, 28, UI_W / 2, UI_H / 2, C_TEXT2, AL_CENTER, T("No libraries (or the server is not responding)")); return; }
+    clip_push(0, 190, UI_W, UI_H - 190);
     for (int i = 0; i < l->n; i++) {
-        float y = 200 + i * 96;
+        float y = 200 + i * 96 - l->scroll;
         bool f = l->sel == i, on = !lib_hidden(l->srv, atoi(l->libs[i].key ? l->libs[i].key : "0"));
         fill_rrect(120, y, UI_W - 240, 82, 18, f ? C_FOCUS : C_SURFACE);
         if (on) { fill_rrect(160, y + 21, 40, 40, 10, RGB(229, 160, 13)); draw_icon(ICON_CHECK, 180, y + 41, 28, RGB(20, 20, 20)); }
@@ -1842,6 +1861,7 @@ static void libsel_draw(Screen *s) {
         draw_icon(ic, 250, y + 41, 30, f ? RGB(10, 10, 10) : C_TEXT2);
         text_draw(F_SEMI, 30, 290, y + 22, f ? RGB(10, 10, 10) : C_TEXT, AL_LEFT, b->title ? b->title : T("Library"));
     }
+    clip_pop();
 }
 
 static bool libsel_input(Screen *s, const InputEvent *ev) {
@@ -1870,6 +1890,7 @@ static Screen *libsel_screen(int srv, bool *changed) {
     s->st = l;
     s->enter = libsel_enter;
     s->leave = libsel_leave;
+    s->update = libsel_update;
     s->draw = libsel_draw;
     s->input = libsel_input;
     s->destroy = libsel_destroy;
@@ -1883,6 +1904,7 @@ static Screen *servers_screen(bool first_time) {
     s->st = xcalloc(1, sizeof(Servers));
     s->enter = servers_enter;
     s->leave = servers_leave;
+    s->update = servers_update;
     s->draw = servers_draw;
     s->input = servers_input;
     return s;
@@ -2572,6 +2594,7 @@ void plex_forget(void) {
     for (int i = 0; i < n_deck_items; i++) pitem_free(&deck_items[i]);
     n_deck_items = n_deck = 0;
     deck_gen++; /* answers on their way are ignored */
+    deck_pending = 0; /* ... and not waited for: the next login must fetch the row */
     for (int i = 0; i < IMGU_N; i++) { free(imgu[i].path); free(imgu[i].url); }
     memset(imgu, 0, sizeof imgu);
     wipe_session_traces();

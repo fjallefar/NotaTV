@@ -363,11 +363,14 @@ msgstr "Afsnit, markér sæsonen som set"
 msgid "Play, mark as watched"
 msgstr "Afspil, markér som set"
 
-msgid "When the server converts a movie with surround sound, Plex now asks for surround instead of stereo"
-msgstr "Når serveren omregner en film med surroundlyd, beder Plex nu om surround i stedet for stereo"
+msgid "Easier sign-in and long lists"
+msgstr "Lettere login og lange lister"
 
-msgid "Surround and subtitles"
-msgstr "Surround og undertekster"
+msgid "The sign-in code is replaced by a new one when it expires or the network was away"
+msgstr "Login-koden skiftes ud med en ny, når den udløber, eller netværket var væk"
 
-msgid "Search subtitles now uses your server first, so no OpenSubtitles key is needed"
-msgstr "Søg undertekster bruger nu din server først, så der ikke skal bruges en OpenSubtitles-nøgle"
+msgid "Many servers or libraries: the list scrolls"
+msgstr "Mange servere eller biblioteker: listen ruller"
+
+msgid "Continue watching is fetched after signing out and in again"
+msgstr "Fortsæt med at se hentes, når du har logget ud og ind igen"
