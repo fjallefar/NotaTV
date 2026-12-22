@@ -1,6 +1,6 @@
 {
   "id": "seerr",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "api": 2,
   "name": "Seerr",
   "desc": "Find and request movies and shows for Plex",
@@ -11,12 +11,10 @@
   "order": 60,
   "default": true,
   "changes": {
-    "summary": "Says so when Plex is not signed in",
+    "summary": "The Netflix rows load reliably",
     "points": [
-      "Without Plex sign-in, Seerr explains what to do instead of seeming to do nothing",
-      "Local login (email) is a button on that screen",
-      "Asks before your Plex login is used with a server found on the network",
-      "Messages on empty screens are centered under their heading"
+      "Popular on Netflix: films and series no longer disturb each other while loading",
+      "Search: a Danish or accented letter can also be the first one you type"
     ]
   }
 }

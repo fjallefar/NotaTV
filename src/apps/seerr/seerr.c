@@ -1,6 +1,7 @@
 /* NotaTV app package "seerr" - Seerr (Overseerr/Jellyseerr): discover and request movies and series */
 #include "seerr.h"
 #include "vendor/cJSON.h"
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -252,7 +253,7 @@ static void recent_item_done(void *ud, cJSON *json, long status) {
     sitem_parse(&it, json);
     cJSON *mi = cJSON_GetObjectItem(json, "mediaInfo"), *st = cJSON_GetObjectItem(mi, "status");
     if (cJSON_IsNumber(st)) it.status = st->valueint;
-    if (!it.type) it.type = str_dup(jdup(json, "firstAirDate") ? "tv" : "movie");
+    if (!it.type) it.type = str_dup(cJSON_GetObjectItem(json, "firstAirDate") ? "tv" : "movie");
     row_push(r, &it);
 }
 static void recent_done(void *ud, cJSON *json, long status) {
@@ -311,9 +312,13 @@ static void nf_work(void *arg) {
     char path[512];
     snprintf(path, sizeof path, "%s/%s", data_dir(), j->world ? "netflix-top10-global.tsv" : "netflix-top10.tsv");
     struct stat st;
+    /* the movie row and the show row use the same file and come at the same time: one fetches it, the other waits */
+    static pthread_mutex_t mu[2] = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_MUTEX_INITIALIZER};
+    pthread_mutex_lock(&mu[j->world]);
     if (stat(path, &st) != 0 || time(NULL) - st.st_mtime > 24 * 3600)
         http_download_ua(j->world ? "https://www.netflix.com/tudum/top10/data/all-weeks-global.tsv"
                                   : "https://www.netflix.com/tudum/top10/data/all-weeks-countries.tsv", path, 120, "Mozilla/5.0");
+    pthread_mutex_unlock(&mu[j->world]);
     FILE *f = fopen(path, "r");
     if (!f) return;
     /* countries: country_name, country_iso2, week, category ("Films"/"TV"), weekly_rank, show_title, ...
@@ -956,7 +961,7 @@ static bool seerr_input(Screen *s, const InputEvent *ev) {
         return true;
     }
     case A_CHAR:
-        keyboard_open(T("Search Seerr"), (char[]){(char)ev->ch, 0}, false, search_done, v);
+        keyboard_open(T("Search Seerr"), ch_text(ev->ch, (char[8]){0}), false, search_done, v);
         return true;
     case A_SEARCH: keyboard_open(T("Search Seerr"), "", false, search_done, v); return true;
     case A_MENU: side_open(&v->side); return true;
