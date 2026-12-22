@@ -713,11 +713,11 @@ static bool home_input(Screen *s, const InputEvent *ev) {
     }
     switch (ev->a) {
     case A_LEFT:
-        if (h->row == 0) { h->col = (h->col + n_vis - 1) % n_vis; h->keep_row = false; }
+        if (h->row == 0) { h->col = n_vis ? (h->col + n_vis - 1) % n_vis : 0; h->keep_row = false; }
         else if (h->col2 > 0) h->col2--;
         return true;
     case A_RIGHT:
-        if (h->row == 0) { h->col = (h->col + 1) % n_vis; h->keep_row = false; }
+        if (h->row == 0) { h->col = n_vis ? (h->col + 1) % n_vis : 0; h->keep_row = false; }
         else if (h->col2 < h->n_cont - 1) h->col2++;
         return true;
     case A_DOWN:
@@ -739,6 +739,7 @@ static bool home_input(Screen *s, const InputEvent *ev) {
             else if (h->row == 1 && h->col2 < h->n_cont && h->cont_app) remove_ask(h);
             return true;
         }
+        if (h->row == 0 && !n_vis) return true; /* no app on the home screen */
         if (h->row == 0) {
             /* the app grows out of its tile (and shrinks back into it on Back) */
             TileGeo tg = tile_geo(h, h->col);

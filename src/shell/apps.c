@@ -50,7 +50,7 @@ const NotaApp app_settings = {
 typedef struct {
     const NotaApp *a;
     char pkg[256];   /* package folder ("" = built in) */
-    char data[300];  /* <data>/apps/<id> */
+    char *data;      /* <data>/apps/<id>. Allocated once: apps keep the pointer, and the list is sorted when one is added */
     char ver[24];    /* the version that runs: from manifest.json (app.so of older packages has "1.0.0" fixed) */
     char next[24];   /* a newer version downloaded while this one ran: used after a restart ("" = none) */
     bool inited;
@@ -83,7 +83,7 @@ static void add(const NotaApp *a, const char *pkg, const char *ver) {
     e->a = a;
     snprintf(e->pkg, sizeof e->pkg, "%s", pkg ? pkg : "");
     snprintf(e->ver, sizeof e->ver, "%s", ver && *ver ? ver : a->version ? a->version : "");
-    snprintf(e->data, sizeof e->data, "%s/apps/%s", data_dir(), a->id);
+    e->data = str_printf("%s/apps/%s", data_dir(), a->id);
     /* sorted by order (stable: the same order keeps the order they were added in) */
     for (int i = n_reg - 1; i > 0 && reg[i - 1].a->order > reg[i].a->order; i--) {
         Entry t = reg[i]; reg[i] = reg[i - 1]; reg[i - 1] = t;
