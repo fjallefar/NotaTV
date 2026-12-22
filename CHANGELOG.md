@@ -1,5 +1,49 @@
 # Changelog
 
+## 1.0.42
+
+> **In short:** Many fixes - AirPlay no longer freezes the box, pictures come back after a network failure, and safer undo of updates.
+> - AirPlay mirroring no longer freezes the box when it starts
+> - Pictures and covers that failed to load are fetched again by themselves
+> - Updates: "Undo last update" never picks a version that did not start
+> - App Store: several apps in a row are always all installed
+> - 17 apps have fixes of their own - see the App Store
+
+<!-- tldr:da
+Kort: Mange rettelser - AirPlay fryser ikke længere boksen, billeder kommer igen efter et netværksudfald, og det er mere sikkert at fortryde en opdatering.
+- AirPlay-spejling fryser ikke længere boksen, når den starter
+- Billeder og covers, der ikke kunne hentes, hentes igen af sig selv
+- Opdateringer: "Fortryd sidste opdatering" vælger aldrig en version, der ikke startede
+- App Store: flere apps i træk bliver altid installeret alle sammen
+- 17 apps har fået deres egne rettelser - se App Store
+-->
+
+- **Updates:** a box that came from the old update method could, after an update that failed its trial, switch to that
+  failed kernel with "Undo last update" (or the rescue at start). The old slot is now forgotten when it is overwritten.
+- **AirPlay:** the saved start of the video is handed to the player from its own thread. Before, the user interface
+  waited forever when it was larger than the pipe.
+- **Pictures:** a failed download is tried again after 5 s, 15 s, 45 s and then up to every 5 minutes, and a file in the
+  cache is never half written.
+- **App Store:** the install queue keeps its own copy of what to install, so a catalog that is fetched meanwhile cannot
+  change it. A catalog that could not be fetched is asked for again. OK while the list is still loading no longer
+  switches the closed-software check box by mistake.
+- **DLNA:** new content during playback starts; the volume and mute are right from the start; "Allow this device?" counts
+  for the device it was about; the box can be found again after it got a new network address.
+- **Bluetooth:** the pairing question closes when the phone gives up.
+- **USB and network drives:** a drive with a space in its name is removed again when it is unplugged, and a password with
+  an @ in it works for a network drive.
+- **Games:** X and Y are right on controllers other than Sony's and Nintendo's; the video cannot hang when the decoder stops.
+- **Subtitles:** an expired OpenSubtitles login is renewed.
+- **Privacy:** problem reports and the log also hide passwords in JSON and in addresses, the login in Live TV stream
+  addresses, and IPv6 addresses.
+- **Firewall:** if the box's own network cannot be read, only the usual home networks are let in, instead of everyone.
+- **Factory reset** also removes the developer files.
+- Fixed: a rare crash when the user interface closed, a possible crash with all apps hidden, the last Danish texts in the
+  English player.
+- **Apps:** Cameras 1.2.1, Channels 1.0.2, DRTV 1.0.5, Electricity price 1.0.5, Flimmer 1.0.3, Games 1.0.8,
+  Home Assistant 1.0.1, Immich 1.0.1, Jellyfin 1.0.13, Live TV 1.0.13, Peezy 2.0.3, Plex 1.0.14, Radio 1.0.6,
+  Seerr 1.0.9, TV 2 Play 1.0.11, Twitch 1.0.10, YouTube 1.0.12.
+
 ## 1.0.41
 
 > **In short:** Wi-Fi connects much faster when the box starts.
