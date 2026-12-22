@@ -1430,6 +1430,8 @@ int main(int argc, char **argv) {
     while (depth) destroy_screen(stack[--depth]);
     video_quit();
     jobs_shutdown();
-    SDL_Quit();
+    /* only the subsystems (this gives the display back): SDL_Quit() also frees SDL's own thread data, and a
+       detached thread that ends at the same moment crashes in it. quit_now() ends the process anyway. */
+    SDL_QuitSubSystem(SDL_WasInit(0));
     quit_now(0);
 }
