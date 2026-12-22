@@ -46,9 +46,7 @@ env:
   # where to build: the form for "Run workflow", otherwise the variable BUILD_ON (default: the build machine)
   ON: ${{ github.event_name == 'workflow_dispatch' && inputs.runner || vars.BUILD_ON || 'build-machine' }}
   TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-  # Keep the first build of the new home screen on beta even if the repository defaults to stable.
-  # Promote can publish the same files after the TV trial.
-  CHANNEL: ${{ github.ref == 'refs/tags/v1.0.44' && 'beta' || github.event_name == 'workflow_dispatch' && inputs.channel || vars.RELEASE_CHANNEL || 'stable' }}
+  CHANNEL: ${{ github.event_name == 'workflow_dispatch' && inputs.channel || vars.RELEASE_CHANNEL || 'stable' }}
   TREE: ${{ (github.event_name == 'workflow_dispatch' && inputs.runner || vars.BUILD_ON || 'build-machine') == 'github' && '/home/runner/notatv' || '/opt/notatv' }}
   REPO_URL: https://github.com/${{ github.repository }}.git
 

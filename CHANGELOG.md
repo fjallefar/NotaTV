@@ -2,18 +2,18 @@
 
 ## 1.0.44
 
-> **In short:** Try the new home screen in this beta: one list of apps, and the app in focus fills the screen.
+> **In short:** A new home screen: one list of apps, and the app in focus fills the screen.
 > - Films and series show their artwork, how far you are and a Continue button
 > - Electricity price, Tesla and Weather show their numbers right on the home screen
 > - Press ← on the home screen for the control center
 > - Open the App Store after updating and choose Update all
 
 <!-- tldr:da
-Kort: Prøv den nye forside i denne beta: én liste med apps, og den valgte app fylder hele skærmen.
+Kort: Ny forside: én liste med apps, og den valgte app fylder hele skærmen.
 - Film og serier viser deres billede, hvor langt du er, og en Fortsæt-knap
 - Elpris, Tesla og Vejr viser deres tal direkte på forsiden
 - Tryk ← på forsiden for at åbne kontrolcenteret
-- Åbn App Store bagefter og vælg Opdater alle
+- Åbn App Store bagefter og vælg Opdatér alle
 -->
 
 - **Home screen:** one list replaces the grid and the carousel, and the choice between them is gone from Settings and
@@ -23,8 +23,6 @@ Kort: Prøv den nye forside i denne beta: én liste med apps, og den valgte app 
 - **Electricity price 1.0.7:** the price now, the cheapest three hours and the next 24 hours.
 - **Tesla 1.0.7:** battery, range, charge limit and the time until it is full.
 - **Weather 1.0.4:** the weather now, when it starts to rain and the next hours.
-
-Keep Beta updates enabled while updating apps.
 
 ## 1.0.43
 
