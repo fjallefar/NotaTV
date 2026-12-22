@@ -79,7 +79,7 @@ Everything on the home screen is an app, and NotaTV comes without any: you pick 
 
 ### Live TV
 
-M3U playlist or Xtream Codes login (live channels only). Channels are grouped by country, and favorites can be sorted. The **TV guide** shows your favorites on a timeline (left/right moves between programs). Channel numbers and now/next come from XMLTV or Xtream's short EPG. **Reminders:** a minute before a program starts, the TV offers to switch (after the video, if something is playing).
+M3U playlist or Xtream Codes login (live channels only). Channels are grouped by country, and favorites can be sorted. The **TV guide** shows your favorites on a timeline (left/right moves between programs). Channel numbers and now/next come from XMLTV or Xtream's short EPG, and the guide is fetched again every 6 hours. **Reminders:** a minute before a program starts, the TV offers to switch (after the video, if something is playing).
 
 ### Plex
 
@@ -87,7 +87,7 @@ Sign in via `plex.tv/link`. Several servers, hubs, libraries, "Continue watching
 
 ### Jellyfin
 
-Server address, username and password. Libraries, a series page with seasons and episodes, "Continue watching" and "Next episode". Always plays the original file (no server transcoding), with the audio and subtitles chosen for your Jellyfin user. Progress is reported to the server, which sees the box under its own name.
+Server address, username and password. Libraries, a series page with seasons and episodes, "Continue watching" and "Next episode". Always plays the original file (no server transcoding), with the audio and subtitles chosen for your Jellyfin user. Progress is reported to the server, which sees the box under its own name. *Play On* from the Jellyfin app also takes a whole season or playlist, with next, previous, *Play next* and *Add to queue*.
 
 ### YouTube
 
@@ -139,11 +139,11 @@ Reads your own TeslaMate over its MQTT server (port 1883), read only: nothing is
 
 ### Experimental apps
 
-The App Store lists apps that are not fully tested yet in their own section, *Experimental apps*: **Immich** (your photos, also in the screensaver), **Home Assistant** (lights, heat, scenes and notifications on the TV), **Cameras** (Home Assistant, Synology Surveillance Station, Reolink and other RTSP cameras: search the network, tick several at once; the pictures in the grid update every second; OK on a camera to watch it in a window over the other cameras, rename or remove it; a doorbell view), **Channels** (your own TV channels made from Plex or Jellyfin), **Retro games** (NES, Game Boy and PlayStation through RetroArch) and **Peezy** (Plex, Jellyfin and Emby in one app: several servers at once, continue watching and search across them, libraries with tabs and an A-Z bar, audio and subtitle choice, subtitles searched by your server, quality and surround under Settings - Apps - Peezy). They may have bugs - a problem report helps.
+The App Store lists apps that are not fully tested yet in their own section, *Experimental apps*: **Immich** (your photos, also in the screensaver), **Home Assistant** (lights, heat, scenes and notifications on the TV), **Cameras** (Home Assistant, Synology Surveillance Station, Reolink and other RTSP cameras: search the network, tick several at once; the pictures in the grid update every second; OK on a camera to watch it in a window over the other cameras, rename or remove it; a doorbell view; a login the Synology refuses is only tried again after 30 minutes or when you open the app again, so the NAS does not block the box), **Channels** (your own TV channels made from Plex or Jellyfin), **Retro games** (NES, Game Boy and PlayStation through RetroArch) and **Peezy** (Plex, Jellyfin and Emby in one app: several servers at once, continue watching and search across them, libraries with tabs and an A-Z bar, audio and subtitle choice, subtitles searched by your server, quality and surround under Settings - Apps - Peezy). They may have bugs - a problem report helps.
 
 ### Media
 
-USB drives are mounted automatically. SMB network drives (with a login or as a guest) and NFS drives (`nfs://server/path`, NFSv4 or v3). Plays movies, music and pictures.
+USB drives are mounted automatically. SMB network drives (with a login or as a guest) and NFS drives (`nfs://server/path`, NFSv4 or v3). In an address with a login, the password may have an `@` in it but not a `/`: then leave the login out of the address, and the box asks for it. Plays movies, music and pictures.
 
 **Host it yourself:** [SELF-HOSTING.md](SELF-HOSTING.md) lists, per app, the server software it talks to (Jellyfin, Seerr, Sunshine, TeslaMate, Live TV playlists …) with links to each project.
 
@@ -168,7 +168,7 @@ Google Cast/Chromecast cannot be built as open source, because phones require a 
 
 - **YouTube cast** goes through YouTube's servers because the protocol requires it. **DLNA** stays on the local network and only plays addresses there (http, https, rtsp).
 - The first time a phone or PC wants to play through DLNA or YouTube cast, the TV asks whether it may. **AirPlay screen mirroring** asks for the box's 4-digit code the first time (shown on the TV and under *Settings → Cast and sharing*).
-- **Firewall:** the box's services (phone page, AirPlay, cast, DLNA, SSH) only answer devices on the local network.
+- **Firewall:** the box's services (phone page, AirPlay, cast, DLNA, SSH) only answer devices on the local network. If the box cannot work out its own network, it answers the usual private home networks (such as 192.168.x.x and 10.x.x.x) and nobody else.
 
 **Bluetooth pairing:** *Settings → Remotes and devices → Pair a phone* makes the TV visible for 3 minutes. The phone and the TV show the same code, and you confirm it on the TV, so nobody can pair without that confirmation. Otherwise the TV is only visible while Music is open. *Pair a controller or keyboard* finds controllers, keyboards and mice in pairing mode; a keyboard that needs a code shows it on the TV.
 
@@ -195,7 +195,7 @@ The user interface is in **English** (the default) and **Danish**. Change it und
 *Settings → System → Update NotaTV* downloads the newest release from GitHub, checks its SHA256 and installs it. Your settings and sign-ins are kept.
 
 - **Safe against power cuts:** nothing is changed until the whole package is downloaded and checked, and each file is written with a single rename, so the box has either the old or the new version. An interrupted update is finished at the next boot. The kernel is kept as two complete sets on the boot partition, and an update switches between them with one small write.
-- **Undo last update** (same menu) puts the previous version back. This also happens by itself if the user interface keeps crashing right after an update.
+- **Undo last update** (same menu) puts the previous version back, never one that failed to start. This also happens by itself if the user interface keeps crashing right after an update.
 - **An app that crashes** NotaTV twice in a row right after start is turned off, and the box says which one. It stays installed: a new version from the App Store is loaded again, and *Install* in the App Store tries it once more.
 - **Update reminders:** the box looks for a new release twice a day and shows a reminder on the home screen at most every other day. Turn it off under *Settings → System → Update reminders*; then the box never contacts GitHub by itself.
 - **Anonymous usage count** (from 1.0.27): once a day the box sends only its version number, so we can see how many boxes are in use. No box id, account, settings or address is sent or stored. Turn it off under *Settings → System → Send anonymous usage count*. Details in [Privacy](PRIVACY.md); the server's code is in [`server/stats`](server/stats).
@@ -208,7 +208,7 @@ The user interface is in **English** (the default) and **Danish**. Change it und
 
 ## Troubleshooting
 
-**Send a problem report:** *Settings → System → Send a problem report*. Write what went wrong (or nothing), and the box shows what will be sent before you press *Send*: your text, the version, the board, how long it has been on and the last lines of the log, with IP and MAC addresses, e-mail addresses, server names, logins, codes and keys removed. No settings. You get a report number.
+**Send a problem report:** *Settings → System → Send a problem report*. Write what went wrong (or nothing), and the box shows what will be sent before you press *Send*: your text, the version, the board, how long it has been on and the last lines of the log, with IP (IPv4 and IPv6) and MAC addresses, e-mail addresses, server names, logins, passwords, codes and keys removed. No settings. You get a report number.
 
 **Get the logs without SSH:** *Settings → System → Get the logs* shows the box's address and code. Open it on a phone or computer and press *Download logs*: one `.tar.gz` with all logs, system info and settings, with passwords, tokens and logins removed. Nothing is sent anywhere by itself. For more detail, turn on *Settings → Advanced → Troubleshooting log* first: every network request is logged, and the logs are kept across restarts until you turn it off.
 

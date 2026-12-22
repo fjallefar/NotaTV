@@ -146,6 +146,9 @@ ui_focus_over(x2, y2, w2, h2, 14, f);
 - `img_get_logo(url)`: a channel logo cleaned to stand on the dark background without a box.
 - `app_set_origin(x, y, w, h, r)` right before `app_push()`: the new screen grows out of that card and shrinks back
   into it on Back.
+- A letter typed on a keyboard (`A_CHAR`) that opens a search: `ch_text(ev->ch, buf)` gives it as UTF-8 for
+  `keyboard_open()`. Never cast it to `char`, which breaks æ, ø, å and every other letter outside ASCII. It is inline,
+  so it also works on an older NotaTV.
 - The side menu (`side_*`) and dialogs (`confirm_open`, `choice_open` ...) already have the look.
 - The app's icon on the home screen and in the App Store is `src/shell/assets/icons/<id>.png`, made by
   `scripts/gen-icons.py` (add a drawing there for a new app; without one the tile uses `icon`, `c1`, `c2`, `fg`).

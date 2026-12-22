@@ -10,6 +10,11 @@ Anonymous daily usage ping for NotaTV boxes (STATUS 121), running as a Cloudflar
 - The dashboard lists the reports (`GET /api/reports`, `GET /api/reports/<id>`) and can mark one done
   (`POST /api/reports/<id>/status`, needs the header `X-NotaTV: 1`).
 
+The size limits (200 bytes for a ping, 72 KB for a report) count the bytes that arrive, so a request without a
+`Content-Length` cannot get past them.
+
+A change to `src/index.js` is only live after `npx wrangler deploy`. The release workflows do not deploy it.
+
 ## Update (the reports table, once)
 
 ```
