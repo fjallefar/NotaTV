@@ -1,5 +1,6 @@
 /* NotaTV shell - main program: video, screen stack, main loop */
 #include "tv.h"
+#include "settings.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <linux/kd.h>
@@ -994,6 +995,8 @@ static void script_step(void) {
         keyboard_open("Test", "", true, NULL, NULL);    } else if (!strcmp(cmd, "o:appstore")) {
         app_push(appstore_screen());    } else if (!strcmp(cmd, "o:report")) {
         report_open();
+    } else if (!strncmp(cmd, "o:settings:", 11)) { /* o:settings:<n> opens Settings on section n (0 = the first) */
+        app_push(settings_screen_at(atoi(cmd + 11)));
     } else if (!strncmp(cmd, "o:app:", 6)) { /* o:app:<id> opens an app directly */
         const NotaApp *a = app_find(cmd + 6);
         Screen *sc = a && a->open ? a->open() : NULL;
