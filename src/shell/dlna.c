@@ -11,6 +11,8 @@
 #include <string.h>
 #include <strings.h>
 #include <arpa/inet.h>
+#include <ifaddrs.h>
+#include <net/if.h>
 #include <netinet/in.h>
 #include <sys/stat.h>
 
@@ -35,7 +37,7 @@ static const char *SINK =
     "http-get:*:image/jpeg:*,http-get:*:image/png:*,http-get:*:image/gif:*,http-get:*:image/webp:*,http-get:*:*:*";
 
 /* ---------- shared state (UPnP threads <-> main thread) ---------- */
-enum { C_NONE, C_PLAY, C_PAUSE, C_STOP, C_SEEK, C_VOLUME, C_MUTE };
+enum { C_PLAY, C_PAUSE, C_STOP, C_SEEK, C_VOLUME, C_MUTE };
 typedef struct { int cmd; double arg; } DCmd;
 
 static SDL_Mutex *mu;
@@ -48,7 +50,8 @@ static struct {
     char state[32];                  /* TransportState */
     double pos, dur;                 /* from the player */
     int volume;
-    bool mute, new_uri;
+    bool mute, new_uri;              /* new_uri: not played yet */
+    bool start;                      /* the main thread should play uri (Play was pressed) */
     DCmd q[16];
     int qn;
 } S = {.state = "NO_MEDIA_PRESENT", .volume = 100};
@@ -117,20 +120,19 @@ static bool peer_allowed(const char *ip) {
     return st == 1;
 }
 static void peer_answer(void *ud, bool yes) {
-    (void)ud;
+    char *ip = ud; /* the device this question was about (ask_ip may be a newer one by now) */
     SDL_LockMutex(mu);
-    if (P.ask_ip[0]) {
-        if (yes) {
-            if (P.nok < MAX_PEERS) snprintf(P.ok[P.nok++], sizeof P.ok[0], "%s", P.ask_ip);
-            else { memmove(P.ok[0], P.ok[1], sizeof P.ok[0] * (MAX_PEERS - 1)); snprintf(P.ok[MAX_PEERS - 1], sizeof P.ok[0], "%s", P.ask_ip); }
-        } else {
-            int i = P.nno < MAX_PEERS ? P.nno++ : 0;
-            snprintf(P.no[i].ip, sizeof P.no[i].ip, "%s", P.ask_ip);
-            P.no[i].t = app_time();
-        }
+    if (yes) {
+        if (P.nok < MAX_PEERS) snprintf(P.ok[P.nok++], sizeof P.ok[0], "%s", ip);
+        else { memmove(P.ok[0], P.ok[1], sizeof P.ok[0] * (MAX_PEERS - 1)); snprintf(P.ok[MAX_PEERS - 1], sizeof P.ok[0], "%s", ip); }
+    } else {
+        int i = P.nno < MAX_PEERS ? P.nno++ : 0;
+        snprintf(P.no[i].ip, sizeof P.no[i].ip, "%s", ip);
+        P.no[i].t = app_time();
     }
-    P.asked_t = 0;
+    if (!strcmp(P.ask_ip, ip)) P.asked_t = 0;
     SDL_UnlockMutex(mu);
+    free(ip);
 }
 static void peer_tick(void) { /* main thread, outside playback */
     SDL_LockMutex(mu);
@@ -143,7 +145,7 @@ static void peer_tick(void) { /* main thread, outside playback */
     if (ask) {
         char msg[200];
         snprintf(msg, sizeof msg, T("Allow %s to play on the TV (DLNA)?"), ip);
-        confirm_open(T("Play from another device"), msg, T("Allow"), T("Deny"), peer_answer, NULL);
+        confirm_open(T("Play from another device"), msg, T("Allow"), T("Deny"), peer_answer, str_dup(ip));
     }
 }
 
@@ -327,24 +329,33 @@ static int on_action(UpnpActionRequest *req) {
         }
     } else if (kind == 1) {
         if (!strcmp(act, "GetVolume")) {
+            SDL_LockMutex(mu);
             snprintf(b1, sizeof b1, "%d", S.volume);
+            SDL_UnlockMutex(mu);
             ADD("CurrentVolume", b1);
         } else if (!strcmp(act, "SetVolume")) {
             char *v = arg_of(in, "DesiredVolume");
             int vol = atoi(v);
             free(v);
+            vol = vol < 0 ? 0 : vol > 100 ? 100 : vol;
             SDL_LockMutex(mu);
-            S.volume = vol < 0 ? 0 : vol > 100 ? 100 : vol;
+            S.volume = vol;
             SDL_UnlockMutex(mu);
-            push(C_VOLUME, S.volume);
+            push(C_VOLUME, vol);
             notify_rc();
         } else if (!strcmp(act, "GetMute")) {
-            ADD("CurrentMute", S.mute ? "1" : "0");
+            SDL_LockMutex(mu);
+            bool mute = S.mute;
+            SDL_UnlockMutex(mu);
+            ADD("CurrentMute", mute ? "1" : "0");
         } else if (!strcmp(act, "SetMute")) {
             char *v = arg_of(in, "DesiredMute");
-            S.mute = !strcmp(v, "1") || !strcasecmp(v, "true");
+            bool mute = !strcmp(v, "1") || !strcasecmp(v, "true");
             free(v);
-            push(C_MUTE, S.mute);
+            SDL_LockMutex(mu);
+            S.mute = mute;
+            SDL_UnlockMutex(mu);
+            push(C_MUTE, mute);
             notify_rc();
         } else if (!strcmp(act, "ListPresets")) {
             ADD("CurrentPresetNameList", "FactoryDefaults");
@@ -543,19 +554,23 @@ static void apply_cmds(bool in_player) {
     n = S.qn;
     memcpy(q, S.q, sizeof(DCmd) * n);
     S.qn = 0;
-    bool new_uri = S.new_uri;
     SDL_UnlockMutex(mu);
     for (int i = 0; i < n; i++) {
         char a[32];
         switch (q[i].cmd) {
-        case C_PLAY:
-            if (in_player && new_uri) { player_cmd((const char *[]){"quit", NULL}); return; } /* new content: start over */
-            if (in_player) { player_cmd((const char *[]){"set", "pause", "no", NULL}); set_state("PLAYING"); }
+        case C_PLAY: {
+            SDL_LockMutex(mu);
+            bool start = S.uri[0] && (!in_player || S.new_uri);
+            if (start) S.start = true; /* dlna_tick plays it, after the player has closed */
+            SDL_UnlockMutex(mu);
+            if (in_player && start) player_cmd((const char *[]){"quit", NULL});
+            else if (in_player) { player_cmd((const char *[]){"set", "pause", "no", NULL}); set_state("PLAYING"); }
             break;
+        }
         case C_PAUSE: if (in_player) { player_cmd((const char *[]){"set", "pause", "yes", NULL}); set_state("PAUSED_PLAYBACK"); } break;
         case C_STOP:
             SDL_LockMutex(mu);
-            S.new_uri = false;
+            S.start = false;
             SDL_UnlockMutex(mu);
             if (in_player) player_cmd((const char *[]){"quit", NULL});
             set_state("STOPPED");
@@ -570,16 +585,6 @@ static void apply_cmds(bool in_player) {
             break;
         case C_MUTE: if (in_player) player_cmd((const char *[]){"set", "mute", q[i].arg ? "yes" : "no", NULL}); break;
         }
-    }
-    if (!in_player && n) { /* outside the player: only "Play" with new content starts something */
-        for (int i = 0; i < n; i++)
-            if (q[i].cmd == C_PLAY) {
-                SDL_LockMutex(mu);
-                bool have = S.uri[0] != 0;
-                S.new_uri = have;
-                SDL_UnlockMutex(mu);
-                if (have) { push(C_NONE, 0); return; } /* dlna_tick starts the playback */
-            }
     }
 }
 
@@ -604,8 +609,10 @@ static void play_current(void) {
     SDL_LockMutex(mu);
     snprintf(uri, sizeof uri, "%s", S.uri);
     snprintf(meta, sizeof meta, "%s", S.meta);
-    S.new_uri = false;
+    S.new_uri = S.start = false;
     S.pos = S.dur = 0;
+    int volume = S.volume;
+    bool mute = S.mute;
     SDL_UnlockMutex(mu);
     char title[300], artist[200], art[1024], cls[128];
     didl(meta, "dc:title", title, sizeof title);
@@ -616,8 +623,8 @@ static void play_current(void) {
     didl(meta, "upnp:class", cls, sizeof cls);
     bool image = strstr(cls, "imageItem") != NULL;
     char vol[32];
-    snprintf(vol, sizeof vol, "--volume=%d", S.volume);
-    const char *extra[] = {vol, image ? "--image-display-duration=inf" : NULL, NULL};
+    snprintf(vol, sizeof vol, "--volume=%d", volume);
+    const char *extra[] = {vol, mute ? "--mute=yes" : "--mute=no", image ? "--image-display-duration=inf" : NULL, NULL};
     PlayRequest rq = {0};
     rq.url = uri;
     rq.title = title[0] ? title : T("From your phone");
@@ -629,11 +636,24 @@ static void play_current(void) {
     set_state("TRANSITIONING");
     player_run(&rq);
     playing_now = false;
-    SDL_LockMutex(mu);
-    bool again = S.new_uri; /* the phone sent new content while we were playing */
-    SDL_UnlockMutex(mu);
-    set_state("STOPPED");
-    if (again) push(C_NONE, 0);
+    set_state("STOPPED"); /* S.start: the phone sent new content meanwhile, dlna_tick plays it now */
+}
+
+/* the box has another address now (new network, cable instead of Wi-Fi): libupnp keeps the one it started with */
+static bool address_gone(void) {
+    const char *ip = UpnpGetServerIpAddress();
+    struct ifaddrs *all = NULL;
+    if (!ip || !*ip || getifaddrs(&all) != 0) return false;
+    bool found = false, other = false;
+    for (struct ifaddrs *a = all; a && !found; a = a->ifa_next) {
+        if (!a->ifa_addr || a->ifa_addr->sa_family != AF_INET || (a->ifa_flags & IFF_LOOPBACK)) continue;
+        char b[INET_ADDRSTRLEN] = "";
+        inet_ntop(AF_INET, &((struct sockaddr_in *)a->ifa_addr)->sin_addr, b, sizeof b);
+        found = !strcmp(b, ip);
+        other = true;
+    }
+    freeifaddrs(all);
+    return other && !found; /* no address at all: the network is only away for a moment */
 }
 
 void dlna_tick(void) {
@@ -646,10 +666,14 @@ void dlna_tick(void) {
         return;
     }
     if (playing_now) return;
+    static double next_ip;
+    if (app_time() > next_ip) {
+        next_ip = app_time() + 10;
+        if (address_gone()) { SDL_Log("dlna: the network address has changed - starting again"); dlna_apply(); return; }
+    }
     apply_cmds(false);
     SDL_LockMutex(mu);
-    bool start = S.new_uri && S.qn > 0 && S.q[0].cmd == C_NONE;
-    if (start) S.qn = 0;
+    bool start = S.start;
     SDL_UnlockMutex(mu);
     if (start) play_current();
 }
