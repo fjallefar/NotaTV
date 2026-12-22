@@ -1,6 +1,6 @@
 {
   "id": "peezy",
-  "version": "2.0.2",
+  "version": "2.0.3",
   "api": 2,
   "name": "Peezy",
   "desc": "Plex, Jellyfin and Emby in one app",
@@ -12,9 +12,12 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Adding a Jellyfin or Emby server works again",
+    "summary": "A server that is off no longer slows the rest",
     "points": [
-      "The address you type is used - before, every address was lost and no server answered"
+      "All servers are asked at once",
+      "Plex sign-in: an expired code is replaced by a new one, and signing in as another user replaces the old one",
+      "Jellyfin/Emby: a converted film is no longer stopped by the server along the way",
+      "A season that could not be fetched is asked for again"
     ]
   }
 }

@@ -596,7 +596,7 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     return true;
 }
 
-static void p_progress(const PzServer *s, const PzItem *it, double pos, double dur, int state) {
+static void p_progress(const PzServer *s, const PzItem *it, const PzSess *ps, double pos, double dur, int state) {
     static const char *names[] = {"playing", "paused", "stopped"};
     char *path = str_printf("/:/timeline?ratingKey=%s&key=%%2Flibrary%%2Fmetadata%%2F%s&state=%s&time=%d&duration=%d",
                             it->id, it->id, names[state < 0 || state > 2 ? 0 : state], (int)(pos * 1000), (int)(dur * 1000));
@@ -780,9 +780,11 @@ bool pz_plex_pin_new(PzPin *pin) {
     return pin->id > 0 && pin->code[0];
 }
 
-bool pz_plex_pin_check(const PzPin *pin, char *token, size_t n) {
+bool pz_plex_pin_check(PzPin *pin, char *token, size_t n) {
     char *url = str_printf(PLEX_TV "/api/v2/pins/%ld", pin->id);
-    cJSON *j = req("GET", url, NULL, 10, NULL);
+    long st = 0;
+    cJSON *j = req("GET", url, NULL, 10, &st);
+    pin->gone = st == 404 || st == 410;
     free(url);
     const char *t = str(j, "authToken");
     bool ok = t != NULL;

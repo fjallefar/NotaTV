@@ -114,8 +114,13 @@ typedef struct {
     bool lang_auto;       /* "By NotaTV's languages": no track is forced (the player picks by the language settings) */
 } PzPlayOpt;
 
+/* the playback as Jellyfin/Emby know it: their progress reports name it (so the server keeps the transcoding going
+   while it plays and stops it afterwards) */
+typedef struct { char id[48]; bool transcoded; } PzSess;
+
 /* what playback needs (pz_play.c) */
 typedef struct {
+    PzSess sess;
     double offset;      /* a transcoded stream starts at this position of the title (the player's 0) */
     char *url;
     char **extra;       /* mpv arguments (NULL-terminated) */
@@ -138,7 +143,7 @@ typedef struct {
     bool (*full)(const PzServer *s, int si, PzItem *it); /* refresh one item (details, position) */
     int (*search)(const PzServer *s, int si, const char *q, PzItem **out);
     bool (*play)(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPlay *out);
-    void (*progress)(const PzServer *s, const PzItem *it, double pos, double dur, int state); /* PZ_ST_* */
+    void (*progress)(const PzServer *s, const PzItem *it, const PzSess *ps, double pos, double dur, int state); /* PZ_ST_* */
     bool (*mark)(const PzServer *s, const PzItem *it, bool watched);
     int (*cast)(const PzServer *s, int si, const PzItem *it, PzItem **people); /* people as items (title=name, summary=role) */
     /* the library's Recommended tab: Plex /hubs/sections, Jellyfin/Emby continue + next up + recently added */
@@ -230,9 +235,9 @@ void pz_draw_error(int err, int si, int sel);
 bool pz_error_button(int err, int si, int i);
 
 /* ---------- pz_plex.c / pz_jf.c (sign-in) ---------- */
-typedef struct { long id; char code[16]; } PzPin;
+typedef struct { long id; char code[16]; bool gone; } PzPin; /* gone: it has expired (15 minutes) - a new one is needed */
 bool pz_plex_pin_new(PzPin *pin);
-bool pz_plex_pin_check(const PzPin *pin, char *token, size_t n); /* true = linked (token set) */
+bool pz_plex_pin_check(PzPin *pin, char *token, size_t n); /* true = linked (token set) */
 typedef struct { PzServer s[PZ_MAX_SRV]; int n; bool ok; char user[96], id[48]; } PzPlexFound;
 void pz_plex_find(const char *token, PzPlexFound *out);         /* blocking: plex.tv resources + a working address each */
 /* Jellyfin/Emby: what is at this address (kind, name, id); false = no such server */

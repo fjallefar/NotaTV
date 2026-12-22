@@ -120,6 +120,45 @@ static void fold(PzItem *it, int *n) {
             }
 }
 
+/* the same question to every server in use, all at once: one that is switched off only costs its own 20 s, not everyone's.
+   Each answer is in its server's place, so the order is always the same */
+typedef enum { ASK_ROWS, ASK_SEARCH, ASK_LIBS } AskWhat;
+typedef struct {
+    PzSnap *sn;
+    int i;
+    AskWhat what;
+    const char *q;
+    SDL_Thread *t;
+    PzRow *rows;
+    PzItem *items;
+    PzLib *libs;
+    int n, err;
+} Ask;
+static int ask_one(void *arg) {
+    Ask *a = arg;
+    PzServer *s = &a->sn->s[a->i]; /* this thread's own (failover may change its address) */
+    const PzBackend *b = pz_backend(s->kind);
+    pz_err = PZE_OK;
+    a->n = a->what == ASK_ROWS ? b->rows(s, a->i, &a->rows) : a->what == ASK_SEARCH ? b->search(s, a->i, a->q, &a->items)
+                                                                                  : b->libraries(s, a->i, &a->libs);
+    a->err = pz_err;
+    return 0;
+}
+static Ask *ask_all(PzSnap *sn, AskWhat what, const char *q) { /* sn->n answers; free it afterwards */
+    Ask *a = xcalloc((size_t)sn->n + 1, sizeof *a);
+    pz_client_id(); /* made (and saved) the first time: before there are several threads */
+    int last = -1;
+    for (int i = 0; i < sn->n; i++) if (usable(sn, i)) last = i;
+    for (int i = 0; i <= last; i++) {
+        a[i] = (Ask){.sn = sn, .i = i, .what = what, .q = q};
+        if (!usable(sn, i)) continue;
+        if (i < last) a[i].t = SDL_CreateThread(ask_one, "peezy-ask", &a[i]);
+        if (!a[i].t) ask_one(&a[i]); /* the last one here in the job */
+    }
+    for (int i = 0; i <= last; i++) if (a[i].t) SDL_WaitThread(a[i].t, NULL);
+    return a;
+}
+
 static void row_add(PzRow **out, int *n, PzRow *r) {
     *out = xrealloc(*out, sizeof **out * (*n + 1));
     (*out)[(*n)++] = *r;
@@ -134,12 +173,12 @@ int pz_home(PzSnap *sn, PzRow **out) {
     snprintf(cont.title, sizeof cont.title, "%s", T("Continue Watching"));
     PzRow *rest = NULL;
     int nrest = 0;
+    Ask *ans = ask_all(sn, ASK_ROWS, NULL);
     for (int i = 0; i < sn->n; i++) {
-        if (!usable(sn, i)) continue;
-        PzRow *rows = NULL;
-        pz_err = PZE_OK;
-        int nr = pz_backend(sn->s[i].kind)->rows(&sn->s[i], i, &rows);
-        sn->err[i] = pz_err;
+        PzRow *rows = ans[i].rows;
+        int nr = ans[i].n;
+        if (!ans[i].sn || !usable(sn, i)) continue;
+        sn->err[i] = ans[i].err;
         for (int r = 0; r < nr; r++) {
             rows[r].srv = i;
             if (rows[r].cont) { /* into the shared row */
@@ -151,6 +190,7 @@ int pz_home(PzSnap *sn, PzRow **out) {
         }
         free(rows);
     }
+    free(ans);
     if (cont.n > 1) qsort(cont.it, (size_t)cont.n, sizeof cont.it[0], cmp_recent);
     fold(cont.it, &cont.n);
     if (cont.n > 40) { for (int i = 40; i < cont.n; i++) pz_item_free(&cont.it[i]); cont.n = 40; }
@@ -165,12 +205,11 @@ int pz_search_all(PzSnap *sn, const char *q, PzRow **out) {
     *out = NULL;
     PzItem *all = NULL;
     int na = 0;
+    Ask *ans = ask_all(sn, ASK_SEARCH, q);
     for (int i = 0; i < sn->n; i++) {
-        if (!usable(sn, i)) continue;
-        PzItem *it = NULL;
-        pz_err = PZE_OK;
-        int k = pz_backend(sn->s[i].kind)->search(&sn->s[i], i, q, &it);
-        if (pz_err > sn->err[i]) sn->err[i] = pz_err;
+        PzItem *it = ans[i].items;
+        int k = ans[i].n;
+        if (ans[i].err > sn->err[i]) sn->err[i] = ans[i].err;
         if (k > 0) {
             all = xrealloc(all, sizeof *all * (size_t)(na + k));
             memcpy(all + na, it, sizeof *all * (size_t)k);
@@ -178,6 +217,7 @@ int pz_search_all(PzSnap *sn, const char *q, PzRow **out) {
         }
         free(it);
     }
+    free(ans);
     fold(all, &na);
     static const PzType kinds[] = {PT_MOVIE, PT_SHOW, PT_EPISODE, PT_FOLDER};
     const char *titles[] = {T("Movies"), T("Shows"), T("Episodes"), T("Collections")};
@@ -203,12 +243,11 @@ int pz_search_all(PzSnap *sn, const char *q, PzRow **out) {
 int pz_libraries_all(PzSnap *sn, PzLib **out) {
     *out = NULL;
     int n = 0;
+    Ask *ans = ask_all(sn, ASK_LIBS, NULL);
     for (int i = 0; i < sn->n; i++) {
-        if (!usable(sn, i)) continue;
-        PzLib *l = NULL;
-        pz_err = PZE_OK;
-        int k = pz_backend(sn->s[i].kind)->libraries(&sn->s[i], i, &l);
-        if (pz_err > sn->err[i]) sn->err[i] = pz_err;
+        PzLib *l = ans[i].libs;
+        int k = ans[i].n;
+        if (ans[i].err > sn->err[i]) sn->err[i] = ans[i].err;
         if (k > 0) {
             *out = xrealloc(*out, sizeof **out * (size_t)(n + k));
             memcpy(*out + n, l, sizeof **out * (size_t)k);
@@ -216,6 +255,7 @@ int pz_libraries_all(PzSnap *sn, PzLib **out) {
         }
         free(l);
     }
+    free(ans);
     return n;
 }
 

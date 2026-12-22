@@ -170,10 +170,10 @@ static Fetch *fetch_wait(const PzItem *it, int height, double start) {
 }
 
 /* ---------- progress to the server (in the background) ---------- */
-typedef struct { PzServer s; PzItem it; double pos, dur; int state; } Report;
+typedef struct { PzServer s; PzItem it; PzSess sess; double pos, dur; int state; } Report;
 static void report_work(void *arg) {
     Report *r = arg;
-    pz_backend(r->s.kind)->progress(&r->s, &r->it, r->pos, r->dur, r->state);
+    pz_backend(r->s.kind)->progress(&r->s, &r->it, &r->sess, r->pos, r->dur, r->state);
 }
 static void report_done(void *arg) {
     Report *r = arg;
@@ -181,8 +181,9 @@ static void report_done(void *arg) {
     explicit_bzero(&r->s, sizeof r->s);
     free(r);
 }
-static void report(const PzServer *s, const PzItem *it, double pos, double dur, int state) {
+static void report(const PzServer *s, const PzItem *it, const PzSess *ps, double pos, double dur, int state) {
     Report *r = xcalloc(1, sizeof *r);
+    r->sess = *ps;
     r->s = *s;
     r->it = pz_item_copy(it);
     r->pos = pos;
@@ -255,7 +256,7 @@ static void on_progress(void *ud, double pos, double dur, bool ended, bool pause
     if (app_time() - c->last < 10 && paused == c->paused_sent) return;
     c->last = app_time();
     c->paused_sent = paused;
-    report(&c->f->s, &c->f->it, pos, dur, paused ? PZ_ST_PAUSED : PZ_ST_PLAYING);
+    report(&c->f->s, &c->f->it, &c->f->play.sess, pos, dur, paused ? PZ_ST_PAUSED : PZ_ST_PLAYING);
 }
 
 static void on_skip(void *ud, PlaySkip *out) {
@@ -324,10 +325,10 @@ static bool play_one(const PzItem *it, bool resume, PzItem *next) {
             rq.sub_fetch = sub_fetch;
             if (player_set_sub_keyless) player_set_sub_keyless(true); /* the server searches (NotaTV 1.0.34+) */
         }
-        report(&f->s, &f->it, start, f->it.dur, PZ_ST_STARTED);
+        report(&f->s, &f->it, &f->play.sess, start, f->it.dur, PZ_ST_STARTED);
         PlayResult res = player_run(&rq);
         double pos = res.pos > 0 ? res.pos + c.offset : c.pos, dur = f->it.dur > 0 ? f->it.dur : res.dur + c.offset;
-        if (res.dur > 0) report(&f->s, &f->it, pos, dur, PZ_ST_STOPPED);
+        if (res.dur > 0) report(&f->s, &f->it, &f->play.sess, pos, dur, PZ_ST_STOPPED);
         pz_play_gen++;
         free(c.hits);
         pz_sub_cleanup(); /* the fetched subtitles are only for this playback */

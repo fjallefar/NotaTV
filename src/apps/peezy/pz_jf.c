@@ -418,6 +418,8 @@ static void add_mark(PzPlay *o, double a, double b, bool credits) {
 
 static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPlay *out) {
     memset(out, 0, sizeof *out);
+    snprintf(out->sess.id, sizeof out->sess.id, "peezy-%ld-%u", (long)time(NULL), SDL_rand_bits() & 0xffff);
+    out->sess.transcoded = o && o->height > 0;
     const PzPick *pick = o ? o->pick : NULL;
     bool force = !(o && o->lang_auto) || pick; /* "By NotaTV's languages": only a choice made here is forced */
     char *p = str_printf("/Users/%s/Items/%s?Fields=MediaSources,Chapters", s->user, it->id);
@@ -468,10 +470,10 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
         if (force && def_s >= 0) snprintf(sub, sizeof sub, "&SubtitleStreamIndex=%d&SubtitleMethod=Encode", def_s);
         char aud[40] = "";
         if (def_a >= 0) snprintf(aud, sizeof aud, "&AudioStreamIndex=%d", def_a);
-        out->url = str_printf("%s%s/Videos/%s/master.m3u8?MediaSourceId=%s&DeviceId=%s&PlaySessionId=peezy-%ld&api_key=%s"
+        out->url = str_printf("%s%s/Videos/%s/master.m3u8?MediaSourceId=%s&DeviceId=%s&PlaySessionId=%s&api_key=%s"
                               "&VideoCodec=h264&AudioCodec=ac3,aac&MaxAudioChannels=6&TranscodingMaxAudioChannels=6"
                               "&VideoBitrate=%d&AudioBitrate=640000&MaxWidth=%d&MaxHeight=%d&StartTimeTicks=%lld&SegmentContainer=ts%s%s",
-                              s->url, base_prefix(s), it->id, msid, pz_client_id(), (long)time(NULL), s->token,
+                              s->url, base_prefix(s), it->id, msid, pz_client_id(), out->sess.id, s->token,
                               kbps, w, h, (long long)(o->start * TICKS), aud, sub);
         out->offset = o->start;
         out->hdr = 1;
@@ -510,11 +512,12 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     return true;
 }
 
-static void j_progress(const PzServer *s, const PzItem *it, double pos, double dur, int state) {
+static void j_progress(const PzServer *s, const PzItem *it, const PzSess *ps, double pos, double dur, int state) {
     (void)dur;
     const char *path = state == PZ_ST_STARTED ? "/Sessions/Playing" : state == PZ_ST_STOPPED ? "/Sessions/Playing/Stopped" : "/Sessions/Playing/Progress";
-    char *body = str_printf("{\"ItemId\":\"%s\",\"PositionTicks\":%lld,\"IsPaused\":%s,\"CanSeek\":true,\"PlayMethod\":\"DirectPlay\"}",
-                            it->id, (long long)(pos * TICKS), state == PZ_ST_PAUSED ? "true" : "false");
+    char *body = str_printf("{\"ItemId\":\"%s\",\"PositionTicks\":%lld,\"IsPaused\":%s,\"CanSeek\":true,\"PlaySessionId\":\"%s\",\"PlayMethod\":\"%s\"}",
+                            it->id, (long long)(pos * TICKS), state == PZ_ST_PAUSED ? "true" : "false", ps->id,
+                            ps->transcoded ? "Transcode" : "DirectPlay");
     cJSON_Delete(call(s, "POST", path, body, NULL));
     free(body);
 }

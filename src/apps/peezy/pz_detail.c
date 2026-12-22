@@ -38,6 +38,8 @@ typedef struct {
     PzItem *it;
     int n;
     bool loaded, loading;
+    int fails;          /* the season could not be fetched: asked again at retry_at while it is on screen */
+    double retry_at;
 } Hub;
 
 typedef struct { char key[120]; PzTracks t; } TrackCache;
@@ -139,14 +141,20 @@ static void dj_done(void *arg) {
     if (j->hub >= 0) { /* a season's episodes */
         if (j->hub < d->nhubs) {
             Hub *h = &d->hubs[j->hub];
+            h->loading = false;
+            if (j->err && !j->nkids) { /* what is shown stays */
+                if (!h->fails++) app_toast(T("The server did not answer"));
+                h->retry_at = app_time() + (h->fails < 6 ? 5 * h->fails : 30);
+                dj_free(j);
+                return;
+            }
             pz_items_free(h->it, h->n);
             h->it = j->kids;
             h->n = j->nkids;
             h->loaded = true;
-            h->loading = false;
+            h->fails = 0;
             j->kids = NULL;
             j->nkids = 0;
-            if (j->err && !h->n) app_toast(T("The server did not answer"));
             if (j->hub == d->hub) place_focus(d, j->hub);
         }
         dj_free(j);
@@ -483,6 +491,7 @@ static void d_update(Screen *s, float dt) {
         d->sx[h] = anim_to(d->sx[h], t < 0 ? 0 : t > maxs ? maxs : t, dt, 12);
     }
     if (d->it.backdrop) img_get(d->it.backdrop);
+    if (d->hub < d->nhubs && d->hubs[d->hub].fails && app_time() > d->hubs[d->hub].retry_at) load_season(d, d->hub);
     tracks_update(d);
 }
 
@@ -660,7 +669,7 @@ static void d_draw(Screen *s) {
         draw_icon(hub_icon(h), x0 + 17, ry + STRIP_H / 2, 34, tc);
         text_draw(F_BOLD, 31, x0 + 48, ry + (STRIP_H - 38) / 2, tc, AL_LEFT, h->title);
         float cy = ry + STRIP_H + 8;
-        if (!h->loaded) draw_spinner(x0 + 120, cy + card_h(h) / 2, 22, C_TEXT2);
+        if (!h->loaded && !h->n) draw_spinner(x0 + 120, cy + card_h(h) / 2, 22, C_TEXT2);
         clip_push(0, cy - 30, UI_W, UI_H - (cy - 30));
         for (int i = 0; i < h->n; i++) {
             float cw = card_w(h), x = x0 + i * (cw + GAP) - d->sx[d->hub];

@@ -26,6 +26,11 @@ static void lj_work(void *arg) {
 
 /* the account's servers into the list (main thread) */
 static int put_account(const char *token, const PzPlexFound *f, int acc) {
+    /* "Sign in again", but with another Plex user: the old account and its servers go, and this one is added */
+    if (acc >= 0 && acc < pz_nacc && f->id[0] && pz_acc[acc].id[0] && strcmp(pz_acc[acc].id, f->id)) {
+        pz_account_remove(acc);
+        acc = -1;
+    }
     if (acc < 0) {
         for (int i = 0; i < pz_nacc; i++) if (f->id[0] && !strcmp(pz_acc[i].id, f->id)) acc = i;
         if (acc < 0) {
@@ -56,6 +61,8 @@ static void link_job_done(void *arg) {
         if (j->kind == 0) {
             if (j->ok) { l->pin = j->pin; l->have_pin = true; }
             else { l->failed = true; snprintf(l->msg, sizeof l->msg, "%s", T("Cannot reach plex.tv - check the network")); }
+        } else if (j->kind == 1 && j->pin.gone) { /* expired: link_update fetches a new code */
+            l->have_pin = false;
         } else if (j->kind == 1 && j->ok) { /* linked: now the servers */
             l->finding = true;
             LinkJob *k = xcalloc(1, sizeof *k);

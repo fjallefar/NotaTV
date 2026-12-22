@@ -483,8 +483,17 @@ msgstr "Kvalitet: %s"
 msgid "Warning: this connection is not encrypted"
 msgstr "Advarsel: forbindelsen er ikke krypteret"
 
-msgid "Adding a Jellyfin or Emby server works again"
-msgstr "Det virker igen at tilføje en Jellyfin- eller Emby-server"
+msgid "A server that is off no longer slows the rest"
+msgstr "En slukket server sinker ikke længere resten"
 
-msgid "The address you type is used - before, every address was lost and no server answered"
-msgstr "Adressen, du skriver, bruges nu - før gik hver adresse tabt, og ingen server svarede"
+msgid "All servers are asked at once"
+msgstr "Alle servere spørges på én gang"
+
+msgid "Plex sign-in: an expired code is replaced by a new one, and signing in as another user replaces the old one"
+msgstr "Plex-login: en udløbet kode skiftes ud med en ny, og login som en anden bruger erstatter den gamle"
+
+msgid "Jellyfin/Emby: a converted film is no longer stopped by the server along the way"
+msgstr "Jellyfin/Emby: en omregnet film stoppes ikke længere undervejs af serveren"
+
+msgid "A season that could not be fetched is asked for again"
+msgstr "En sæson, der ikke kunne hentes, spørges der om igen"
