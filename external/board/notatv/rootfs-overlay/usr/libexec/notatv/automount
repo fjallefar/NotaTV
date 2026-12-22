@@ -7,6 +7,7 @@ mkdir $RUN/automount.lock 2>/dev/null || exit 0
 trap 'rmdir $RUN/automount.lock' EXIT
 # remove mounts for drives that have been unplugged
 grep ' /media/' /proc/mounts | while read -r dev mnt rest; do
+	mnt=$(printf '%b' "$mnt") # /proc/mounts writes a space as \040
 	case "$dev" in /dev/*) [ -b "$dev" ] || { umount -l "$mnt"; rmdir "$mnt" 2>/dev/null; } ;; esac
 done
 for d in /dev/sd[a-z][0-9]* /dev/sd[a-z] /dev/mmcblk[0-9]p[0-9]* /dev/nvme[0-9]n[0-9]p[0-9]*; do
@@ -37,7 +38,9 @@ if [ -n "$share" ] && ! grep -q " $mnt " /proc/mounts; then
 	case "$share" in
 	smb://*)
 		rest=${share#smb://}
-		cred=""; case "$rest" in *@*) cred=${rest%%@*}; rest=${rest#*@} ;; esac
+		# the login ends at the last @ before the first / (a password may have an @ in it)
+		srv=${rest%%/*}
+		cred=""; case "$srv" in *@*) cred=${srv%@*}; rest=${srv##*@}${rest#"$srv"} ;; esac
 		case "$cred" in
 		*:*)
 			user=${cred%%:*}; pass=${cred#*:}

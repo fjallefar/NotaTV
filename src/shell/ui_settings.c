@@ -1,4 +1,5 @@
 /* NotaTV shell - settings */
+#define _GNU_SOURCE /* memrchr */
 #include "tv.h"
 #include "settings.h"
 #include <math.h>
@@ -262,18 +263,20 @@ static void apply_name(void) { helper_bg("music restart"); helper_bg("cec setup"
 void settings_apply_name(void) { apply_name(); }
 static void apply_share(void) { helper_bg("automount"); app_toast(T("Mounting network drive…")); }
 /* smb address with "user:password@" keeps the login in the address - otherwise ask and save it in the settings */
-static bool share_login_in(const char *s) {
+/* the @ that ends the login: the last one before the path (a password may have an @ in it), NULL = no login */
+static const char *share_at(const char *s) {
     const char *sch = strstr(s, "://");
-    if (!sch) return false;
-    const char *at = strchr(sch + 3, '@'), *sl = strchr(sch + 3, '/');
-    return at && (!sl || at < sl) && memchr(sch + 3, ':', at - (sch + 3)) != NULL;
+    return sch ? memrchr(sch + 3, '@', strcspn(sch + 3, "/")) : NULL;
+}
+static bool share_login_in(const char *s) {
+    const char *at = share_at(s), *sch = strstr(s, "://");
+    return at && memchr(sch + 3, ':', at - (sch + 3)) != NULL;
 }
 /* a login in the address would still win - remove it so the saved login is used */
 static void share_strip_login(void) {
     const char *s = cfg_get("media_share", "");
-    const char *sch = strstr(s, "://");
-    const char *at = sch ? strchr(sch + 3, '@') : NULL, *sl = sch ? strchr(sch + 3, '/') : NULL;
-    if (!at || (sl && at > sl)) return;
+    const char *sch = strstr(s, "://"), *at = share_at(s);
+    if (!at) return;
     char *v = str_dup(s);
     memmove(v + (sch - s) + 3, v + (at - s) + 1, strlen(at + 1) + 1);
     cfg_set("media_share", v);
