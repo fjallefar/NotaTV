@@ -32,7 +32,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: release # never at the same time as a system release (same build folder)
+  group: release-builds # the same as release.yml: never at the same time as a system release (same build folder)
   cancel-in-progress: false
 
 env:
