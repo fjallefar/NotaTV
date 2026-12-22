@@ -868,8 +868,11 @@ static void inbox_check(void) {
         int fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC); /* no symlinks out of the inbox */
         FILE *f = fd >= 0 ? fdopen(fd, "r") : NULL;
         if (!f) { if (fd >= 0) close(fd); unlink(path); continue; }
-        char *val = xcalloc(1, 8192);
-        size_t n = fread(val, 1, 8191, f);
+        /* the phone page takes forms up to 512 KB (e.g. a cookie file): the whole value, never the start of it */
+        size_t cap = 8192, n = 0, got;
+        char *val = xmalloc(cap);
+        while (n < 1024 * 1024 && (got = fread(val + n, 1, cap - n - 1, f)) > 0)
+            if ((n += got) + 1 == cap) val = xrealloc(val, cap *= 2);
         val[n] = 0;
         fclose(f);
         unlink(path);
