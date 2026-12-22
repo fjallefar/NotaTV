@@ -393,12 +393,12 @@ local function render_banner(parts, now)
     local sub = {}
     if c.country then table.insert(sub, c.country) end
     if c.group and c.group ~= "" then table.insert(sub, c.group) end
-    if c.total and c.total > 1 then table.insert(sub, string.format("%d af %d", c.pos, c.total)) end
+    if c.total and c.total > 1 then table.insert(sub, string.format(T("%d of %d"), c.pos, c.total)) end
     table.insert(parts, text(tx, H - 146, 28, false, GREY, table.concat(sub, "  ·  ")))
     -- program now/next
     local cx, cw = 1080, W - 96 - 1080
     if c.now then
-        table.insert(parts, text(cx, H - 262, 22, true, ACCENT, "NU"))
+        table.insert(parts, text(cx, H - 262, 22, true, ACCENT, T("NOW")))
         table.insert(parts, text(cx + cw, H - 262, 24, false, GREY,
             os.date("%H:%M", c.now_start) .. " - " .. os.date("%H:%M", c.now_stop), 9))
         table.insert(parts, text(cx, H - 228, 38, true, "FFFFFF", cut(c.now, 38)))
@@ -430,7 +430,7 @@ local function render_zap(parts, now)
     local ph = 84 + rows * rh + 20
     glass(parts, px, py, pw, ph, 36)
     table.insert(parts, text(px + 30, py + 26, 26, true, "FFFFFF", string.format(T("Channel %d"), c.pos)))
-    table.insert(parts, text(px + pw - 30, py + 28, 24, false, GREY, string.format("af %d", c.total), 9))
+    table.insert(parts, text(px + pw - 30, py + 28, 24, false, GREY, string.format(T("of %d"), c.total), 9))
     -- highlight (fixed in the middle)
     local hy = y0 + 3 * rh
     table.insert(parts, rrect(px + 14, hy + 4, pw - 40, rh - 8, math.floor((rh - 8) / 2), "FFFFFF", "00"))

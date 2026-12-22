@@ -2200,3 +2200,15 @@ msgstr "Forrige kanal"
 
 msgid "Next channel"
 msgstr "Næste kanal"
+
+msgid "%d of %d"
+msgstr "%d af %d"
+
+msgid "of %d"
+msgstr "af %d"
+
+msgid "NOW"
+msgstr "NU"
+
+msgid "the video"
+msgstr "videoen"

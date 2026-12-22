@@ -910,8 +910,9 @@ static void explain_failure(const PlayRequest *rq) {
             else if (strstr(line, "HTTP error")) http_error = true;
         fclose(lf);
     }
-    if (no_answer && !http_error) app_toast(T("The server did not send %s in time - check that it is running and the network"), rq->title ? rq->title : "videoen");
-    else app_toast(T("Could not play %s"), rq->title ? rq->title : "videoen");
+    const char *what = rq->title && *rq->title ? rq->title : T("the video");
+    if (no_answer && !http_error) app_toast(T("The server did not send %s in time - check that it is running and the network"), what);
+    else app_toast(T("Could not play %s"), what);
 }
 
 static PlayResult player_run_inner(const PlayRequest *rq) {
