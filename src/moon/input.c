@@ -46,6 +46,7 @@ typedef struct {
     struct input_absinfo abs[0x40];
     bool has_abs[0x40];
     bool bt_xbox; /* triggers on ABS_BRAKE/ABS_GAS, right stick on ABS_Z/ABS_RZ */
+    bool by_letter; /* BTN_NORTH/BTN_WEST mean the letters X/Y, not the places top/left */
 } Dev;
 
 typedef struct {
@@ -256,6 +257,7 @@ static void open_dev(const char *name) {
             ioctl(fd, EVIOCGID, &id);
             uint8_t type = id.vendor == 0x045e ? LI_CTYPE_XBOX : id.vendor == 0x054c ? LI_CTYPE_PS
                          : id.vendor == 0x057e ? LI_CTYPE_NINTENDO : LI_CTYPE_UNKNOWN;
+            d->by_letter = type != LI_CTYPE_PS && type != LI_CTYPE_NINTENDO;
             unsigned long ff[FF_CNT / (8 * sizeof(long)) + 1] = {0};
             bool rumble = ioctl(fd, EVIOCGBIT(EV_FF, sizeof ff), ff) >= 0 && TEST_BIT(ff, FF_RUMBLE) &&
                           (fcntl(fd, F_GETFL) & O_ACCMODE) == O_RDWR;
@@ -311,8 +313,11 @@ static void pad_event(Dev *d, const struct input_event *e) {
         switch (e->code) {
         case BTN_SOUTH: f = A_FLAG; break;
         case BTN_EAST: f = B_FLAG; break;
-        case BTN_NORTH: f = Y_FLAG; break; /* Linux' gamepad standard: NORTH = the top button (Xbox Y) */
-        case BTN_WEST: f = X_FLAG; break;
+        /* The PlayStation and Nintendo drivers follow Linux' gamepad standard: NORTH = the top button, WEST = the left
+           one. All others (xpad, hid-microsoft and plain HID controllers) send the codes by letter: BTN_X (= NORTH) is
+           the X to the left and BTN_Y (= WEST) the Y on top. SDL tells them apart in the same way */
+        case BTN_NORTH: f = d->by_letter ? X_FLAG : Y_FLAG; break;
+        case BTN_WEST: f = d->by_letter ? Y_FLAG : X_FLAG; break;
         case BTN_TL: f = LB_FLAG; break;
         case BTN_TR: f = RB_FLAG; break;
         case BTN_SELECT: f = BACK_FLAG; break;

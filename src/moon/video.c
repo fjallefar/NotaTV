@@ -549,10 +549,11 @@ static int dr_submit(PDECODE_UNIT du) {
     V.pkt->size = (int)off;
     V.pkt->pts = du->frameNumber;
     V.pkt->flags = du->frameType == FRAME_TYPE_IDR ? AV_PKT_FLAG_KEY : 0;
-    int r;
+    int r, tries = 0;
     while ((r = avcodec_send_packet(V.cc, V.pkt)) == AVERROR(EAGAIN)) {
-        /* the decoder's queue is full (v4l2m2m): pull frames out and try again */
-        if (drain() < 0) break;
+        /* the decoder's queue is full (v4l2m2m): pull frames out and try again. A decoder that stands still must not hold
+           the receive thread for ever (nothing could then stop the stream): after half a second the frame is dropped */
+        if (drain() < 0 || ++tries > 500) break;
         usleep(1000);
     }
     if (r < 0) {
