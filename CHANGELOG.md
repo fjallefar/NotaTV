@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.45
+
+> **In short:** The grid is back, Settings has more air, and the whole system now has the same look.
+> - Choose a list or a grid under Settings → Home screen → Layout
+> - Settings has smaller text and shows more at a time
+> - Every app has one fixed picture, and its photo is behind the app too
+> - Open the App Store after updating and choose Update all
+
+<!-- tldr:da
+Kort: Gitteret er tilbage, Indstillinger har fået mere luft, og hele systemet har nu samme udseende.
+- Vælg liste eller gitter under Indstillinger → Forside → Visning
+- Indstillinger har mindre tekst og viser mere ad gangen
+- Hver app har ét fast billede, og dens foto er også bag selve appen
+- Åbn App Store bagefter og vælg Opdatér alle
+-->
+
+- **Home screen:** the grid has six apps in a row, with the app in focus told about above. ↑ from the top row goes to what
+  you can continue, and ↑ again opens the control center. The list works as before and is still the default.
+- **Pictures:** an app's small picture no longer changes with its content. Only the big picture on the home screen shows
+  what you can continue. The title and the picture now change together.
+- **One look:** the colours and type of the home screen are now used in Settings, the App Store, the setup guide, the
+  control center, the player, the start-up picture and the apps. The phone page has the new colours.
+- **Weather 1.0.5** and **Electricity price 1.0.8** have more space on the page.
+- **Plex 1.0.16**, **Jellyfin 1.0.14** and **DRTV 1.0.6** show sharper artwork on the home screen.
+- New versions with the new look: Live TV, Radio, Music, YouTube, Twitch, Seerr, Flimmer, Tesla, TV 2 Play and Peezy.
+- **Fixed:** *Edit home screen* could ask to remove a title when the Continue button had focus. It now starts on the apps.
+
 ## 1.0.44
 
 > **In short:** A new home screen: one list of apps, and the app in focus fills the screen.
