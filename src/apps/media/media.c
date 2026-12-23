@@ -16,7 +16,7 @@ typedef struct {
     int n, sel;
     float scroll;
     bool root;
-    bool loading;
+    bool loading, failed;
 } Media;
 
 static const char *video_ext[] = {"mkv", "mp4", "m4v", "avi", "mov", "ts", "m2ts", "webm", "wmv", "mpg", "mpeg", "flv", "iso", NULL};
@@ -80,6 +80,12 @@ static void scan_work(void *arg) {
             snprintf(full, sizeof full, "%s/%s", s->path, de->d_name);
             struct stat st;
             if (stat(full, &st) != 0) continue;
+            if (de->d_type == DT_LNK || de->d_type == DT_UNKNOWN) { /* a link may only lead to somewhere on the drives */
+                char *real = realpath(full, NULL);
+                bool in = real && !strncmp(real, "/media/", 7);
+                free(real);
+                if (!in) continue;
+            }
             bool dir = S_ISDIR(st.st_mode);
             if (!dir && !is_media(de->d_name)) continue;
             s->e = xrealloc(s->e, sizeof(Entry) * (s->n + 1));
@@ -94,8 +100,10 @@ static void scan_done(void *arg) {
     Scan *s = arg;
     Media *m = live;
     if (m && s->gen == load_gen) {
+        m->failed = s->failed;
         if (s->failed) {
-            app_toast(T("Cannot open the folder"));
+            free_entries(m); /* what was there cannot be opened any more */
+            m->sel = 0;
         } else {
             free_entries(m);
             m->e = s->e;
@@ -157,7 +165,7 @@ static void media_destroy(Screen *s) {
 static void media_update(Screen *s, float dt) {
     Media *m = s->st;
     static double last_scan;
-    if (m->root && !m->loading && app_time() - last_scan > 2) {
+    if (live == m && m->root && !m->loading && app_time() - last_scan > 2) {
         last_scan = app_time();
         if (count_media_dirs() != m->n) load_dir(m, false);
         static double last_mount;
@@ -180,8 +188,8 @@ static void media_draw(Screen *s) {
             text_draw(F_REG, 24, UI_W / 2, UI_H / 2 + 20, C_TEXT3, AL_CENTER, T("Loading…"));
             return;
         }
-        draw_empty(m->root ? T("No drives found") : T("Empty folder"),
-                   m->root ? T("Plug a USB drive into the box, or add a network drive under Settings → Cast and sharing.") :
+        draw_empty(m->root ? T("No drives found") : m->failed ? T("Cannot open the folder") : T("Empty folder"),
+                   m->failed ? T("Check that the drive is still connected.") : m->root ? T("Plug a USB drive into the box, or add a network drive under Settings → Cast and sharing.") :
                              T("There are no movies, music or pictures in this folder."));
         draw_keybar(96, UI_H - 62, NULL, NULL, NULL, NULL, T("Refresh"));
         return;
@@ -193,16 +201,16 @@ static void media_draw(Screen *s) {
         Entry *e = &m->e[i];
         bool f = i == m->sel && !keybar_focused();
         if (f) fill_rrect(96, y, UI_W - 192, 74, 14, C_FOCUS);
-        Color tc = f ? RGB(10, 10, 10) : C_TEXT;
+        Color tc = f ? C_INK : C_TEXT;
         IconId ic = m->root ? ICON_USB : e->dir ? ICON_FOLDER : has_ext(e->name, audio_ext) ? ICON_MUSIC : ICON_FILM;
-        draw_icon(ic, 146, y + 37, 34, f ? RGB(10, 10, 10) : C_TEXT2);
+        draw_icon(ic, 146, y + 37, 34, f ? C_INK : C_TEXT2);
         text_draw_clip(F_SEMI, 28, 196, y + 20, 1300, tc, AL_LEFT, e->name);
         if (!e->dir) {
             char sz[32];
             double mb = e->size / 1048576.0;
-            if (mb > 1024) snprintf(sz, sizeof sz, "%.1f GB", mb / 1024);
+            if (mb > 1024) { snprintf(sz, sizeof sz, "%.1f GB", mb / 1024); num_text(sz); }
             else snprintf(sz, sizeof sz, "%.0f MB", mb);
-            text_draw(F_REG, 24, UI_W - 130, y + 23, f ? RGB(60, 60, 60) : C_TEXT3, AL_RIGHT, sz);
+            text_draw(F_REG, 24, UI_W - 130, y + 23, f ? color_alpha(C_INK, .75f) : C_TEXT3, AL_RIGHT, sz);
         }
     }
     clip_pop();
