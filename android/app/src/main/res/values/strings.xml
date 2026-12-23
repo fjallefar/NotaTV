@@ -30,8 +30,8 @@
     <string name="mirror_stopped">Stopped on the TV</string>
     <string name="mirror_replaced">Another phone took over the TV</string>
     <string name="mirror_disabled">Screen mirroring is turned off on the TV</string>
-    <string name="mirror_bad_key">The TV's QR code has changed - scan the new one</string>
-    <string name="mirror_clock">The phone's and the TV's clocks differ</string>
+    <string name="mirror_bad_key">The TV\'s QR code has changed - scan the new one</string>
+    <string name="mirror_clock">The phone\'s and the TV\'s clocks differ</string>
     <string name="mirror_busy">The TV is busy - try again</string>
     <string name="mirror_failed">Could not mirror to the TV</string>
 </resources>
