@@ -570,6 +570,7 @@ typedef struct {
     int n;
     bool loading;
     char msg[160], heading[160], tag[64];
+    char path[400], path2[400]; /* what was asked last (Try again) */
     int row, col;
     float sy;
     SideMenu side;
@@ -686,6 +687,8 @@ static void fetch(Rd *v, const char *path, const char *path2) {
     f->view = v->view;
     copy_s(f->path, sizeof f->path, path);
     copy_s(f->path2, sizeof f->path2, path2);
+    copy_s(v->path, sizeof v->path, f->path);
+    copy_s(v->path2, sizeof v->path2, f->path2);
     copy_s(f->cc, sizeof f->cc, v->view == V_COUNTRIES ? cfg_get("tz_country", "") : radio_cc());
     v->loading = true;
     job_submit(fetch_work, fetch_done, f);
@@ -910,7 +913,7 @@ static void rd_draw(Screen *s) {
         draw_buttons(cx, UI_H / 2 + 180, b, 1, cf ? 0 : -1);
     } else if (!v->n) {
         const char *m = v->msg[0] ? v->msg
-                        : v->view == V_FAV ? T("No favourites yet. Choose a station and press Favourite at the bottom - the first nine get a number you can press on the remote.")
+                        : v->view == V_FAV ? T("No favourites yet. Press OK on a station and choose Favourite - the first nine get a number you can press on the remote.")
                         : v->view == V_RECENT ? T("The stations you listen to show up here.")
                         : T("Nothing found");
         text_draw_wrap(F_REG, 26, x0, top + 60, 1100, 4, 38, C_TEXT3, m);
@@ -985,7 +988,11 @@ static bool rd_input(Screen *s, const InputEvent *ev) {
         return true;
     }
     if (!v->n && v->msg[0] && !v->loading && ev->a == A_OK) { /* Try again */
-        if (!ev->repeat) side_activate(v, v->side.active);
+        if (ev->repeat) return true;
+        if (v->view == V_SEARCH || v->view == V_TAG) { /* the same search or genre, not the menu's page */
+            v->msg[0] = 0;
+            fetch(v, v->path, v->path2);
+        } else side_activate(v, v->side.active);
         return true;
     }
     int i = v->row * GCOLS + v->col;
