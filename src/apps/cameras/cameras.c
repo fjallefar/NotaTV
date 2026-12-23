@@ -47,6 +47,8 @@ typedef struct {
     Cam c[MAXC];
     int n, sel, chip;
     bool on_chips, loading;
+    unsigned list_gen;  /* the newest list job: an older one that comes in late is dropped */
+    double list_again;  /* Home Assistant's tokens are not asked for again before this */
     float scroll;
     const char *busy; /* a setup/search/opening runs: a spinner with this text, keys wait */
 } Cams;
@@ -67,6 +69,7 @@ static void syno_load(void) {
     snprintf(g_syno.user, sizeof g_syno.user, "%s", cfg_get("cam_syno_user", ""));
     snprintf(g_syno.pass, sizeof g_syno.pass, "%s", cfg_get("cam_syno_pass", ""));
     snprintf(g_syno.did, sizeof g_syno.did, "%s", cfg_get("cam_syno_did", ""));
+    g_syno.gen = syno_gen();
 }
 
 /* the cameras shown: cfg cam_json = [{"name","url","snap","kind","info"}, ...] - every camera is chosen by the user,
@@ -168,7 +171,13 @@ static bool own_has(CamKind kind, const char *id) {
 }
 
 /* ---------- loading the list (the chosen cameras; Home Assistant's give their access tokens) ---------- */
-typedef struct { Cam c[MAXC]; int n; bool want_ha; } ListJob;
+typedef struct { Cam c[MAXC]; int n; bool want_ha; unsigned gen; } ListJob;
+static void still_drop(char *path) { /* a still that is not shown any more */
+    if (!*path) return;
+    unlink(path);
+    if (img_drop) img_drop(path);
+    *path = 0;
+}
 static void list_work(void *arg) {
     ListJob *j = arg;
     const HomeAssistantIface *h = j->want_ha ? ha() : NULL;
@@ -188,17 +197,23 @@ static void list_work(void *arg) {
 static void list_done(void *arg) {
     ListJob *j = arg;
     Cams *v = live;
-    if (v) {
+    if (v && v->list_gen == j->gen) {
         /* keep the stills that were already shown for the same camera */
-        for (int i = 0; i < j->n; i++)
-            for (int k = 0; k < v->n; k++)
+        for (int k = 0; k < v->n; k++) {
+            bool kept = false;
+            for (int i = 0; i < j->n && !kept; i++)
                 if (j->c[i].kind == v->c[k].kind && !strcmp(j->c[i].id, v->c[k].id)) {
+                    kept = true;
                     memcpy(j->c[i].shown, v->c[k].shown, sizeof j->c[i].shown);
                     memcpy(j->c[i].next, v->c[k].next, sizeof j->c[i].next);
                     j->c[i].next_at = v->c[k].next_at;
                     j->c[i].fails = v->c[k].fails;
                     j->c[i].fetching = v->c[k].fetching;
+                    if (!j->c[i].token[0]) memcpy(j->c[i].token, v->c[k].token, sizeof j->c[i].token); /* Home Assistant did not answer */
+                    else if (strcmp(j->c[i].token, v->c[k].token)) { j->c[i].fails = 0; j->c[i].next_at = 0; } /* a new one: try at once */
                 }
+            if (!kept) { still_drop(v->c[k].shown); still_drop(v->c[k].next); } /* removed */
+        }
         memcpy(v->c, j->c, sizeof j->c[0] * j->n);
         v->n = j->n;
         if (v->sel >= v->n) v->sel = v->n ? v->n - 1 : 0;
@@ -209,7 +224,9 @@ static void list_done(void *arg) {
 }
 static void load_list(Cams *v) {
     v->loading = true;
+    v->list_again = app_time() + 15;
     ListJob *j = xcalloc(1, sizeof(ListJob));
+    j->gen = ++v->list_gen;
     syno_load();
     j->n = own_cams(j->c, MAXC);
     for (int i = 0; i < j->n; i++) if (j->c[i].kind == K_HA) j->want_ha = true;
@@ -244,11 +261,12 @@ static char *ha_snap(const Cam *c, int w, int h) {
 #define SNAP_MAX_HTTP 6
 #define SNAP_MAX_FFMPEG 3
 #define SNAP_EVERY 1.0 /* seconds between a camera's stills in the grid */
-typedef struct { char id[512], src[512], out[96]; CamKind kind; bool http; SynoAcc acc; } SnapJob;
+typedef struct { char id[512], src[1024], out[96]; CamKind kind; bool http; SynoAcc acc; } SnapJob;
 static unsigned snap_n;
 static int snap_running[2]; /* [0] ffmpeg, [1] HTTP - only touched on the main thread */
 static bool ffmpeg_frame(const char *src, const char *out, bool quick) {
-    /* one frame, small (the grid shows it 552 wide); no shell, so a password in the address stays out of ps.
+    /* one frame, small (the grid shows it 552 wide); no shell, so nothing in the address can be run as a command
+       (the address, with its login, is in ps on the box while it runs; the log bundle masks it).
        quick: read only a little of the stream before decoding (most cameras send the codec details at once) */
     bool rtsp = !strncmp(src, "rtsp", 4);
     const char *argv[32];
@@ -319,25 +337,26 @@ static void refresh_snaps(Cams *v) {
         if (c->next[0]) {
             ImgState st = img_state(img_get(c->next));
             if (st == IMG_READY) {
-                if (c->kind != K_HA && c->shown[0]) unlink(c->shown);
+                still_drop(c->shown);
                 memcpy(c->shown, c->next, sizeof c->shown);
                 c->next[0] = 0;
-            } else if (st == IMG_FAILED) { if (c->kind != K_HA) unlink(c->next); c->next[0] = 0; }
+            } else if (st == IMG_FAILED) still_drop(c->next);
             continue;
         }
         if (now < c->next_at || c->fetching) continue;
         if (c->kind == K_HA) {
-            if (!c->token[0]) continue; /* its access token comes with the list */
-            char *u = ha_snap(c, TW, TH);
-            if (u) { snprintf(c->next, sizeof c->next, "%s", u); free(u); }
-            c->next_at = now + SNAP_EVERY;
-            continue;
+            /* its access token comes with the list, and Home Assistant changes it every few minutes */
+            if ((!c->token[0] || c->fails >= 2) && now >= v->list_again && ha()) { load_list(v); return; }
+            if (!c->token[0]) continue;
         }
-        bool http = c->kind == K_SYNO || !strncmp(c->snap, "http", 4);
+        bool http = c->kind == K_SYNO || c->kind == K_HA || !strncmp(c->snap, "http", 4);
         if (snap_running[http] >= (http ? SNAP_MAX_HTTP : SNAP_MAX_FFMPEG)) continue;
+        char *hs = c->kind == K_HA ? ha_snap(c, TW, TH) : NULL;
+        if (c->kind == K_HA && !hs) continue; /* signed out of Home Assistant */
         SnapJob *j = xcalloc(1, sizeof *j);
         snprintf(j->id, sizeof j->id, "%s", c->id);
-        snprintf(j->src, sizeof j->src, "%s", c->snap[0] ? c->snap : c->id);
+        snprintf(j->src, sizeof j->src, "%s", hs ? hs : c->snap[0] ? c->snap : c->id);
+        free(hs);
         snprintf(j->out, sizeof j->out, "/tmp/notatv-cam-%u.jpg", ++snap_n);
         j->kind = c->kind;
         j->http = http;
@@ -612,7 +631,7 @@ static void view_update(Screen *s, float dt) {
 }
 static bool view_input(Screen *s, const InputEvent *ev) {
     if (ev->a == A_BACK) { busy_gen++; view_close(); }
-    return true;
+    return ev->a != A_HOME;
 }
 static void view_destroy(Screen *s) {
     View *v = s->st;
@@ -627,6 +646,7 @@ static void view_destroy(Screen *s) {
 }
 static void view_open(Cams *g, int i) {
     if (!g || i < 0 || i >= g->n || view_scr) return;
+    if (g->c[i].kind == K_HA && !ha()) { app_toast(T("Sign in to the Home Assistant app first")); pre_cancel(); return; }
     View *v = xcalloc(1, sizeof *v);
     v->c = g->c[i];
     v->t0 = app_time();
@@ -707,7 +727,7 @@ static bool pick_input(Screen *s, const InputEvent *ev) {
         if (buttons_nav(&b, 2, ev)) { p->btn = b; return true; }
         if (ev->a == A_UP) { p->on_btn = false; return true; }
         if (ev->a == A_BACK) { app_pop(); return true; }
-        if (ev->a != A_OK) return true;
+        if (ev->a != A_OK) return ev->a != A_HOME;
         if (b == 1) { bool all = pick_count(p) == p->n; for (int i = 0; i < p->n; i++) p->on[i] = !all; return true; }
         if (!pick_count(p)) { app_toast(T("Choose at least one")); return true; }
         bool on[MAXPICK];
@@ -723,7 +743,7 @@ static bool pick_input(Screen *s, const InputEvent *ev) {
     case A_DOWN: if (p->sel + 1 < p->n) p->sel++; else { p->on_btn = true; p->btn = 0; } return true;
     case A_OK: p->on[p->sel] = !p->on[p->sel]; return true;
     case A_BACK: app_pop(); return true;
-    default: return true;
+    default: return ev->a != A_HOME;
     }
 }
 static void pick_destroy(Screen *s) { free(s->st); free(s); }
@@ -827,7 +847,11 @@ static void syno_list_done(void *arg) {
     SynoListJob *j = arg;
     bool mine = j->gen == busy_gen;
     if (live && mine) live->busy = NULL;
-    if (mine && j->n < 0) app_toast(T("Could not get the cameras from Synology"));
+    if (mine && j->n < 0) {
+        syno_told = false;
+        if (syno_problem() != SETUP_OK) syno_tell(); /* the login was refused: say why */
+        else app_toast(T("Could not get the cameras from Synology"));
+    }
     else if (mine) {
         n_offer = 0;
         for (int i = 0; i < j->n; i++) {
@@ -1125,6 +1149,7 @@ static void scan_start(void) {
     set_busy(T("Searching for cameras on the network…"));
     job_submit_q(JQ_SLOW, scan_work, scan_done, j);
 }
+static void disconnect_ask(void);
 static void add_chosen(void *ud, int idx) {
     switch (idx) {
     case 0: scan_start(); break;
@@ -1132,12 +1157,15 @@ static void add_chosen(void *ud, int idx) {
     case 2: syno_start(); break;
     case 3: manual_start(0); break;
     case 4: manual_start(1); break;
+    case 5: disconnect_ask(); break;
     default: break;
     }
 }
 static void add_open(void) {
-    const char *items[] = {T("Search the network"), "Home Assistant", "Synology Surveillance Station", "Reolink", T("Other camera (RTSP)")};
-    choice_open(T("Add camera"), items, 5, 0, add_chosen, NULL);
+    /* signed in to a Synology: the login can also be forgotten here (none of its cameras may have been added) */
+    const char *items[] = {T("Search the network"), "Home Assistant", "Synology Surveillance Station", "Reolink", T("Other camera (RTSP)"),
+                           T("Disconnect Synology")};
+    choice_open(T("Add camera"), items, syno_on() ? 6 : 5, 0, add_chosen, NULL);
 }
 
 /* ---------- a camera's options: rename, remove (Synology: also disconnect) ---------- */
@@ -1154,6 +1182,7 @@ static void remove_cb(void *ud, bool yes) {
 }
 static void disconnect_cb(void *ud, bool yes) {
     if (!yes) return;
+    busy_gen++; /* a login on its way is dropped */
     cfg_set("cam_syno_url", "");
     cfg_set("cam_syno_user", "");
     cfg_set("cam_syno_pass", "");
@@ -1168,6 +1197,10 @@ static void disconnect_cb(void *ud, bool yes) {
     free(c);
     reload();
 }
+static void disconnect_ask(void) {
+    confirm_open(T("Disconnect Synology?"), T("All the Synology cameras are removed from NotaTV, and the login is forgotten."),
+                 T("Disconnect"), T("Cancel"), disconnect_cb, NULL);
+}
 static void options_chosen(void *ud, int idx) {
     if (idx != 0) pre_cancel(); /* not Watch live (or Back): the early start is not needed */
     if (idx-- == 0) { if (live) for (int i = 0; i < live->n; i++) if (live->c[i].kind == opt_cam.kind && !strcmp(live->c[i].id, opt_cam.id)) view_open(live, i); }
@@ -1176,9 +1209,7 @@ static void options_chosen(void *ud, int idx) {
         char t[160];
         snprintf(t, sizeof t, T("Remove %s?"), opt_cam.name);
         confirm_open(t, T("The camera is removed from NotaTV (not from the camera itself)."), T("Remove"), T("Cancel"), remove_cb, NULL);
-    } else if (idx == 2)
-        confirm_open(T("Disconnect Synology?"), T("All the Synology cameras are removed from NotaTV, and the login is forgotten."),
-                     T("Disconnect"), T("Cancel"), disconnect_cb, NULL);
+    } else if (idx == 2) disconnect_ask();
 }
 static void options_open(const Cam *c) {
     opt_cam = *c;
@@ -1188,16 +1219,18 @@ static void options_open(const Cam *c) {
 }
 
 /* ---------- the doorbell ---------- */
-typedef struct { char id[96], name[96], token[96]; } Opt;
+typedef struct { char id[96], name[96]; } Opt;
 static Opt bell_opts[64], cam_opts[MAXC];
+static char bell_pick[96]; /* the sensor chosen; saved with the camera */
 static int n_bell, n_cam;
-typedef struct { Opt b[64], c[MAXC]; int nb, nc; } OptJob;
+typedef struct { Opt b[64], c[MAXC]; int nb, nc; bool ok; unsigned gen; } OptJob;
 static void opt_work(void *arg) {
     OptJob *j = arg;
     const HomeAssistantIface *h = ha();
     char *r = h ? h->call("GET", "/api/states", NULL, NULL) : NULL;
     cJSON *arr = r ? cJSON_Parse(r) : NULL;
     free(r);
+    j->ok = arr != NULL;
     const cJSON *it;
     cJSON_ArrayForEach(it, arr) {
         const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(it, "entity_id"));
@@ -1213,20 +1246,24 @@ static void opt_work(void *arg) {
     cJSON_Delete(arr);
 }
 static void cam_chosen(void *ud, int idx) {
-    if (idx < 0 || idx >= n_cam) return;
+    if (idx < 0 || idx >= n_cam || !bell_pick[0]) return;
+    cfg_set("cam_bell", bell_pick);
     cfg_set("cam_bell_cam", cam_opts[idx].id);
     app_toast(T("Doorbell set up"));
 }
 static void bell_chosen(void *ud, int idx) {
-    if (idx < 0) return;
+    if (idx < 0 || idx > n_bell) return;
     if (idx == 0) { cfg_set("cam_bell", ""); app_toast(T("Doorbell turned off")); return; }
-    cfg_set("cam_bell", bell_opts[idx - 1].id);
+    memcpy(bell_pick, bell_opts[idx - 1].id, sizeof bell_pick);
     static const char *items[MAXC];
     for (int i = 0; i < n_cam; i++) items[i] = cam_opts[i].name;
     if (n_cam) choice_open(T("Which camera shows who is there?"), items, n_cam, 0, cam_chosen, NULL);
 }
 static void opt_done(void *arg) {
     OptJob *j = arg;
+    if (!live || j->gen != busy_gen) { free(j); return; } /* the user left */
+    live->busy = NULL;
+    if (!j->ok) { free(j); app_toast(T("Cannot reach Home Assistant")); return; }
     memcpy(bell_opts, j->b, sizeof bell_opts);
     memcpy(cam_opts, j->c, sizeof cam_opts);
     n_bell = j->nb;
@@ -1240,29 +1277,41 @@ static void opt_done(void *arg) {
 }
 static void setup_bell(void) {
     if (!ha()) { app_toast(T("The doorbell needs the Home Assistant app, signed in")); return; }
-    job_submit_q(JQ_SLOW, opt_work, opt_done, xcalloc(1, sizeof(OptJob)));
+    OptJob *j = xcalloc(1, sizeof *j);
+    j->gen = busy_gen;
+    set_busy(T("Getting the cameras from Home Assistant…"));
+    job_submit_q(JQ_SLOW, opt_work, opt_done, j);
 }
 
 /* the corner picture: 30 s from the ring, a new snapshot every second */
 static double rang_at = -100;
+static char bell_cam[96], bell_token[96]; /* the camera that rang, with its access token */
 static char bell_shown[600], bell_next[600];
 static double bell_next_at;
 static void bell_overlay(void) {
     double age = app_time() - rang_at;
-    if (age > 30) { app_set_overlay("cameras", NULL); bell_shown[0] = bell_next[0] = 0; return; }
+    if (age > 30) {
+        app_set_overlay("cameras", NULL);
+        if (img_drop) { img_drop(bell_shown); img_drop(bell_next); }
+        bell_shown[0] = bell_next[0] = 0;
+        return;
+    }
     const HomeAssistantIface *h = ha();
     if (h && app_time() > bell_next_at && !bell_next[0]) {
         Cam c = {0};
-        snprintf(c.id, sizeof c.id, "%s", cfg_get("cam_bell_cam", ""));
-        for (int i = 0; i < n_cam; i++) if (!strcmp(cam_opts[i].id, c.id)) snprintf(c.token, sizeof c.token, "%s", cam_opts[i].token[0] ? cam_opts[i].token : "");
+        snprintf(c.id, sizeof c.id, "%s", bell_cam);
+        memcpy(c.token, bell_token, sizeof c.token);
         char *u = ha_snap(&c, 640, 360);
         if (u) { snprintf(bell_next, sizeof bell_next, "%s", u); free(u); }
         bell_next_at = app_time() + 1;
     }
     if (bell_next[0]) {
         ImgState st = img_state(img_get(bell_next));
-        if (st == IMG_READY) { memcpy(bell_shown, bell_next, sizeof bell_shown); bell_next[0] = 0; }
-        else if (st == IMG_FAILED) bell_next[0] = 0;
+        if (st == IMG_READY) {
+            if (img_drop) img_drop(bell_shown);
+            memcpy(bell_shown, bell_next, sizeof bell_shown);
+            bell_next[0] = 0;
+        } else if (st == IMG_FAILED) { if (img_drop) img_drop(bell_next); bell_next[0] = 0; }
     }
     float a = age < 0.4 ? (float)(age / 0.4) : age > 29.5 ? (float)((30 - age) / 0.5) : 1;
     float w = 640, hh = 360, x = UI_W - w - 60, y = UI_H - hh - 90 + (1 - a) * 40;
@@ -1315,12 +1364,11 @@ static void bell_done(void *arg) {
     }
     if (j->rang) {
         SDL_Log("cameras: dørklokken ringede");
-        n_cam = 1; /* the bell camera with its fresh token, for bell_overlay */
-        snprintf(cam_opts[0].id, sizeof cam_opts[0].id, "%s", j->cam);
-        snprintf(cam_opts[0].token, sizeof cam_opts[0].token, "%s", j->token);
+        memcpy(bell_cam, j->cam, sizeof bell_cam);
+        memcpy(bell_token, j->token, sizeof bell_token);
         double pos, dur;
         bool paused;
-        if (player_state(&pos, &dur, &paused)) { if (app_notify) app_notify(NULL, T("Someone is at the door")); }
+        if (player_state(&pos, &dur, &paused) || !j->token[0]) { if (app_notify) /* (no picture to show, or a film is on) */ app_notify(NULL, T("Someone is at the door")); }
         else { rang_at = app_time(); bell_next_at = 0; app_set_overlay("cameras", bell_overlay); }
     }
     free(j);
@@ -1384,6 +1432,9 @@ static void cams_draw(Screen *s) {
         ui_focus_under(xx, yy, w, h, 16, fa);
         fill_rrect(xx, yy, w, h, 16, C_SURFACE);
         if (c->shown[0]) img_draw_cover(img_get(c->shown), xx, yy, w, h, 16, 1);
+        else if (c->kind == K_HA && !ha())
+            text_wrap_centered(F_REG, 22, xx + 30, yy + h / 2 - 14, w - 60, 2, 30, C_TEXT3, T("Sign in to the Home Assistant app first"));
+        else if (c->fails >= 3) text_wrap_centered(F_REG, 22, xx + 30, yy + h / 2 - 14, w - 60, 2, 30, C_TEXT3, T("Could not show the camera"));
         else draw_spinner(xx + w / 2, yy + h / 2, 18, C_TEXT3);
         fill_rrect(xx + 16, yy + 16, 70, 32, 16, RGBA(200, 30, 40, 220));
         text_draw(F_BOLD, 18, xx + 51, yy + 22, RGB(255, 255, 255), AL_CENTER, T("LIVE"));
@@ -1407,7 +1458,7 @@ static bool cams_input(Screen *s, const InputEvent *ev) {
     Cams *v = s->st;
     if (v->busy) { /* Back leaves the waiting; its result is dropped */
         if (ev->a == A_BACK) { v->busy = NULL; busy_gen++; setup_wipe(); }
-        return true;
+        return ev->a != A_HOME; /* (cams_destroy drops the result) */
     }
     if (!v->n) v->on_chips = true; /* no cameras yet: the buttons are all there is */
     if (v->on_chips) {
@@ -1421,7 +1472,7 @@ static bool cams_input(Screen *s, const InputEvent *ev) {
             return true;
         }
         if (ev->a == A_BACK) { app_pop(); return true; }
-        return true;
+        return ev->a != A_HOME;
     }
     int n = v->n;
     switch (ev->a) {
@@ -1445,10 +1496,10 @@ static void cams_resume(Screen *s) { live = s->st; }
 static void cams_destroy(Screen *s) {
     Cams *v = s->st;
     for (int i = 0; i < v->n; i++) { /* our stills in /tmp go too */
-        if (v->c[i].kind != K_HA && v->c[i].shown[0]) unlink(v->c[i].shown);
-        if (v->c[i].kind != K_HA && v->c[i].next[0]) unlink(v->c[i].next);
+        still_drop(v->c[i].shown);
+        still_drop(v->c[i].next);
     }
-    if (live == v) { live = NULL; busy_gen++; }
+    if (live == v) { live = NULL; busy_gen++; setup_wipe(); }
     pre_cancel();
     explicit_bzero(v, sizeof *v);
     free(v);
@@ -1478,6 +1529,11 @@ static void cams_forget(void) {
     cfg_set("cam_syno_user", "");
     cfg_set("cam_syno_pass", "");
     cfg_set("cam_syno_did", "");
+    busy_gen++; /* answers on their way are dropped */
+    if (live) { live->busy = NULL; live->list_gen++; live->n = live->sel = 0; live->loading = false; }
+    pre_cancel();
+    rang_at = -100; /* the doorbell picture goes too */
+    bell_cam[0] = bell_token[0] = bell_id[0] = bell_last[0] = 0;
     syno_forget();
     explicit_bzero(&g_syno, sizeof g_syno);
     setup_wipe();

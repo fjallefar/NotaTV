@@ -97,7 +97,8 @@ static cJSON *lan_json(const char *method, const char *url, const char *body, lo
 bool lan_fetch_jpeg(const char *url, const char *path, long timeout_s) {
     LanBuf b;
     if (!lan_http("GET", url, NULL, &b, timeout_s)) return false;
-    bool ok = b.status == 200 && b.len > 100 && (unsigned char)b.data[0] == 0xFF && (unsigned char)b.data[1] == 0xD8;
+    bool ok = b.status == 200 && b.len > 100 && (((unsigned char)b.data[0] == 0xFF && (unsigned char)b.data[1] == 0xD8) ||
+                                                  !memcmp(b.data, "\x89PNG", 4)); /* some Home Assistant cameras */
     if (ok) {
         char *tmp = str_printf("%s.part", path);
         FILE *f = fopen(tmp, "wb");
@@ -551,7 +552,9 @@ int cam_scan(Found *out, int max) {
 }
 
 /* ---------- Synology Surveillance Station ---------- */
-static pthread_mutex_t syno_mu = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t syno_mu = PTHREAD_MUTEX_INITIALIZER;       /* the fields below; never held during a request (the UI takes it) */
+static pthread_mutex_t syno_login_mu = PTHREAD_MUTEX_INITIALIZER; /* one login at a time (background threads only) */
+static unsigned syno_g = 1;                                       /* counted up when the account is forgotten */
 static char syno_sid[160], syno_key[400]; /* the session, and which base+user it belongs to */
 /* A login that was refused is not tried again for a while: DSM blocks an address after a number of refused logins, and
    the grid asks once a second for every camera - the box would lock itself (and the user) out. A login that worked is
@@ -595,7 +598,9 @@ static int syno_auth_ver(const char *base, bool *ss) {
     return v > 6 ? 6 : v;
 }
 
-static int syno_login_locked(SynoAcc *a, const char *otp) {
+/* the login itself: SETUP_*, with the session in sid */
+static int syno_auth(SynoAcc *a, const char *otp, char sid[160]) {
+    sid[0] = 0;
     bool ss = false;
     int ver = syno_auth_ver(a->base, &ss);
     if (!ver) return SETUP_UNREACHABLE;
@@ -613,46 +618,77 @@ static int syno_login_locked(SynoAcc *a, const char *otp) {
     int r;
     if (cJSON_IsTrue(cJSON_GetObjectItem(j, "success"))) {
         cJSON *d = cJSON_GetObjectItem(j, "data");
-        snprintf(syno_sid, sizeof syno_sid, "%s", jstr(d, "sid"));
-        snprintf(syno_key, sizeof syno_key, "%s\n%s", a->base, a->user);
+        snprintf(sid, 160, "%s", jstr(d, "sid"));
         if (*jstr(d, "did")) snprintf(a->did, sizeof a->did, "%s", jstr(d, "did"));
-        r = syno_sid[0] ? SETUP_OK : SETUP_UNREACHABLE;
+        r = sid[0] ? SETUP_OK : SETUP_UNREACHABLE;
     } else {
         int code = jint(cJSON_GetObjectItem(j, "error"), "code", 0);
         r = code == 403 || code == 406 ? SETUP_OTP : code == 404 ? SETUP_OTP_BAD : code == 401 || code == 402 ? SETUP_PERM : SETUP_AUTH;
     }
     cJSON_Delete(j);
-    if (r == SETUP_OK) { syno_wait = 0; syno_refused = SETUP_OK; }
     return r;
 }
-int syno_login(SynoAcc *a, const char *otp) {
+unsigned syno_gen(void) {
     pthread_mutex_lock(&syno_mu);
-    int r = syno_login_locked(a, otp);
+    unsigned g = syno_g;
     pthread_mutex_unlock(&syno_mu);
+    return g;
+}
+int syno_login(SynoAcc *a, const char *otp) {
+    char sid[160];
+    unsigned g = syno_gen();
+    pthread_mutex_lock(&syno_login_mu);
+    int r = syno_auth(a, otp, sid);
+    pthread_mutex_lock(&syno_mu);
+    if (r == SETUP_OK && g == syno_g) {
+        snprintf(syno_sid, sizeof syno_sid, "%s", sid);
+        snprintf(syno_key, sizeof syno_key, "%s\n%s", a->base, a->user);
+        syno_wait = 0;
+        syno_refused = SETUP_OK;
+    }
+    pthread_mutex_unlock(&syno_mu);
+    pthread_mutex_unlock(&syno_login_mu);
+    explicit_bzero(sid, sizeof sid);
     return r;
 }
 
 /* the session for this account (logs in when there is none). bad: a session that was not accepted - a new one is made,
    unless another thread already did. false = no (new) session, now or for a while (see SYNO_WAIT_*) */
 static bool syno_session(const SynoAcc *a, char *sid, size_t n, const char *bad) {
-    pthread_mutex_lock(&syno_mu);
     char key[400];
     snprintf(key, sizeof key, "%s\n%s", a->base, a->user);
-    bool ok = !strcmp(key, syno_key) && syno_sid[0] && !(bad && !strcmp(bad, syno_sid));
-    if (!ok && (strcmp(key, syno_wait_key) || SDL_GetTicks() >= syno_wait)) {
-        syno_sid[0] = 0;
-        SynoAcc copy = *a;
-        int r = syno_login_locked(&copy, NULL);
-        explicit_bzero(&copy, sizeof copy);
+    bool ok = false, login = false;
+    for (int pass = 0; pass < 2; pass++) { /* 2nd time: with the login lock - another thread may have signed in meanwhile */
+        pthread_mutex_lock(&syno_mu);
+        bool gone = a->gen != syno_g; /* the account was forgotten */
+        ok = !gone && !strcmp(key, syno_key) && syno_sid[0] && !(bad && !strcmp(bad, syno_sid));
+        if (ok) snprintf(sid, n, "%s", syno_sid);
+        login = !ok && !gone && (strcmp(key, syno_wait_key) || SDL_GetTicks() >= syno_wait);
+        pthread_mutex_unlock(&syno_mu);
+        if (pass == 0) { if (!login) break; pthread_mutex_lock(&syno_login_mu); }
+        else if (!login) pthread_mutex_unlock(&syno_login_mu);
+    }
+    if (!ok) sid[0] = 0;
+    if (!login) return ok;
+    char fresh[160];
+    SynoAcc copy = *a;
+    int r = syno_auth(&copy, NULL, fresh);
+    explicit_bzero(&copy, sizeof copy);
+    pthread_mutex_lock(&syno_mu);
+    if (a->gen == syno_g) {
         ok = r == SETUP_OK;
+        snprintf(syno_sid, sizeof syno_sid, "%s", ok ? fresh : "");
+        snprintf(syno_key, sizeof syno_key, "%s", key);
         bool net = r == SETUP_UNREACHABLE || r == SETUP_NOSS;
         syno_refused = ok || net ? SETUP_OK : r;
         snprintf(syno_wait_key, sizeof syno_wait_key, "%s", key);
         syno_wait = SDL_GetTicks() + (ok ? SYNO_WAIT_OK : net ? SYNO_WAIT_NET : SYNO_WAIT_REFUSED);
         if (!ok && !net) SDL_Log("cameras: the Synology refused the login (%d) - next try in 30 minutes", r);
+        snprintf(sid, n, "%s", ok ? syno_sid : "");
     }
-    snprintf(sid, n, "%s", ok ? syno_sid : "");
     pthread_mutex_unlock(&syno_mu);
+    pthread_mutex_unlock(&syno_login_mu);
+    explicit_bzero(fresh, sizeof fresh);
     return ok;
 }
 int syno_problem(void) {
@@ -741,6 +777,7 @@ void syno_forget(void) {
     pthread_mutex_lock(&syno_mu);
     explicit_bzero(syno_sid, sizeof syno_sid);
     explicit_bzero(syno_key, sizeof syno_key);
+    syno_g++;
     syno_wait = 0;
     syno_refused = SETUP_OK;
     pthread_mutex_unlock(&syno_mu);
