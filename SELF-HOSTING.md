@@ -7,7 +7,7 @@ NotaTV only looks for servers on your own network (see [Apps](README.md#apps)).
 | App | What you host | Project | Notes |
 |---|---|---|---|
 | **Jellyfin** | Jellyfin server - your own movies and shows | [jellyfin/jellyfin](https://github.com/jellyfin/jellyfin) | Open source. Default port 8096. Found on the network by itself (UDP 7359). |
-| **Plex** | Plex Media Server | [plex.tv/media-server-downloads](https://www.plex.tv/media-server-downloads/) | Free, but not open source, and sign-in goes through plex.tv. Default port 32400. Found by itself (GDM). |
+| **Plex** | Plex Media Server | [plex.tv/media-server-downloads](https://www.plex.tv/media-server-downloads/) | Free, but not open source, and sign-in goes through plex.tv. Default port 32400. Found by itself (GDM). Plex cast goes through the server (long poll), so no extra port is opened on the box. |
 | **Seerr** | A request server for movies and shows | [seerr-team/seerr](https://github.com/seerr-team/seerr) | Open source. Overseerr and Jellyseerr work too. Default port 5055. You sign in with your Plex account. |
 | **Flimmer** | Flimmertv - requests, movies and series in one server | - | Default port 7676, found on the network by itself. You sign in with your Flimmertv email and password (accounts that only use Plex or Jellyfin sign-in cannot). |
 | **Games** | Sunshine on the PC you play on | [LizardByte/Sunshine](https://github.com/LizardByte/Sunshine) | Open source. The fork [Apollo](https://github.com/ClassicOldSong/Apollo) should work too (not tested). The firewall must allow TCP 47984-48010 and UDP 47998-48000. When pairing, type the PIN on `https://localhost:47990` on the PC itself - Sunshine rejects it when the page is opened on the PC's IP address (CSRF protection). |

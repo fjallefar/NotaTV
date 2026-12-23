@@ -877,7 +877,35 @@ static char *plex_sub_fetch(void *ud, int idx) {
 
 static const char *const plex_qualities[] = {"Original", "1080p", "720p", "480p", NULL};
 
+/* Plex cast: the app sees what is playing (also when started on the TV) and can control it */
+static PlexCastNow cast_now;
+static void cast_tick(void *ud) { (void)ud; plexcast_play_tick(); }
+static void cast_publish(PItem *it, double base) {
+    if (!srv_ok(it->srv)) return;
+    PSrv *sv = &S[it->srv];
+    PlexCastNow *n = &cast_now;
+    snprintf(n->key, sizeof n->key, "/library/metadata/%s", it->rating_key ? it->rating_key : "");
+    snprintf(n->rating_key, sizeof n->rating_key, "%s", it->rating_key ? it->rating_key : "");
+    snprintf(n->server_id, sizeof n->server_id, "%s", sv->id);
+    char host[300] = "";
+    int port = 32400;
+    const char *h = strstr(sv->uri, "://");
+    snprintf(n->protocol, sizeof n->protocol, "%s", !strncmp(sv->uri, "https", 5) ? "https" : "http");
+    if (h) {
+        snprintf(host, sizeof host, "%s", h + 3);
+        char *c = strrchr(host, ':');
+        if (c) { port = atoi(c + 1); *c = 0; }
+        else port = n->protocol[4] ? 443 : 80;
+    }
+    snprintf(n->address, sizeof n->address, "%s", host);
+    n->port = port;
+    n->duration = it->duration;
+    n->music = it->type && !strcmp(it->type, "track");
+    plexcast_playing(n, base);
+}
+
 static bool plex_next_ep(const PItem *it, PItem *out);
+static bool plex_prev_ep(const PItem *it, PItem *out);
 
 /* intro/credits markers (Plex Pass) and the next episode, fetched once playback is running */
 static void plex_skip_info(void *ud, PlaySkip *sk) {
@@ -1166,6 +1194,8 @@ static bool plex_play(PItem *it, double start, bool *watched, PItem *next) {
             again_it = c;
             player_set_again("plex", plex_again, pu.offset);
         }
+        cast_publish(it, direct ? 0 : start);
+        rq.tick = cast_tick;
         PlayResult res = player_run(&rq);
         psub_clear(); /* the player has waited for its subtitle thread */
         for (int i = 0; i < ne; i++) free(extra[i]);
@@ -1196,6 +1226,8 @@ static bool plex_play(PItem *it, double start, bool *watched, PItem *next) {
         ended = res.dur > 0 && res.eof; /* a video that never started has not ended (no jump to the next episode) */
         break;
     }
+    plexcast_stopped();
+    cast_now.container[0] = cast_now.pq_id[0] = cast_now.pq_item[0] = 0;
     free(title);
     free(sub);
     free(poster);
@@ -1206,9 +1238,9 @@ static bool plex_play(PItem *it, double start, bool *watched, PItem *next) {
     return ended;
 }
 
-/* the next episode of the show (allLeaves, sorted by season/episode). The result is a full, playable copy
+/* the neighbouring episode of the show (allLeaves, sorted by season/episode). The result is a full, playable copy
    (Media/Part is included, so it can be passed straight to plex_play). */
-static bool plex_next_ep(const PItem *it, PItem *out) {
+static bool plex_neighbor_ep(const PItem *it, PItem *out, int dir) {
     if (!it->grandparent_key || !it->rating_key || !it->type || strcmp(it->type, "episode") || !srv_ok(it->srv))
         return false;
     char path[600];
@@ -1222,10 +1254,12 @@ static bool plex_next_ep(const PItem *it, PItem *out) {
         cJSON *mc = j ? cJSON_GetObjectItem(j, "MediaContainer") : NULL;
         PItem *items = NULL;
         int n = mc ? parse_items(mc, &items, it->srv) : 0;
-        for (int i = 0; i + 1 < n && !ok; i++) {
-            if (items[i].rating_key && !strcmp(items[i].rating_key, it->rating_key) && items[i + 1].part) {
-                *out = items[i + 1];
-                memset(&items[i + 1], 0, sizeof(PItem)); /* taken over by out */
+        for (int i = 0; i < n && !ok; i++) {
+            int k = i + dir;
+            if (k < 0 || k >= n || !items[k].part) continue;
+            if (items[i].rating_key && !strcmp(items[i].rating_key, it->rating_key)) {
+                *out = items[k];
+                memset(&items[k], 0, sizeof(PItem)); /* taken over by out */
                 ok = true;
             }
         }
@@ -1237,11 +1271,25 @@ static bool plex_next_ep(const PItem *it, PItem *out) {
     free(url);
     return ok;
 }
+static bool plex_next_ep(const PItem *it, PItem *out) { return plex_neighbor_ep(it, out, 1); }
+static bool plex_prev_ep(const PItem *it, PItem *out) { return plex_neighbor_ep(it, out, -1); }
 
 /* ---------- play chain: an episode, then the next one straight away (also from Continue watching and the library) ---------- */
-typedef struct { PItem it; PItem *back; } PlexChain;
+typedef struct { PItem it; PItem *back; PItem *hist; int nh, cap; } PlexChain;
 
-static void plex_chain_free(PlexChain *c) { pitem_free(&c->it); free(c); }
+static void plex_chain_free(PlexChain *c) {
+    pitem_free(&c->it);
+    for (int i = 0; i < c->nh; i++) pitem_free(&c->hist[i]);
+    free(c->hist);
+    free(c);
+}
+static void plex_chain_push(PlexChain *c) {
+    if (c->nh == c->cap) {
+        c->cap = c->cap ? c->cap * 2 : 4;
+        c->hist = xrealloc(c->hist, sizeof *c->hist * c->cap);
+    }
+    c->hist[c->nh++] = pitem_copy(&c->it);
+}
 /* keep the caller's item in step with what was played (so progress and the last episode are shown) */
 static void plex_chain_sync(PlexChain *c) {
     if (c->back) {
@@ -1261,8 +1309,36 @@ static void plex_chain_run(PlexChain *c, double start) {
         memset(&next, 0, sizeof next);
         bool watched = false;
         bool ended = plex_play(&c->it, start, &watched, &next);
+        if (plexcast_play_pending()) { pitem_free(&next); break; } /* the phone chose something else */
+        int skip = plexcast_take_skip();
+        if (skip > 0) {
+            if (!next.rating_key && !plex_next_ep(&c->it, &next)) { pitem_free(&next); break; }
+            plex_chain_push(c);
+            pitem_free(&c->it);
+            c->it = next;
+            start = 0;
+            continue;
+        }
+        if (skip < 0) {
+            pitem_free(&next);
+            if (c->nh > 0) {
+                pitem_free(&c->it);
+                c->it = c->hist[--c->nh];
+                memset(&c->hist[c->nh], 0, sizeof c->hist[c->nh]);
+            } else {
+                PItem prev;
+                memset(&prev, 0, sizeof prev);
+                if (plex_prev_ep(&c->it, &prev)) {
+                    pitem_free(&c->it);
+                    c->it = prev;
+                }
+            }
+            start = 0;
+            continue;
+        }
         if (!next.rating_key) break;
         if (ended || watched) {
+            plex_chain_push(c);
             pitem_free(&c->it);
             c->it = next;
             if (!ended) break; /* stopped in the credits: "Play" continues with the next episode */
@@ -1367,6 +1443,133 @@ static void play_show(PItem *h) {
     char *p = str_printf("/library/metadata/%s/allLeaves", h->rating_key);
     if (!srv_get(h->srv, p, showplay_cb, NULL)) app_toast(T("The server is no longer selected"));
     free(p);
+}
+
+/* ---------- Plex cast: "Play on → NotaTV" from a Plex app ---------- */
+typedef struct { PItem *items; long *pq_item; int n, serial; char container[320], pq_id[32]; double offset; long sel_item; char key[320]; PlexCastMedia media; } CastQ;
+
+static int cast_srv(const PlexCastMedia *m) {
+    srv_load();
+    for (int i = 0; i < nS; i++)
+        if (S[i].id[0] && !strcmp(S[i].id, m->server_id) && S[i].uri[0] && S[i].token[0]) return i;
+    return -1; /* only servers already known to the box: never take one from the controller */
+}
+
+static bool cast_playable(const PItem *it) {
+    return it->type && (!strcmp(it->type, "movie") || !strcmp(it->type, "episode") ||
+                        !strcmp(it->type, "track") || !strcmp(it->type, "clip") || !strcmp(it->type, "video"));
+}
+
+static void cast_run(CastQ *q, int idx, double start_off) {
+    double off = start_off;
+    while (idx >= 0 && idx < q->n) {
+        PItem *it = &q->items[idx];
+        if (!cast_playable(it)) { app_toast("%s", T("NotaTV can't show this from Plex")); break; }
+        snprintf(cast_now.container, sizeof cast_now.container, "%s", q->container);
+        snprintf(cast_now.pq_id, sizeof cast_now.pq_id, "%s", q->pq_id);
+        if (q->pq_item[idx]) snprintf(cast_now.pq_item, sizeof cast_now.pq_item, "%ld", q->pq_item[idx]);
+        else cast_now.pq_item[0] = 0;
+        bool ended = plex_play(it, off, NULL, NULL);
+        off = 0;
+        if (plexcast_play_pending()) break; /* the phone chose something new */
+        int skip = plexcast_take_skip();
+        if (skip > 0) idx++;
+        else if (skip < 0) { if (idx > 0) idx--; /* first one: play it again from the start */ }
+        else if (ended) idx++;
+        else break; /* stopped on the TV: Back */
+    }
+}
+
+static void cast_cb(void *ud, Req *r) {
+    CastQ *q = ud;
+    if (!plexcast_req_valid(q->serial)) { free(q); return; } /* signed out, replaced or timed out while loading */
+    /* another player is running (the fetch finished during its playback): leave it first via plexcast_waiting() */
+    if (player_state(NULL, NULL, NULL)) {
+        if (plexcast_defer_play(&q->media, q->serial)) { free(q); return; }
+        if (!plexcast_req_valid(q->serial)) { free(q); return; }
+    }
+    cJSON *mc = mc_of(r);
+    q->n = mc ? parse_items(mc, &q->items, r->srv) : 0;
+    q->pq_item = xcalloc(q->n + 1, sizeof(long));
+    int sel = 0;
+    if (mc) {
+        cJSON *arr = cJSON_GetObjectItem(mc, "Metadata"), *m;
+        int i = 0;
+        cJSON_ArrayForEach(m, arr) {
+            if (i >= q->n) break;
+            q->pq_item[i] = (long)json_num(m, "playQueueItemID");
+            i++;
+        }
+        long want = (long)json_num(mc, "playQueueSelectedItemID");
+        snprintf(q->pq_id, sizeof q->pq_id, "%ld", (long)json_num(mc, "playQueueID"));
+        if (!want) q->pq_id[0] = 0;
+        for (i = 0; i < q->n; i++) {
+            char k[320];
+            snprintf(k, sizeof k, "/library/metadata/%s", q->items[i].rating_key ? q->items[i].rating_key : "");
+            if ((want && q->pq_item[i] == want) || (!want && !strcmp(k, q->key))) { sel = i; break; }
+        }
+    }
+    bool ok = q->n > 0 && cast_playable(&q->items[sel]);
+    if (!ok) {
+        const char *why = q->n > 0 ? T("NotaTV can't show this from Plex") : T("Plex: could not load what the app sent");
+        app_toast("%s", why);
+        plexcast_play_reply(q->serial, false, why);
+    } else {
+        plexcast_play_reply(q->serial, true, NULL);
+        cast_run(q, sel, q->offset);
+    }
+    for (int i = 0; i < q->n; i++) pitem_free(&q->items[i]);
+    free(q->items);
+    free(q->pq_item);
+    free(q);
+}
+
+void plex_cast_play(const PlexCastMedia *m, int serial) {
+    if (!plexcast_req_valid(serial)) return;
+    int si = cast_srv(m);
+    if (si < 0) { plexcast_play_reply(serial, false, T("Plex: unknown server")); return; }
+    CastQ *q = xcalloc(1, sizeof *q);
+    q->serial = serial;
+    q->media = *m;
+    q->offset = m->offset;
+    snprintf(q->key, sizeof q->key, "%s", m->key);
+    /* playQueue gives the whole queue (next episode etc.); otherwise only the item */
+    char path[700];
+    if (!strncmp(m->container, "/playQueues/", 12)) {
+        snprintf(q->container, sizeof q->container, "%s", m->container);
+        char base[320];
+        snprintf(base, sizeof base, "%s", m->container);
+        char *qq = strchr(base, '?');
+        if (qq) *qq = 0;
+        snprintf(path, sizeof path, "%s?own=1&window=200&includeChapters=0", base);
+    } else snprintf(path, sizeof path, "%s", m->key);
+    if (path[0] != '/' || path[1] == '/') { /* never a URL from the controller */
+        free(q);
+        plexcast_play_reply(serial, false, T("Plex: could not load what the app sent"));
+        return;
+    }
+    app_toast("%s", T("Plex: playing from your phone…"));
+    if (!srv_get(si, path, cast_cb, q)) {
+        free(q);
+        plexcast_play_reply(serial, false, T("Plex: could not load what the app sent"));
+    }
+}
+
+int plex_cast_snapshot(PlexCastSrv *out, int max, char *account_token, size_t account_n) {
+    srv_load();
+    int n = 0;
+    for (int i = 0; i < nS && n < max; i++) {
+        if (!S[i].enabled || !S[i].uri[0] || !S[i].id[0]) continue;
+        PlexCastSrv *d = &out[n++];
+        memset(d, 0, sizeof *d);
+        snprintf(d->id, sizeof d->id, "%s", S[i].id);
+        snprintf(d->name, sizeof d->name, "%s", S[i].name);
+        snprintf(d->uri, sizeof d->uri, "%s", S[i].uri);
+        snprintf(d->token, sizeof d->token, "%s", S[i].token);
+        d->owned = S[i].owned;
+    }
+    snprintf(account_token, account_n, "%s", cfg_get("plex_token", ""));
+    return n;
 }
 
 /* ================= serverfund ================= */
@@ -2605,6 +2808,7 @@ static void open_item(PItem *it) {
 /* sign out: the login, the servers (with their tokens), what is shown on the home screen and the leftovers in memory and /tmp */
 void plex_forget(void) {
     plex_gen++; /* replies from before the sign-out are ignored */
+    plexcast_forget();
     psub_clear();
     memset(surround_memo, 0, sizeof surround_memo); /* the server addresses */
     surround_memo_n = 0;
@@ -3435,6 +3639,8 @@ static const char *const plexsub_o[] = {"plex", "player", "off", NULL}, *const p
 static void act_plex_logout(void) { app_ask_signout("Plex", plex_forget); }
 static const char *plex_signed_out(void) { return *cfg_get("plex_token", "") ? NULL : ITEM_HIDDEN; }
 static const Item plex_items[] = {
+    {N_("Plex cast"), IT_TOGGLE, "plexcast_enabled", "1", set_onoff, .changed = plexcast_apply,
+     .help = N_("NotaTV appears in the cast list in the Plex app and app.plex.tv when you are signed in to Plex here")},
     {N_("Plex subtitles"), IT_CYCLE, "plex_subs", "plex", plexsub_o, plexsub_l,
      .help = N_("Follow Plex: the subtitle track chosen in Plex, otherwise none. Language setting: the player picks by Subtitle language under Language and subtitles. Off: never")},
     {N_("Home screen (Plex and Jellyfin)"), IT_CYCLE, "plex_home_style", "hero", plexst_o, plexst_l, .help = N_("Hero: a featured title at the top. Focus: background and info follow the selected title")},
@@ -3449,6 +3655,7 @@ static void plex_row_open(const HomeItem *it, int idx) { (void)idx; if (it->key)
 static void plex_app_apply(void) {
     plex_client_id(); /* made here on the main thread, never first from a worker */
     srv_load();       /* Channels asks for the servers without Plex having been opened */
+    plexcast_apply();
 }
 /* ---------- the whole library for Channels (LibraryIface, runs in a job) ---------- */
 static cJSON *lib_get(const PSrv *sv, const char *path) {
@@ -3530,7 +3737,7 @@ static const LibraryIface plex_lib_iface = {plex_signed_in, plex_library};
 const NotaApp nota_app = {
     NOTA_API, "plex", "Plex", N_("Movies and shows from your Plex server"), APP_VERSION, 20, 0,
     ICON_PLEX, {40, 40, 44, 255}, {22, 22, 26, 255}, {229, 160, 13, 255},
-    .open = plex_screen, .init = plex_app_apply, .apply = plex_app_apply, .forget = plex_forget,
+    .open = plex_screen, .init = plex_app_apply, .tick = plexcast_tick, .apply = plex_app_apply, .forget = plex_forget,
     .settings = plex_items, .n_settings = sizeof plex_items / sizeof plex_items[0],
     .row_title = N_("Continue watching"), .shelf_label = N_("CONTINUE IN PLEX"),
     .row = plex_ondeck, .row_refresh = plex_refresh_ondeck, .row_open = plex_row_open,

@@ -392,3 +392,48 @@ msgstr "Det vises, når serveren ikke svarer"
 
 msgid "You get a message and Try again, not an empty list"
 msgstr "Du får en besked og Prøv igen, ikke en tom liste"
+
+msgid "Plex cast"
+msgstr "Plex-cast"
+
+msgid "NotaTV appears in the cast list in the Plex app and app.plex.tv when you are signed in to Plex here"
+msgstr "NotaTV vises i cast-listen i Plex-appen og app.plex.tv, når du er logget ind på Plex her"
+
+msgid "Plex: playing from your phone…"
+msgstr "Plex: afspiller fra din telefon …"
+
+msgid "Plex: unknown server"
+msgstr "Plex: ukendt server"
+
+msgid "Plex: could not load what the app sent"
+msgstr "Plex: kunne ikke hente det, appen sendte"
+
+msgid "Plex: sign in again"
+msgstr "Plex: log ind igen"
+
+msgid "Nothing is playing"
+msgstr "Intet afspiller"
+
+msgid "Not supported"
+msgstr "Ikke understøttet"
+
+msgid "Command timed out"
+msgstr "Kommandoen svarede ikke i tide"
+
+msgid "Replaced"
+msgstr "Erstattet"
+
+msgid "Stopped"
+msgstr "Stoppet"
+
+msgid "Plex cast is back in the Plex app and app.plex.tv"
+msgstr "Plex cast er tilbage i Plex-appen og app.plex.tv"
+
+msgid "Play and control playback from your phone or app.plex.tv"
+msgstr "Afspil og styr afspilningen fra din telefon eller app.plex.tv"
+
+msgid "No port is opened on the box"
+msgstr "Der åbnes ingen port på boksen"
+
+msgid "Only from your own Plex account"
+msgstr "Kun fra din egen Plex-konto"

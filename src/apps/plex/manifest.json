@@ -1,6 +1,6 @@
 {
   "id": "plex",
-  "version": "1.0.18",
+  "version": "1.0.19",
   "api": 2,
   "name": "Plex",
   "desc": "Movies and shows from your Plex server",
@@ -11,9 +11,11 @@
   "order": 20,
   "default": true,
   "changes": {
-    "summary": "A server that does not answer is shown",
+    "summary": "Plex cast is back in the Plex app and app.plex.tv",
     "points": [
-      "You get a message and Try again, not an empty list"
+      "Play and control playback from your phone or app.plex.tv",
+      "No port is opened on the box",
+      "Only from your own Plex account"
     ]
   }
 }
