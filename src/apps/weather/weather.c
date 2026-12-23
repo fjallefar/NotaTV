@@ -38,11 +38,6 @@ static int wx_gen; /* increased when the town changes: an answer for the old tow
 static double jarr(cJSON *o, const char *k, int i) { cJSON *v = cJSON_GetArrayItem(cJSON_GetObjectItem(o, k), i); return cJSON_IsNumber(v) ? v->valuedouble : 0; }
 static const char *jarrs(cJSON *o, const char *k, int i) { cJSON *v = cJSON_GetArrayItem(cJSON_GetObjectItem(o, k), i); return cJSON_IsString(v) ? v->valuestring : ""; }
 
-static const char *lang2(void) {
-    const char *l = cfg_get("lang", "en");
-    return strlen(l) >= 2 ? l : "en";
-}
-
 /* the WMO weather code as a short text */
 static const char *wx_text(int c) {
     if (c == 0) return T("Clear");
@@ -152,8 +147,8 @@ static void fetch_work(void *arg) {
 
 static void fetch_done(void *arg) {
     FetchJob *j = arg;
-    fetching = false;
-    if (j->gen == wx_gen) {
+    if (j->gen == wx_gen) { /* (an older one: the new town's is on its way) */
+        fetching = false;
         if (j->geo_ok) {
             char b[48];
             snprintf(b, sizeof b, "%.4f", j->glat);
@@ -193,7 +188,7 @@ static void wx_fetch(void) {
         j->geo = true;
         tz_town(j->geo_q, sizeof j->geo_q);
     }
-    snprintf(j->lang, sizeof j->lang, "%.2s", lang2());
+    snprintf(j->lang, sizeof j->lang, "%.2s", i18n_lang());
     fetching = true;
     job_submit(fetch_work, fetch_done, j);
 }
@@ -205,17 +200,21 @@ static void wx_tick(void) {
 /* ---------- choosing the town ---------- */
 typedef struct {
     char q[96], lang[8];
-    int n;
+    int n, gen;
+    bool failed;       /* no answer (not the same as "no such town") */
+    Screen *from;      /* the screen that asked: the answer is not put on top of another one */
     char name[8][128], label[8][200];
     double lat[8], lon[8];
 } SearchJob;
 static SearchJob *search_res;
+static int search_gen; /* only the newest search counts */
 
 static void search_work(void *arg) {
     SearchJob *s = arg;
     char *q = url_encode(s->q);
     char *url = str_printf("https://geocoding-api.open-meteo.com/v1/search?name=%s&count=8&language=%s&format=json", q, s->lang);
     cJSON *g = get_json(url), *r;
+    s->failed = !g;
     cJSON_ArrayForEach(r, cJSON_GetObjectItem(g, "results")) {
         if (s->n >= 8) break;
         const char *n = cJSON_GetStringValue(cJSON_GetObjectItem(r, "name")),
@@ -252,8 +251,10 @@ static void town_chosen(void *ud, int idx) {
 }
 static void search_done(void *arg) {
     SearchJob *s = arg;
+    if (s->gen != search_gen || app_top() != s->from) { free(s); return; }
     if (!s->n) {
-        app_toast(T("No town called \"%s\" was found"), s->q);
+        if (s->failed) app_toast("%s", T("The weather service did not answer - try again"));
+        else app_toast(T("No town called \"%s\" was found"), s->q);
         free(s);
         return;
     }
@@ -270,7 +271,9 @@ static void town_typed(void *ud, const char *text) {
     if (*t) {
         SearchJob *s = xcalloc(1, sizeof *s);
         snprintf(s->q, sizeof s->q, "%s", t);
-        snprintf(s->lang, sizeof s->lang, "%.2s", lang2());
+        snprintf(s->lang, sizeof s->lang, "%.2s", i18n_lang());
+        s->gen = ++search_gen;
+        s->from = app_top();
         job_submit(search_work, search_done, s);
     }
     free(t);
@@ -463,6 +466,7 @@ static void wx_draw(Screen *s) {
         draw_wx_icon(d->code, true, dx + 170, y + 30, 46);
         if (d->rain >= 0.1f) {
             snprintf(b, sizeof b, "%.1f mm", d->rain);
+            num_text(b);
             text_draw(F_REG, 20, dx + 210, y + 17, RAIN_C, AL_LEFT, b);
         }
         fmt_temp(d->tmin, f, sizeof f);
@@ -598,6 +602,7 @@ static void weather_init(void) {
 static void weather_forget(void) {
     wx_gen++;
     fetching = false;
+    search_gen++;
     memset(&W, 0, sizeof W);
     next_fetch = 0;
     cfg_set("wx_lat", "");

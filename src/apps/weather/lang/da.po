@@ -156,3 +156,6 @@ msgstr "Overskrifter i samme skrift som på forsiden"
 
 msgid "More air on the page"
 msgstr "Mere luft på siden"
+
+msgid "The weather service did not answer - try again"
+msgstr "Vejrtjenesten svarede ikke - prøv igen"
