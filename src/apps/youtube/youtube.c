@@ -32,6 +32,7 @@ typedef struct Yt {
     int side_map[16]; /* menupunkt -> M_* */
     int cfg_seen;
     char prof[128]; /* active account when the page was shown */
+    bool forgot;    /* signed out meanwhile: the page is built again */
     char chan_id[64], chan_name[128]; /* channel mode (empty = regular YouTube) */
     YRow chans;   /* channel suggestions at the top of search results */
     bool has_chans;
@@ -69,10 +70,16 @@ static bool logged_in(void) {
     return cookie_file(ck, sizeof ck);
 }
 
-typedef struct { char *query; Video *v; int n; int token, seq; YRow *row; char cookies[512]; int count; bool channels; int gen; } SearchJob;
+typedef struct SearchJob {
+    char *query; Video *v; int n; int token, seq; YRow *row; char cookies[512]; int count; bool channels; int gen;
+    struct SearchJob *next;
+    SDL_AtomicInt dead; /* its page has moved on: not started, if it still waits in the queue */
+} SearchJob;
+static SearchJob *searches; /* on their way (main thread) */
 
 static void search_work(void *arg) {
     SearchJob *j = arg;
+    if (SDL_GetAtomicInt(&j->dead)) return;
     /* ":ytrec", ":ytwatchlater" and URLs (feeds) are used directly, everything else is a search */
     bool direct = j->query[0] == ':' || !strncmp(j->query, "http", 4);
     char *spec = direct ? str_dup(j->query) : str_printf("ytsearch%d:%s", j->count, j->query);
@@ -162,6 +169,10 @@ static Prefetch *pf_entry(const char *id) { /* also failed (tried again after a 
     for (int i = 0; i < 24; i++)
         if (pf[i].id[0] && !strcmp(pf[i].id, id) && pf[i].q == yt_quality() && app_time() - pf[i].t < (pf[i].video ? 3 * 3600 : 60)) return &pf[i];
     return NULL;
+}
+static void pf_drop(const char *id) { /* NULL = all */
+    for (int i = 0; i < 24; i++)
+        if (!id || !strcmp(pf[i].id, id)) { free(pf[i].video); free(pf[i].audio); memset(&pf[i], 0, sizeof pf[i]); }
 }
 static Prefetch *pf_find(const char *id) {
     Prefetch *p = pf_entry(id);
@@ -312,7 +323,33 @@ static void subs_load(void) {
 }
 
 /* one feed per channel is fetched in parallel in the image queue and merged by publish time */
-typedef struct { YRow *row; int seq, token, pending; Video *v; int n, cap; int gen; } RssAgg;
+typedef struct { YRow *row; int seq, token, pending; Video *v; int n, cap; int gen; unsigned key; } RssAgg;
+static RssAgg *rss_run; /* the newest one on its way */
+/* the last list, kept for 10 minutes: Back to the front page does not ask every channel again */
+static struct { Video *v; int n, gen; unsigned key; double t; } feed;
+static unsigned subs_key(void) { /* which channels a list is made of */
+    unsigned h = 5381;
+    for (int i = 0; i < n_subs; i++) for (const char *c = subs[i].id; *c; c++) h = h * 33 + (unsigned char)*c;
+    return h;
+}
+static Video video_copy(const Video *s) {
+    Video v = *s;
+    v.id = str_dup(s->id); v.title = str_dup(s->title); v.channel = str_dup(s->channel);
+    v.channel_id = str_dup(s->channel_id); v.thumb = str_dup(s->thumb);
+    return v;
+}
+static void feed_clear(void) {
+    free_videos(feed.v, feed.n);
+    memset(&feed, 0, sizeof feed);
+}
+static void feed_show(YRow *row) {
+    free_videos(row->v, row->n);
+    row->v = xcalloc(feed.n + 1, sizeof(Video));
+    for (int i = 0; i < feed.n; i++) row->v[i] = video_copy(&feed.v[i]);
+    row->n = feed.n;
+    row->loading = false;
+    row->failed = false;
+}
 typedef struct { RssAgg *agg; char id[64], name[128]; Video *v; int n; } RssJob;
 
 static char *xml_between(const char *s, const char *end, const char *a, const char *b) {
@@ -384,17 +421,23 @@ static void rss_done(void *arg) {
     free(j->v);
     free(j);
     if (--g->pending > 0) return;
+    if (rss_run == g) rss_run = NULL;
     if (g->gen != yt_gen) { free_videos(g->v, g->n); free(g); return; } /* signed out: the list is not kept */
-    qsort(g->v, g->n, sizeof(Video), by_published);
+    if (g->n > 1) qsort(g->v, g->n, sizeof(Video), by_published);
     int keep = g->n > 60 ? 60 : g->n;
-    if (g->token && g->token == row_token(g->row) && g->seq == g->row->seq) {
-        free_videos(g->row->v, g->row->n);
-        g->row->v = g->v;
-        g->row->n = keep;
-        g->row->loading = false;
-        g->row->failed = keep == 0;
+    if (keep) {
         for (int i = keep; i < g->n; i++) { free(g->v[i].id); free(g->v[i].title); free(g->v[i].channel); free(g->v[i].channel_id); }
-    } else free_videos(g->v, g->n);
+        feed_clear();
+        feed.v = g->v;
+        feed.n = keep;
+        feed.gen = g->gen;
+        feed.key = g->key;
+        feed.t = app_time();
+    } else free(g->v);
+    if (g->token && g->token == row_token(g->row) && g->seq == g->row->seq) {
+        if (keep) feed_show(g->row);
+        else { g->row->loading = false; g->row->failed = true; }
+    }
     free(g);
 }
 
@@ -402,7 +445,16 @@ static void rss_load(YRow *row) {
     row->loading = true;
     row->failed = false;
     if (n_subs == 0) { row->loading = false; row->failed = true; return; }
-    RssAgg *g = xcalloc(1, sizeof *g);
+    unsigned key = subs_key();
+    if (feed.n && feed.gen == yt_gen && feed.key == key && app_time() - feed.t < 600) { feed_show(row); return; }
+    if (rss_run && rss_run->gen == yt_gen && rss_run->key == key) { /* already on its way: it lands here instead */
+        rss_run->row = row;
+        rss_run->seq = ++row->seq;
+        rss_run->token = row_token(row);
+        return;
+    }
+    RssAgg *g = rss_run = xcalloc(1, sizeof *g);
+    g->key = key;
     g->row = row;
     g->seq = ++row->seq;
     g->token = row_token(row);
@@ -419,6 +471,7 @@ static void rss_load(YRow *row) {
 
 static void search_done(void *arg) {
     SearchJob *j = arg;
+    for (SearchJob **p = &searches; *p; p = &(*p)->next) if (*p == j) { *p = j->next; break; }
     if (j->gen != yt_gen) { /* signed out: the list is not kept */
         free_videos(j->v, j->n);
         free(j->query);
@@ -449,6 +502,8 @@ static void row_load(YRow *row, int count) {
     j->gen = yt_gen;
     j->channels = strstr(row->query, "&sp=EgIQAg") != NULL;
     if (!cookie_file(j->cookies, sizeof j->cookies)) j->cookies[0] = 0;
+    j->next = searches;
+    searches = j;
     job_submit_q(JQ_SLOW, search_work, search_done, j);
 }
 
@@ -483,8 +538,13 @@ static void hist_add(Yt *y, const char *q) {
     hist_load(y);
 }
 
+static void searches_drop(const YRow *row) {
+    for (SearchJob *j = searches; j; j = j->next) if (j->row == row) SDL_SetAtomicInt(&j->dead, 1);
+}
+
 static void clear_rows(Yt *y) {
     for (int i = 0; i < 8; i++) {
+        searches_drop(&y->rows[i]);
         free_videos(y->rows[i].v, y->rows[i].n);
         free(y->rows[i].title);
         free(y->rows[i].query);
@@ -536,6 +596,7 @@ static void show_home(Yt *y) {
 }
 
 static void clear_chans(Yt *y) {
+    searches_drop(&y->chans);
     free_videos(y->chans.v, y->chans.n);
     free(y->chans.title);
     free(y->chans.query);
@@ -680,7 +741,8 @@ static void yt_resume(Screen *s) {
     Yt *y = s->st;
     /* the account may have been switched on the login page */
     const char *p = cfg_get("yt_profile", "");
-    if (strcmp(y->prof, p)) {
+    if (y->forgot || strcmp(y->prof, p)) {
+        y->forgot = false;
         snprintf(y->prof, sizeof y->prof, "%s", p);
         build_side(y);
         show_home(y);
@@ -761,7 +823,7 @@ static void yt_update(Screen *s, float dt) {
                          fv ? pf_id(video_at(y, y->row, y->col - 1)) : NULL, fv ? pf_id(video_at(y, y->row + 1, y->col)) : NULL};
     pf_consider(ids, 4);
     if (y->wait_id[0]) {
-        if (!fv || strcmp(fv->id, y->wait_id)) y->wait_id[0] = 0; /* focus moved: cancel */
+        if (app_top() != s || !fv || strcmp(fv->id, y->wait_id)) y->wait_id[0] = 0; /* focus moved, or something opened over it: cancel */
         else if (pf_find(fv->id) || strcmp(pf_busy_id, fv->id) || app_time() - y->wait_t > 25) {
             y->wait_id[0] = 0;
             yt_play(fv);
@@ -798,7 +860,7 @@ static void yt_update(Screen *s, float dt) {
 }
 
 static void fmt_views(double v, char *b, size_t n) {
-    if (v >= 1e6) snprintf(b, n, T("%.1fM views"), v / 1e6);
+    if (v >= 1e6) { snprintf(b, n, T("%.1fM views"), v / 1e6); num_text(b); }
     else if (v >= 1e3) snprintf(b, n, T("%.0fK views"), v / 1e3);
     else if (v > 0) snprintf(b, n, T("%.0f views"), v);
     else b[0] = 0;
@@ -841,7 +903,7 @@ static void draw_channel_tile(Video *c, float x, float y, bool f) {
     text_draw_clip(F_SEMI, 22, cx, y + 196, 210, f ? C_TEXT : C_TEXT2, AL_CENTER, c->title);
     if (c->views > 0) {
         char subs_s[48];
-        if (c->views >= 1e6) snprintf(subs_s, sizeof subs_s, T("%.1fM subscribers"), c->views / 1e6);
+        if (c->views >= 1e6) { snprintf(subs_s, sizeof subs_s, T("%.1fM subscribers"), c->views / 1e6); num_text(subs_s); }
         else if (c->views >= 1e3) snprintf(subs_s, sizeof subs_s, T("%.0fK subscribers"), c->views / 1e3);
         else snprintf(subs_s, sizeof subs_s, T("%.0f subscribers"), c->views);
         text_draw_clip(F_REG, 18, cx, y + 226, 210, C_TEXT3, AL_CENTER, subs_s);
@@ -868,7 +930,7 @@ static void yt_draw(Screen *s) {
     if (y->page == PAGE_GRID && y->n_rows) {
         YRow *r = &y->rows[0];
         float top = 70 - y->sy;
-        text_draw(F_TITLE, 44, x0, top, C_TEXT, AL_LEFT, r->title);
+        text_draw_clip(F_TITLE, 44, x0, top, UI_W - x0 - 220, C_TEXT, AL_LEFT, r->title);
         if (y->has_chans && (y->chans.n || y->chans.loading)) {
             float cy = top + 80;
             text_draw(F_SEMI, 28, x0, cy, y->row < 0 && content_focus ? C_TEXT : C_TEXT2, AL_LEFT, T("Channels"));
@@ -912,7 +974,7 @@ static void yt_draw(Screen *s) {
         }
         for (int r = 0; r < y->n_rows; r++) {
             YRow *row = &y->rows[r];
-            text_draw(F_SEMI, 30, x0, ry, r == y->row && content_focus ? C_TEXT : C_TEXT2, AL_LEFT, row->title);
+            text_draw_clip(F_SEMI, 30, x0, ry, UI_W - x0 - 80, r == y->row && content_focus ? C_TEXT : C_TEXT2, AL_LEFT, row->title);
             float iy = ry + 56;
             if (row->loading && row->n == 0) draw_spinner(x0 + 100, iy + 110, 24, C_TEXT2);
             else if (row->failed) text_draw(F_REG, 24, x0, iy + 90, C_TEXT3, AL_LEFT, T("No results (or no connection to YouTube)"));
@@ -1031,7 +1093,14 @@ static void yt_offer_again(const Video *v) {
     player_set_again("youtube", yt_again, 0);
 }
 
-static bool yt_play_at(Video *v, double start) {
+static bool yt_play_copy(Video *v, double start);
+static bool yt_play_at(Video *v, double start) { /* a copy: the row it comes from can be replaced while it plays */
+    Video c = video_copy(v);
+    bool end = yt_play_copy(&c, start);
+    video_clear(&c);
+    return end;
+}
+static bool yt_play_copy(Video *v, double start) {
     watched_add(v);
     char url[128];
     snprintf(url, sizeof url, "https://www.youtube.com/watch?v=%s", v->id);
@@ -1055,6 +1124,7 @@ static bool yt_play_at(Video *v, double start) {
                            subs ? subl : NULL, subs ? ckopt : NULL, NULL};
     /* fast path: direct URLs found while the video was in focus (without subtitles) */
     Prefetch *p = v->is_live ? NULL : pf_find(v->id);
+    char *vurl = p ? str_dup(p->video) : NULL; /* the slot can be used for another video meanwhile */
     char *afile = p && p->audio ? str_printf("--audio-file=%s", p->audio) : NULL;
     const char *fast[] = {"--ytdl=no", castopt, afile, NULL};
     char thumb[160], vw[64], sub[256];
@@ -1064,7 +1134,7 @@ static bool yt_play_at(Video *v, double start) {
     char qnow[16];
     snprintf(qnow, sizeof qnow, "%dp", yt_quality());
     PlayRequest rq = {0};
-    rq.url = p ? p->video : url;
+    rq.url = vurl ? vurl : url;
     rq.title = v->title;
     rq.subtitle = sub;
     rq.poster = thumb;
@@ -1084,7 +1154,7 @@ static bool yt_play_at(Video *v, double start) {
     PlayResult res = player_run(&rq);
     int act = acts ? player_action() : 0;
     if (p && res.exit_code != 0 && res.dur <= 0 && !res.quality[0] && !res.goto_channel && !act) { /* the URLs had expired */
-        p->id[0] = 0;
+        pf_drop(v->id);
         rq.url = url;
         rq.extra = extra;
         if (acts) player_set_actions(1, yt_action_label, yt_action, NULL);
@@ -1096,11 +1166,12 @@ static bool yt_play_at(Video *v, double start) {
     free(castopt);
     free(ckopt);
     free(afile);
+    free(vurl);
     if (res.quality[0]) { /* new quality: start again at the same spot (without prefetch) */
         cfg_set_int("yt_quality", atoi(res.quality));
-        if (p) p->id[0] = 0;
+        pf_drop(v->id);
         app_toast(T("Quality: %s"), res.quality);
-        return yt_play_at(v, res.pos);
+        return yt_play_copy(v, res.pos);
     }
     if (res.goto_channel && v->channel_id) app_push(channel_screen(v->channel_id, v->channel ? v->channel : ""));
     if (act == 1) {
@@ -1257,7 +1328,7 @@ static Screen *channel_screen(const char *id, const char *name) {
 
 /* ================= Info page (description, channel, subscribe, comments) ================= */
 typedef struct { char *author, *text; int likes; } Comment;
-typedef struct {
+typedef struct Info {
     Video v;
     char *desc, *date;
     long likes;
@@ -1266,14 +1337,27 @@ typedef struct {
     int n_c, sel, cscroll;
     int token;
     double resume; /* opened from the player menu: Play goes on from here */
+    struct Info *next_open;
 } Info;
 static void info_set_resume(Screen *s, double t) { ((Info *)s->st)->resume = t; }
 static int info_token;
+static Info *open_infos; /* a second one can be opened from the player of the first */
+static Info *info_find(int token) {
+    Info *in = open_infos;
+    while (in && in->token != token) in = in->next_open;
+    return in;
+}
 
-typedef struct { int token; char id[16]; char cookies[512]; bool comments; char *out; int gen; } InfoJob;
+typedef struct InfoJob {
+    int token; char id[16]; char cookies[512]; bool comments; char *out; int gen;
+    struct InfoJob *next;
+    SDL_AtomicInt dead; /* the page has closed: not started, if it still waits in the queue */
+} InfoJob;
+static InfoJob *info_jobs; /* on their way (main thread) */
 
 static void info_work(void *arg) {
     InfoJob *j = arg;
+    if (SDL_GetAtomicInt(&j->dead)) return;
     char *url = str_printf("https://www.youtube.com/watch?v=%s", j->id);
     const char *argv[16];
     int n = 0;
@@ -1285,13 +1369,12 @@ static void info_work(void *arg) {
     free(url);
 }
 
-static Info *live_info;
-
 static void info_done(void *arg) {
     InfoJob *j = arg;
-    Info *in = live_info;
+    for (InfoJob **p = &info_jobs; *p; p = &(*p)->next) if (*p == j) { *p = j->next; break; }
+    Info *in = info_find(j->token);
     if (j->gen != yt_gen) { free(j->out); free(j); return; } /* signed out */
-    if (in && j->token == in->token) {
+    if (in) {
         cJSON *root = cJSON_Parse(j->out);
         if (!j->comments) {
             in->details_loading = false;
@@ -1350,10 +1433,10 @@ static void quick_work(void *arg) {
 static void quick_done(void *arg) {
     QuickJob *j = arg;
     if (j->gen != yt_gen) { free(j->out); free(j); return; } /* signed out */
-    Info *in = live_info;
+    Info *in = info_find(j->token);
     cJSON *root = j->out ? cJSON_Parse(j->out) : NULL;
     cJSON *vd = cJSON_GetObjectItem(root, "videoDetails");
-    if (in && j->token == in->token && in->details_loading && cJSON_IsObject(vd)) {
+    if (in && in->details_loading && cJSON_IsObject(vd)) {
         cJSON *mf = cJSON_GetObjectItem(cJSON_GetObjectItem(root, "microformat"), "playerMicroformatRenderer");
         cJSON *d = cJSON_GetObjectItem(vd, "shortDescription"), *vc = cJSON_GetObjectItem(vd, "viewCount");
         cJSON *ls = cJSON_GetObjectItem(vd, "lengthSeconds"), *au = cJSON_GetObjectItem(vd, "author");
@@ -1388,6 +1471,8 @@ static void info_fetch(Info *in, bool comments) {
     j->comments = comments;
     snprintf(j->id, sizeof j->id, "%s", in->v.id);
     if (!cookie_file(j->cookies, sizeof j->cookies)) j->cookies[0] = 0;
+    j->next = info_jobs;
+    info_jobs = j;
     job_submit_q(JQ_SLOW, info_work, info_done, j);
 }
 
@@ -1395,15 +1480,17 @@ enum { IB_PLAY, IB_CHANNEL, IB_SUB, IB_COMMENTS, IB_COUNT };
 
 static void info_enter(Screen *s) {
     Info *in = s->st;
-    live_info = in;
     in->token = ++info_token;
+    in->next_open = open_infos;
+    open_infos = in;
     in->details_loading = true;
     info_fetch(in, false);
 }
 
 static void info_destroy(Screen *s) {
     Info *in = s->st;
-    if (live_info == in) live_info = NULL;
+    for (Info **p = &open_infos; *p; p = &(*p)->next_open) if (*p == in) { *p = in->next_open; break; }
+    for (InfoJob *j = info_jobs; j; j = j->next) if (j->token == in->token) SDL_SetAtomicInt(&j->dead, 1);
     free(in->v.id); free(in->v.title); free(in->v.channel); free(in->v.channel_id);
     free(in->desc); free(in->date);
     for (int i = 0; i < in->n_c; i++) { free(in->c[i].author); free(in->c[i].text); }
@@ -1616,10 +1703,15 @@ static void login_draw(Screen *s) {
     /* right: QR + instructions */
     float qx = 1000, qy = 200;
     fill_rrect(qx - 30, qy - 30, 830, 760, 28, C_SURFACE);
-    const char *ip = app_ip();
-    char url[128];
-    snprintf(url, sizeof url, "http://%s/#youtube", ip[0] ? ip : "notatv");
-    draw_qr(url, qx, qy, 300);
+    /* with the key: the phone may only send a login encrypted (an older NotaTV has no such address: the page alone) */
+    char url[160] = "";
+    if (phone_page_url) phone_page_url(url, sizeof url, "youtube");
+    else if (app_ip()[0]) snprintf(url, sizeof url, "http://%s/#youtube", app_ip());
+    if (url[0]) draw_qr(url, qx, qy, 300);
+    else {
+        fill_rrect(qx, qy, 300, 300, 16, C_SURFACE2);
+        text_draw_wrap(F_REG, 22, qx + 24, qy + 80, 252, 5, 32, C_TEXT2, T("Turn on the phone page first (Settings → Network → Phone page)."));
+    }
     float tx = qx + 340;
     text_draw(F_SEMI, 28, tx, qy, C_TEXT, AL_LEFT, T("Add account"));
     static const char *steps[] = {
@@ -1631,9 +1723,9 @@ static void login_draw(Screen *s) {
         N_("    name and choose the file"),
     };
     for (int i = 0; i < 6; i++) text_draw(F_REG, 22, tx, qy + 56 + i * 38, C_TEXT2, AL_LEFT, T(steps[i]));
-    text_draw(F_REG, 22, qx, qy + 340, C_TEXT3, AL_LEFT, T("Or open this address in a browser on the same network:"));
-    text_draw(F_SEMI, 30, qx, qy + 380, C_TEXT, AL_LEFT, url);
-    text_draw_wrap(F_REG, 22, qx, qy + 450, 770, 4, 32, C_TEXT3,
+    text_draw_wrap(F_REG, 22, qx, qy + 340, 770, 2, 32, C_TEXT3,
+                   T("The file must be on the phone you scan with. The login is sent encrypted, and you approve it here on the TV."));
+    text_draw_wrap(F_REG, 22, qx, qy + 440, 770, 4, 32, C_TEXT3,
                    T("Google does not allow direct login in third-party apps, so cookies from your browser are used. Cookies expire after a while - then just repeat the steps. The TV switches to the account automatically once it has been added."));
 }
 
@@ -1649,20 +1741,40 @@ void youtube_forget_all(void) {
         wipe_file(p);
     }
     cfg_set("yt_profile", "");
+    n_subs = 0;
+    pf_drop(NULL);
+    feed_clear();
+    video_clear(&again_v);
+    memset(&again_v, 0, sizeof again_v);
+    for (Yt *y = yt_open; y; y = y->next_open) { /* the open pages: built again without the account */
+        clear_rows(y);
+        clear_chans(y);
+        for (int i = 0; i < y->n_hist; i++) free(y->hist[i]);
+        y->n_hist = 0;
+        y->wait_id[0] = 0;
+        y->forgot = true;
+    }
     ytcast_forget(); /* no cast device stays approved */
     wipe_session_traces();
 }
 
+static char remove_name[256]; /* the one asked about: the list can change while the question is open */
 static void remove_cb(void *ud, bool yes) {
     Login *l = ud;
-    if (!yes || l->sel >= l->n) return;
+    if (!yes || !remove_name[0]) return;
     char path[600];
-    snprintf(path, sizeof path, "%s/youtube/%s.cookies", data_dir(), l->names[l->sel]);
+    snprintf(path, sizeof path, "%s/youtube/%s.cookies", data_dir(), remove_name);
     wipe_file(path);
-    if (!strcmp(cfg_get("yt_profile", ""), l->names[l->sel])) cfg_set("yt_profile", "");
-    if (l->n <= 1) youtube_forget_all(); /* the last account: its subscriptions and history go too */
-    app_toast(T("Account removed"));
+    /* and the copy the player got (mediarun: other characters than these become _) */
+    int at = snprintf(path, sizeof path, "%s/media/cookies-", data_dir());
+    snprintf(path + at, sizeof path - at, "%s.cookies", remove_name);
+    for (char *c = path + at; *c; c++)
+        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '-')) *c = '_';
+    wipe_file(path);
+    if (!strcmp(cfg_get("yt_profile", ""), remove_name)) cfg_set("yt_profile", "");
     login_scan(l);
+    if (!l->n) youtube_forget_all(); /* the last account: its subscriptions and history go too */
+    app_toast(T("Account removed"));
 }
 
 static bool login_input(Screen *s, const InputEvent *ev) {
@@ -1683,6 +1795,7 @@ static bool login_input(Screen *s, const InputEvent *ev) {
         if (l->sel < l->n) {
             char msg[200];
             snprintf(msg, sizeof msg, T("The account \"%s\" will be removed from NotaTV."), l->names[l->sel]);
+            snprintf(remove_name, sizeof remove_name, "%s", l->names[l->sel]);
             confirm_open(T("Remove account?"), msg, T("Remove"), T("Cancel"), remove_cb, l);
         }
         return true;

@@ -201,8 +201,11 @@ msgstr "4. Scan QR-koden, giv kontoen et"
 msgid "    name and choose the file"
 msgstr "    navn og vælg filen"
 
-msgid "Or open this address in a browser on the same network:"
-msgstr "Eller åbn denne adresse i en browser på samme netværk:"
+msgid "The file must be on the phone you scan with. The login is sent encrypted, and you approve it here on the TV."
+msgstr "Filen skal ligge på den telefon, du scanner med. Loginet sendes krypteret, og du godkender det her på tv'et."
+
+msgid "Turn on the phone page first (Settings → Network → Phone page)."
+msgstr "Slå telefonsiden til først (Indstillinger → Netværk → Telefonside)."
 
 msgid "Google does not allow direct login in third-party apps, so cookies from your browser are used. Cookies expire after a while - then just repeat the steps. The TV switches to the account automatically once it has been added."
 msgstr "Google tillader ikke direkte login i tredjepartsapps, derfor bruges cookies fra din browser. Cookies udløber efter noget tid - så gentager du bare trinene. TV'et skifter automatisk til kontoen, når den er tilføjet."

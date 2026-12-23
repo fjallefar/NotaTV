@@ -244,6 +244,7 @@ static void set_playlist(cJSON *a, bool replace_current) { /* mu locked */
 
 static void handle(const char *cmd, cJSON *a) {
     SDL_LockMutex(mu);
+    if (!Y.token[0]) { SDL_UnlockMutex(mu); return; } /* signed out: this connection is on its way out */
     if (!strcmp(cmd, "c")) {
     } else if (!strcmp(cmd, "remoteConnected")) {
         snprintf(Y.remote, sizeof Y.remote, "%s", *jget(a, "name") ? jget(a, "name") : T("A phone"));
@@ -332,7 +333,10 @@ static size_t stream_write(char *p, size_t sz, size_t nm, void *ud) {
     Stream *s = ud;
     size_t n = buf_write(p, sz, nm, &s->b);
     parse_chunks(s);
-    return SDL_GetAtomicInt(&enabled) ? n : 0; /* turned off: abort */
+    SDL_LockMutex(mu);
+    bool stop = Y.rebind;
+    SDL_UnlockMutex(mu);
+    return SDL_GetAtomicInt(&enabled) && !stop ? n : 0; /* turned off or a new session: abort */
 }
 
 static int lounge_thread(void *arg) {
@@ -737,7 +741,11 @@ static int dial_thread(void *arg) {
 
 /* ---------- "Link with TV code" ---------- */
 char *ytcast_pairing_code(void) { /* blocking (background job); malloc'ed "123 456 789 012" or NULL */
-    if (!started || !ensure_screen() || (!Y.token[0] && !refresh_token())) return NULL;
+    if (!started || !ensure_screen()) return NULL;
+    SDL_LockMutex(mu);
+    bool old = !Y.token[0] || Y.token_exp - time(NULL) < 3600; /* with casting off nobody renews it */
+    SDL_UnlockMutex(mu);
+    if (old && !refresh_token()) return NULL;
     SDL_LockMutex(mu);
     char *n = enc(name), *sc = enc(screen_id), *tok = enc(Y.token);
     char *body = str_printf("access_type=permanent&app=" APP_NAME "&lounge_token=%s&screen_id=%s&screen_name=%s&device_id=%s", tok, sc, n, device_id);
@@ -760,14 +768,23 @@ char *ytcast_pairing_code(void) { /* blocking (background job); malloc'ed "123 4
 /* ---------- main thread ---------- */
 void ytcast_apply(void) { SDL_SetAtomicInt(&enabled, cfg_int("ytcast_enabled", 1) && app_on("youtube")); }
 
-/* sign out: no cast device is approved any more */
+/* sign out: no cast device is approved any more, and the box gets a new number, so phones linked to it are not either */
 void ytcast_forget(void) {
+    cfg_set("yt_screen_id", "");
     if (!mu) return;
     SDL_LockMutex(mu);
     Y.napproved = 0;
     Y.ndenied = 0;
     Y.ask = false;
     Y.asked_t = 0;
+    screen_id[0] = 0;
+    explicit_bzero(Y.token, sizeof Y.token);
+    Y.token_exp = 0;
+    Y.connected = Y.want_play = false;
+    Y.remote[0] = 0;
+    Y.nids = Y.qn = Y.nout = 0;
+    Y.cur = Y.state = -1;
+    Y.rebind = true;
     SDL_UnlockMutex(mu);
 }
 
@@ -842,9 +859,19 @@ void ytcast_tick(void) {
         confirm_open(T("YouTube cast"), msg, T("Allow"), T("Deny"), cast_allow_cb, str_dup(ask_ip));
     }
     if (announce) app_toast(T("YouTube: %s is connected"), remote);
-    (void)q;
-    (void)n; /* outside playback: only new content does anything */
+    /* outside playback: only new content does anything - unless it was stopped again right after */
+    bool want = start;
+    for (int i = 0; i < n; i++) {
+        if (q[i].cmd == Y_PLAY) start = want;
+        else if (q[i].cmd == Y_STOP) start = false;
+    }
     if (start) play_current();
+    else if (want) {
+        SDL_LockMutex(mu);
+        Y.cur = Y.state = -1;
+        send_state();
+        SDL_UnlockMutex(mu);
+    }
 }
 
 /* from the YouTube playback's rq.tick */
@@ -863,10 +890,15 @@ void ytcast_play_tick(void) {
         case Y_PAUSE: player_cmd((const char *[]){"set", "pause", "yes", NULL}); break;
         case Y_RESUME: player_cmd((const char *[]){"set", "pause", "no", NULL}); break;
         case Y_STOP:
+        {
+            bool newer = false; /* the phone has chosen something else since: that starts instead */
+            for (int k = i + 1; k < n; k++) newer = newer || q[k].cmd == Y_PLAY;
             SDL_LockMutex(mu);
-            Y.cur = -1;
+            for (int k = 0; k < Y.qn; k++) newer = newer || Y.q[k].cmd == Y_PLAY;
+            if (!newer) { Y.cur = -1; Y.want_play = false; }
             SDL_UnlockMutex(mu);
             player_cmd((const char *[]){"quit", NULL});
+        }
             break;
         case Y_SEEK:
             snprintf(a, sizeof a, "%.1f", q[i].arg);
