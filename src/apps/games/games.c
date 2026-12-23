@@ -34,6 +34,7 @@ typedef struct {
     int n;
     int running;        /* running app id on the PC (0 = none) */
     char host[64], host_name[64];
+    char last[64];      /* the last used PC (read on the main thread) */
     char pin[8], msg[160];
     pid_t pair_pid;
     bool pair_done, pair_ok;
@@ -71,8 +72,10 @@ static void *discover_job(void *arg) {
         return NULL;
     }
     g->n = 0;
+    g->msg[0] = 0;
     char *sv_line;
     for (char *line = strtok_r(out, "\n", &sv_line); line && g->n < MAXROW; line = strtok_r(NULL, "\n", &sv_line)) {
+        if (!strncmp(line, "error\t", 6)) snprintf(g->msg, sizeof g->msg, "%s", line + 6);
         if (strncmp(line, "server\t", 7) != 0) continue;
         char *p = line + 7;
         Row *r = &g->rows[g->n++];
@@ -84,7 +87,7 @@ static void *discover_job(void *arg) {
         r->id = atoi(field(&p));
     }
     /* last used PC, if mDNS did not find it */
-    const char *last = cfg_get("moon_host", "");
+    const char *last = g->last;
     bool have = false;
     for (int i = 0; i < g->n; i++) have |= !strcmp(g->rows[i].addr, last);
     if (*last && !have && g->n < MAXROW) {
@@ -154,7 +157,13 @@ static void *apps_job(void *arg) {
 static void *pair_job(void *arg) {
     Games *g = arg;
     int fd[2];
-    if (pipe2(fd, O_CLOEXEC) != 0) return NULL;
+    if (pipe2(fd, O_CLOEXEC) != 0) {
+        pthread_mutex_lock(&g->mu);
+        g->pair_ok = false;
+        g->pair_done = true;
+        pthread_mutex_unlock(&g->mu);
+        return NULL;
+    }
     pid_t pid = fork();
     if (pid == 0) {
         dup2(fd[1], 1);
@@ -182,7 +191,7 @@ static void *pair_job(void *arg) {
         pthread_mutex_unlock(&g->mu);
     }
     if (f) fclose(f);
-    waitpid(pid, NULL, 0);
+    if (pid > 0) waitpid(pid, NULL, 0);
     pthread_mutex_lock(&g->mu);
     g->pair_pid = 0;
     g->pair_ok = ok;
@@ -191,8 +200,10 @@ static void *pair_job(void *arg) {
     return NULL;
 }
 
+/* (with g->mu held: a job that is finishing reads the same fields) */
 static void start_job_q(Games *g, void *(*fn)(void *), bool quiet) {
     pthread_t t;
+    snprintf(g->last, sizeof g->last, "%s", cfg_get("moon_host", ""));
     g->busy = true;
     g->quiet = quiet;
     g->gen++;
@@ -201,25 +212,37 @@ static void start_job_q(Games *g, void *(*fn)(void *), bool quiet) {
     else g->busy = g->quiet = false;
 }
 
-static void start_job(Games *g, void *(*fn)(void *)) { start_job_q(g, fn, false); }
+static void start_job(Games *g, void *(*fn)(void *)) {
+    pthread_mutex_lock(&g->mu);
+    start_job_q(g, fn, false);
+    pthread_mutex_unlock(&g->mu);
+}
 
 static void open_apps(Games *g) {
+    cfg_set("moon_host", g->host);
+    pthread_mutex_lock(&g->mu);
     g->mode = M_APPS;
     g->sel = 0;
     g->n = 0;
-    cfg_set("moon_host", g->host);
-    start_job(g, apps_job);
+    start_job_q(g, apps_job, false);
+    pthread_mutex_unlock(&g->mu);
+}
+/* the list of PCs, searched for again */
+static void open_servers(Games *g) {
+    pthread_mutex_lock(&g->mu);
+    g->mode = M_SERVERS;
+    g->sel = 0;
+    g->scan = true;
+    start_job_q(g, discover_job, false);
+    pthread_mutex_unlock(&g->mu);
 }
 
 /* ---------- screen ---------- */
 
 static void games_enter(Screen *s) {
     Games *g = s->st;
-    g->mode = M_SERVERS;
-    g->sel = 0;
     g->scans = 0;
-    g->scan = true;
-    start_job(g, discover_job);
+    open_servers(g);
 }
 
 static void games_update(Screen *s, float dt) {
@@ -271,6 +294,7 @@ static void games_draw(Screen *s) {
         draw_topbar(T("Games"));
         text_draw(F_REG, 24, 96, 118, C_TEXT3, AL_LEFT, T("PCs with Sunshine on the network"));
         if (g->busy && !g->quiet) draw_spinner(UI_W / 2, 400, 30, C_TEXT2);
+        else if (g->n == 0 && g->msg[0]) draw_empty(T("No PC found"), tr_msg(g->msg));
         else if (g->n == 0) draw_empty(T("No PC found"), T("Searching… Start Sunshine on the PC. Its firewall must allow TCP 47984-48010 and UDP 47998-48000 (UDP 5353 makes it found faster)."));
         else {
             const char *l[MAXROW], *r[MAXROW];
@@ -306,7 +330,12 @@ static void games_draw(Screen *s) {
     pthread_mutex_unlock(&g->mu);
 }
 
+/* tvmoon says why it stopped: "error\t<text>" */
+static void stream_line(const char *line, void *ud) {
+    if (!strncmp(line, "error\t", 6)) snprintf(ud, 160, "%s", line + 6);
+}
 static void stream(Games *g, int appid) {
+    char why[160] = "";
     char id[16];
     snprintf(id, sizeof id, "%d", appid);
     char res[24], br[16], fps[8], codec[8], mode[24];
@@ -320,8 +349,10 @@ static void stream(Games *g, int appid) {
     if (mode[0]) { argv[n++] = "-m"; argv[n++] = mode; }
     if (hdr_cfg("moon_hdr", 0)) argv[n++] = "--hdr";
     argv[n] = NULL;
-    int r = moon_run(argv, NULL, NULL);
-    if (r != 0) app_toast(T("The stream stopped with an error (see /tmp/tvmoon.log)"));
+    int r = moon_run(argv, stream_line, why);
+    why[strcspn(why, "\n")] = 0;
+    if (r != 0 && why[0]) app_toast("%s", tr_msg(why));
+    else if (r != 0) app_toast(T("The stream stopped with an error (see /tmp/tvmoon.log)"));
     open_apps(g);
 }
 
@@ -339,7 +370,7 @@ static void *quit_job(void *arg) {
 static void games_menu_cb(void *ud, int idx) {
     Games *g = ud;
     if (idx < 0 || (g->busy && !g->quiet)) return;
-    if (g->mode == M_SERVERS) { g->sel = 0; g->scan = true; start_job(g, discover_job); return; }
+    if (g->mode == M_SERVERS) { open_servers(g); return; }
     if (g->running && idx == 0) { app_toast(T("Quitting the game on the PC…")); start_job(g, quit_job); return; }
     start_job(g, apps_job); /* "Refresh the list" */
 }
@@ -353,7 +384,7 @@ static bool games_input(Screen *s, const InputEvent *ev) {
             if (g->pair_pid > 0) kill(g->pair_pid, SIGKILL);
             pthread_mutex_unlock(&g->mu);
         }
-        return true;
+        return ev->a != A_HOME; /* (games_destroy ends the pairing) */
     }
     if (g->busy && !g->quiet && ev->a != A_BACK) return ev->a != A_HOME;
     switch (ev->a) {
@@ -371,7 +402,7 @@ static bool games_input(Screen *s, const InputEvent *ev) {
         }
         return true;
     case A_BACK: case A_LEFT:
-        if (g->mode == M_APPS) { g->mode = M_SERVERS; g->sel = 0; g->scan = true; start_job(g, discover_job); return true; }
+        if (g->mode == M_APPS) { open_servers(g); return true; }
         app_pop();
         return true;
     case A_OK:
@@ -383,15 +414,18 @@ static bool games_input(Screen *s, const InputEvent *ev) {
             snprintf(g->host, sizeof g->host, "%s", r->addr);
             snprintf(g->host_name, sizeof g->host_name, "%s", r->name);
             bool pair = !strcmp(r->status, "unpaired");
-            if (pair) g->mode = M_PAIR;
-            else g->gen++; /* open_apps below; any silent search drops its result */
-            pthread_mutex_unlock(&g->mu);
+            g->gen++; /* any silent search drops its result */
+            g->busy = g->quiet = false;
             if (pair) {
+                g->mode = M_PAIR;
                 g->pin[0] = g->msg[0] = 0;
                 g->pair_done = false;
                 pthread_t t;
                 if (pthread_create(&t, NULL, pair_job, g) == 0) pthread_detach(t);
-            } else open_apps(g);
+                else { g->pair_ok = false; g->pair_done = true; }
+            }
+            pthread_mutex_unlock(&g->mu);
+            if (!pair) open_apps(g);
         } else stream(g, g->rows[g->sel].id);
         return true;
     default: return false;
@@ -401,7 +435,12 @@ static bool games_input(Screen *s, const InputEvent *ev) {
 /* the state lives all the time (background jobs can still write to it when the screen closes) */
 static Games *G;
 
-static void games_destroy(Screen *s) { free(s); }
+static void games_destroy(Screen *s) {
+    pthread_mutex_lock(&G->mu);
+    if (G->pair_pid > 0) kill(G->pair_pid, SIGKILL);
+    pthread_mutex_unlock(&G->mu);
+    free(s);
+}
 
 Screen *games_screen(void) {
     Screen *s = xcalloc(1, sizeof *s);
@@ -443,6 +482,19 @@ static const Item game_items[] = {
 /* uninstall / delete everything: the pairing with the PC (tvmoon's certificate, private key and client id in
    <data>/moonlight) and the last PC. The PC must be paired again afterwards */
 static void games_forget(void) {
+    /* a search or pairing still running would make the key folder again: ended first */
+    if (run_cmd("killall tvmoon 2>/dev/null") == 0) SDL_Delay(200);
+    if (G) {
+        pthread_mutex_lock(&G->mu);
+        G->gen++; /* what a job still brings is dropped */
+        G->busy = G->quiet = false;
+        G->mode = M_SERVERS;
+        G->next_scan = 0;
+        G->n = G->sel = G->running = 0;
+        explicit_bzero(G->rows, sizeof G->rows);
+        G->host[0] = G->host_name[0] = G->last[0] = G->pin[0] = G->msg[0] = 0;
+        pthread_mutex_unlock(&G->mu);
+    }
     char dir[320];
     snprintf(dir, sizeof dir, "%s/moonlight", data_dir());
     wipe_dir(dir);
