@@ -37,6 +37,7 @@ typedef struct {
 static LibItem *lib;
 static int nlib;
 static double lib_at = -1e9;
+static unsigned lib_gen;   /* counted up when the library is forgotten: one on its way then is dropped */
 static bool loading;
 static int lib_mask = -1;  /* which sources were signed in when the library was fetched */
 static Channel ch[MAXCH];
@@ -153,14 +154,22 @@ static int on_air(const Channel *c, time_t t, double *into, time_t *started) {
     return lo;
 }
 
-static bool hidden(const char *name) {
-    char k[140];
-    snprintf(k, sizeof k, "\x1f%s\x1f", name);
-    return strstr(cfg_get("ch_hidden", ""), k) != NULL;
+/* hidden channels in cfg: "|name|name|" (settings cannot hold control characters; a | in a name becomes /) */
+static char *hide_key(const char *name) {
+    char *k = str_printf("|%s|", name);
+    for (char *p = k + 1; p[1]; p++) if (*p == '|') *p = '/';
+    return k;
 }
+static bool hidden(const char *name) {
+    char *k = hide_key(name);
+    bool hit = strstr(cfg_get("ch_hidden", ""), k) != NULL;
+    free(k);
+    return hit;
+}
+static bool any_hidden(void) { return cfg_get("ch_hidden", "")[0] == '|'; }
 
 /* ---------- loading the library ---------- */
-typedef struct { LibItem *it; int n, mask; } LibJob;
+typedef struct { LibItem *it; int n, mask; unsigned gen; } LibJob;
 static void lib_work(void *arg) {
     LibJob *j = arg;
     static const char *srcs[] = {"plex", "jellyfin"};
@@ -183,6 +192,12 @@ static bool in_play;
 static LibJob *lib_wait; /* a library that came meanwhile */
 static void lib_done(void *arg) {
     LibJob *j = arg;
+    if (j->gen != lib_gen) { /* uninstalled or reset meanwhile */
+        if (j->it) explicit_bzero(j->it, sizeof *j->it * j->n);
+        free(j->it);
+        free(j);
+        return;
+    }
     if (in_play) { lib_wait = j; return; } /* loading stays true until it is used (play_channels) */
     if (lib) explicit_bzero(lib, sizeof *lib * nlib);
     free(lib);
@@ -213,10 +228,12 @@ static bool any_source(void) {
     return false;
 }
 static void load_lib(bool force) {
-    if (loading || (!force && app_time() - lib_at < 6 * 3600)) return;
+    /* nothing at all is most often a server that does not answer (it starts later than the box): asked again soon */
+    if (loading || (!force && app_time() - lib_at < (nlib ? 6 * 3600 : 60))) return;
     loading = true;
     LibJob *j = xcalloc(1, sizeof(LibJob));
     j->mask = source_mask();
+    j->gen = lib_gen;
     job_submit_q(JQ_SLOW, lib_work, lib_done, j);
 }
 
@@ -229,7 +246,8 @@ static void load_lib(bool force) {
  *     channel after about 4 programs)
  *   - other lines that will soon run out are rewritten in the background, one at a time */
 typedef struct {
-    int *vis, n, cur;
+    int *vis, n, cur, quiet_cur;
+    bool told;
     time_t *t0;           /* when each line was written: its timeline 0 */
     double *cover;        /* seconds each line covers from t0 */
     double quiet_until;   /* app_time: the playlist is being changed, its position events are not zaps */
@@ -296,6 +314,7 @@ static void replace_line(PlayCtx *pc, int idx, bool play) {
     char at[16], old[16];
     snprintf(at, sizeof at, "%d", idx);
     snprintf(old, sizeof old, "%d", idx + 1);
+    if (app_time() >= pc->quiet_until) pc->quiet_cur = pc->cur;
     pc->quiet_until = app_time() + 2;
     pc->t0[idx] = now;
     pc->cover[idx] = cover;
@@ -313,7 +332,7 @@ static void on_channel(void *ud, int idx) {
     PlayCtx *pc = ud;
     if (idx < 0 || idx >= pc->n) return;
     pc->cur = idx; /* the last event is always the real position, also after our own changes */
-    if (app_time() < pc->quiet_until) return; /* our own insert/remove moved the position for a moment */
+    if (app_time() < pc->quiet_until && idx >= pc->quiet_cur && idx <= pc->quiet_cur + 1) return; /* our own insert/remove moved the position for a moment */
     set_start(pc, idx); /* number keys: no preview came first */
     show_channel(pc, idx);
 }
@@ -324,6 +343,11 @@ static void on_preview(void *ud, int idx) { set_start(ud, idx); }
 static void on_tick(void *ud) {
     PlayCtx *pc = ud;
     double t = app_time();
+    if (!pc->told) { /* the banner for the first channel: once the player can show it */
+        double p0, d0;
+        bool pa;
+        if (player_state(&p0, &d0, &pa) && d0 > 0) { pc->told = true; show_channel(pc, pc->cur); }
+    }
     if (t < pc->quiet_until || pc->cur < 0 || pc->cur >= pc->n) return;
     double pos, dur;
     bool paused;
@@ -377,7 +401,6 @@ static void play_channels(const int *vis, int n, int start) {
     rq.tick = on_tick;
     rq.ud = &pc;
     rq.extra = extra;
-    show_channel(&pc, start);
     in_play = true;
     player_run(&rq);
     in_play = false;
@@ -412,7 +435,7 @@ static void guide_draw(Screen *s) {
     static const char *chips[2];
     chips[0] = T("Update channels");
     chips[1] = T("Show hidden channels");
-    draw_chips(96, 128, chips, *cfg_get("ch_hidden", "") ? 2 : 1, g->on_chips ? g->chip : -1);
+    draw_chips(96, 128, chips, any_hidden() ? 2 : 1, g->on_chips ? g->chip : -1);
     if (!any_source()) {
         draw_empty(T("No library yet"), T("Channels are made from your movies and shows in Plex or Jellyfin. Install one of them and sign in."));
         return;
@@ -469,15 +492,16 @@ static void guide_update(Screen *s, float dt) {
 static void hide_cb(void *ud, bool yes) {
     Guide *g = live;
     if (!yes || !g || g->sel >= g->n) return;
-    char *v = str_printf("%s\x1f%s\x1f", cfg_get("ch_hidden", ""), ch[g->vis[g->sel]].name);
+    char *k = hide_key(ch[g->vis[g->sel]].name), *v = any_hidden() ? str_printf("%s%s", cfg_get("ch_hidden", ""), k + 1) : str_dup(k);
     cfg_set("ch_hidden", v);
+    free(k);
     free(v);
     rebuild(g);
 }
 
 static bool guide_input(Screen *s, const InputEvent *ev) {
     Guide *g = s->st;
-    int nchips = *cfg_get("ch_hidden", "") ? 2 : 1;
+    int nchips = any_hidden() ? 2 : 1;
     if (g->on_chips) {
         int c = g->chip;
         if (buttons_nav(&c, nchips, ev)) { g->chip = c; return true; }
@@ -530,6 +554,8 @@ static void ch_forget(void) {
     lib = NULL;
     nlib = 0;
     lib_at = -1e9;
+    lib_gen++;
+    loading = false;
 }
 
 /* signed out of Plex or Jellyfin: its titles (and their logins) leave memory at once */
