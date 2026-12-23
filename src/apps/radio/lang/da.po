@@ -191,3 +191,9 @@ msgstr "Samme udseende som resten af NotaTV"
 
 msgid "Titles in the same type as on the home screen"
 msgstr "Overskrifter i samme skrift som på forsiden"
+
+msgid "A server that does not answer is shown"
+msgstr "Det vises, når serveren ikke svarer"
+
+msgid "You get a message and Try again, not an empty list"
+msgstr "Du får en besked og Prøv igen, ikke en tom liste"

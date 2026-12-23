@@ -1,6 +1,6 @@
 {
   "id": "iptv",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api": 2,
   "name": "Live TV",
   "desc": "Watch live TV and channels from your IPTV provider",
@@ -11,9 +11,10 @@
   "order": 10,
   "default": true,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "Each account keeps its own lists",
     "points": [
-      "Titles in the same type as on the home screen"
+      "Favorites, recent channels and reminders are kept apart per account",
+      "Changes made on the phone page are followed"
     ]
   }
 }

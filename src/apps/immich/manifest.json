@@ -1,6 +1,6 @@
 {
   "id": "immich",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 2,
   "name": "Immich",
   "desc": "Your photos and videos from your own Immich server",
@@ -12,10 +12,10 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Photos on the home screen, if you want",
+    "summary": "Try again when the server is away",
     "points": [
-      "Photos from this day in earlier years, or the newest",
-      "Off until you turn it on in the app's settings"
+      "Try again when the server cannot be reached",
+      "A slideshow with one photo stays on it"
     ]
   }
 }

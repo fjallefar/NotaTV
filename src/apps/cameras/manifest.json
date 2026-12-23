@@ -1,6 +1,6 @@
 {
   "id": "cameras",
-  "version": "1.2.1",
+  "version": "1.2.2",
   "api": 2,
   "name": "Cameras",
   "desc": "Live pictures from your cameras and who is at the door",
@@ -24,10 +24,11 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Synology login and doorbell fixed",
+    "summary": "One slow camera server no longer holds up the rest",
     "points": [
-      "Synology: a refused login is not tried again at once, so the NAS no longer blocks the box",
-      "Doorbell: a very short press is noticed too"
+      "One slow Synology no longer holds up the others",
+      "Pictures from Home Assistant come back after it has been away",
+      "Disconnect Synology is in the Add menu"
     ]
   }
 }

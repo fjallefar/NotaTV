@@ -1,6 +1,6 @@
 {
   "id": "flimmer",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": 2,
   "name": "Flimmer",
   "desc": "Find and request movies and series on your Flimmertv server",
@@ -11,10 +11,10 @@
   "order": 61,
   "default": false,
   "changes": {
-    "summary": "Your requests on the home screen",
+    "summary": "Signing out and trying again",
     "points": [
-      "What you have requested, and whether it is ready",
-      "Less work for the graphics on pages with artwork"
+      "A title page that could not be loaded can be tried again",
+      "Nothing from an old sign-in or server stays on the screen"
     ]
   }
 }

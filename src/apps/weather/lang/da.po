@@ -159,3 +159,12 @@ msgstr "Mere luft på siden"
 
 msgid "The weather service did not answer - try again"
 msgstr "Vejrtjenesten svarede ikke - prøv igen"
+
+msgid "Better town search"
+msgstr "Bedre bysøgning"
+
+msgid "It says when the weather service does not answer"
+msgstr "Den siger til, når vejrtjenesten ikke svarer"
+
+msgid "A late answer no longer replaces a newer choice"
+msgstr "Et sent svar erstatter ikke længere et nyere valg"

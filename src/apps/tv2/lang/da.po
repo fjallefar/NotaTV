@@ -319,3 +319,12 @@ msgstr "Det du kan fortsætte med på TV 2 Play"
 
 msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
 msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"
+
+msgid "Stays signed in"
+msgstr "Forbliver logget ind"
+
+msgid "A network failure no longer signs you out"
+msgstr "Et netværksudfald logger dig ikke længere ud"
+
+msgid "Back returns to the same card"
+msgstr "Tilbage går til det samme kort"

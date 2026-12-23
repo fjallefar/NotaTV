@@ -92,3 +92,12 @@ msgstr "Slået fra, indtil du slår det til i appens indstillinger"
 
 msgid "Try again"
 msgstr "Prøv igen"
+
+msgid "Try again when the server is away"
+msgstr "Prøv igen, når serveren er væk"
+
+msgid "Try again when the server cannot be reached"
+msgstr "Prøv igen, når serveren ikke kan nås"
+
+msgid "A slideshow with one photo stays on it"
+msgstr "Et diasshow med ét billede bliver på det"

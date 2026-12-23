@@ -1,6 +1,6 @@
 {
   "id": "plex",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "api": 2,
   "name": "Plex",
   "desc": "Movies and shows from your Plex server",
@@ -11,10 +11,9 @@
   "order": 20,
   "default": true,
   "changes": {
-    "summary": "Resume from the home screen",
+    "summary": "A server that does not answer is shown",
     "points": [
-      "Go on with a film after Home. Turn it on under Settings → Home screen",
-      "Less work for the graphics on pages with artwork"
+      "You get a message and Try again, not an empty list"
     ]
   }
 }

@@ -134,3 +134,15 @@ msgstr "Låser op…"
 
 msgid "Jammed"
 msgstr "Sidder fast"
+
+msgid "Says when something did not work"
+msgstr "Siger til, når noget ikke virkede"
+
+msgid "A switch that fails goes back and shows a message"
+msgstr "En kontakt, der fejler, springer tilbage og viser en besked"
+
+msgid "It says when Home Assistant cannot be reached"
+msgstr "Den siger til, når Home Assistant ikke kan nås"
+
+msgid "The card in focus no longer flickers when it updates"
+msgstr "Kortet i fokus blinker ikke længere, når det opdateres"

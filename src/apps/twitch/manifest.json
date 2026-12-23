@@ -1,6 +1,6 @@
 {
   "id": "twitch",
-  "version": "1.0.12",
+  "version": "1.0.13",
   "api": 2,
   "name": "Twitch",
   "desc": "Live streams from the channels you follow and all of Twitch",
@@ -11,9 +11,10 @@
   "order": 50,
   "default": true,
   "changes": {
-    "summary": "Live channels on the home screen",
+    "summary": "Expired sign-ins are shown",
     "points": [
-      "The channels you follow that are live now"
+      "An expired sign-in asks you to sign in again",
+      "The heading stays when the list moves"
     ]
   }
 }

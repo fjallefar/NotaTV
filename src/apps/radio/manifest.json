@@ -1,6 +1,6 @@
 {
   "id": "radio",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "api": 2,
   "name": "Radio",
   "desc": "Radio stations from your country and the whole world",
@@ -11,9 +11,9 @@
   "order": 75,
   "default": false,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "A server that does not answer is shown",
     "points": [
-      "Titles in the same type as on the home screen"
+      "You get a message and Try again, not an empty list"
     ]
   }
 }

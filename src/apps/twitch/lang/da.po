@@ -164,3 +164,12 @@ msgstr "Livekanaler på forsiden"
 
 msgid "The channels you follow that are live now"
 msgstr "De kanaler du følger, som er live nu"
+
+msgid "Expired sign-ins are shown"
+msgstr "Udløbet login vises"
+
+msgid "An expired sign-in asks you to sign in again"
+msgstr "Et udløbet login beder dig logge ind igen"
+
+msgid "The heading stays when the list moves"
+msgstr "Overskriften bliver stående, når listen ruller"

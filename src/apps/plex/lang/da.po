@@ -386,3 +386,9 @@ msgstr "Mindre arbejde for grafikken på sider med billeder"
 
 msgid "NotaTV can't show this from Plex"
 msgstr "NotaTV kan ikke vise dette fra Plex"
+
+msgid "A server that does not answer is shown"
+msgstr "Det vises, når serveren ikke svarer"
+
+msgid "You get a message and Try again, not an empty list"
+msgstr "Du får en besked og Prøv igen, ikke en tom liste"

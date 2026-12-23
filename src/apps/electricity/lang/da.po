@@ -164,3 +164,9 @@ msgstr "Overskrifter i samme skrift som på forsiden"
 
 msgid "More air on the page"
 msgstr "Mere luft på siden"
+
+msgid "The right prices after a new area"
+msgstr "Rigtige priser efter skift af område"
+
+msgid "Prices from the old area are no longer shown under the new one"
+msgstr "Priser fra det gamle område vises ikke længere under det nye"

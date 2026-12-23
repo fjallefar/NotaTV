@@ -293,3 +293,12 @@ msgstr "Mindre arbejde for grafikken på sider med billeder"
 
 msgid "Try again"
 msgstr "Prøv igen"
+
+msgid "Signing out and trying again"
+msgstr "Log ud og prøv igen"
+
+msgid "A title page that could not be loaded can be tried again"
+msgstr "En titelside, der ikke kunne hentes, kan prøves igen"
+
+msgid "Nothing from an old sign-in or server stays on the screen"
+msgstr "Intet fra et gammelt login eller en gammel server bliver på skærmen"

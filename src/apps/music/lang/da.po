@@ -126,3 +126,9 @@ msgstr "Billeder glider over i systemets egen baggrund"
 
 msgid "Titles in the same type as on the home screen"
 msgstr "Overskrifter i samme skrift som på forsiden"
+
+msgid "The right cover and title"
+msgstr "Rigtigt cover og titel"
+
+msgid "Nothing from the last song stays when a new one starts"
+msgstr "Intet fra den forrige sang bliver stående, når en ny starter"

@@ -263,3 +263,15 @@ msgstr "Synology: et afvist login prøves ikke igen med det samme, så NAS'en ik
 
 msgid "Doorbell: a very short press is noticed too"
 msgstr "Dørklokke: et meget kort tryk opdages også"
+
+msgid "One slow camera server no longer holds up the rest"
+msgstr "Én langsom kameraserver forsinker ikke længere resten"
+
+msgid "One slow Synology no longer holds up the others"
+msgstr "Én langsom Synology forsinker ikke længere de andre"
+
+msgid "Pictures from Home Assistant come back after it has been away"
+msgstr "Billeder fra Home Assistant kommer tilbage, når den har været væk"
+
+msgid "Disconnect Synology is in the Add menu"
+msgstr "Afbryd Synology findes i Tilføj-menuen"

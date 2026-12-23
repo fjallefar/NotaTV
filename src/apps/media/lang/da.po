@@ -47,3 +47,12 @@ msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forsid
 
 msgid "Check that the drive is still connected."
 msgstr "Tjek, at drevet stadig er tilsluttet."
+
+msgid "Safer folders"
+msgstr "Mere sikre mapper"
+
+msgid "A drive that is gone is shown clearly"
+msgstr "Et drev, der er væk, vises tydeligt"
+
+msgid "Links cannot lead outside the drives"
+msgstr "Genveje kan ikke føre uden for drevene"

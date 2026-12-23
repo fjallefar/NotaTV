@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,9 +11,10 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "Resume from the home screen",
+    "summary": "Removing the account removes everything",
     "points": [
-      "Go on with a video after Home. Turn it on under Settings → Home screen"
+      "Removing the last account also deletes its subscriptions and history",
+      "Casting stops accepting phones after signing out"
     ]
   }
 }

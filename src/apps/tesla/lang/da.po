@@ -470,3 +470,12 @@ msgstr "Samme udseende som resten af NotaTV"
 
 msgid "Titles in the same type as on the home screen"
 msgstr "Overskrifter i samme skrift som på forsiden"
+
+msgid "Choosing a server is more stable"
+msgstr "Mere stabilt valg af server"
+
+msgid "A late answer from an old server is ignored"
+msgstr "Et sent svar fra en gammel server ignoreres"
+
+msgid "Less work while the car is shown"
+msgstr "Mindre arbejde, mens bilen vises"

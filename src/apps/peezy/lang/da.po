@@ -500,3 +500,15 @@ msgstr "Mindre arbejde for grafikken på sider med billeder"
 
 msgid "This is no longer available - you have signed out of its server"
 msgstr "Den er her ikke mere - du er logget ud af serveren"
+
+msgid "Positions and lists stay correct"
+msgstr "Positioner og lister passer"
+
+msgid "Positions reach the server in order"
+msgstr "Positioner når serveren i rigtig rækkefølge"
+
+msgid "Lists are fetched again after playback"
+msgstr "Listerne hentes igen efter afspilning"
+
+msgid "Removing a server clears its titles"
+msgstr "Fjerner du en server, forsvinder dens titler"

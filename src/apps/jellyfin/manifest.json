@@ -1,6 +1,6 @@
 {
   "id": "jellyfin",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "api": 2,
   "name": "Jellyfin",
   "desc": "Movies and shows from your Jellyfin server",
@@ -11,10 +11,9 @@
   "order": 30,
   "default": false,
   "changes": {
-    "summary": "Resume from the home screen",
+    "summary": "A server that does not answer is shown",
     "points": [
-      "Go on with a film after Home. Turn it on under Settings → Home screen",
-      "Less work for the graphics on pages with artwork"
+      "You get a message and Try again, not an empty list"
     ]
   }
 }

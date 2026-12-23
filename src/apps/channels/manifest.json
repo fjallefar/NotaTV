@@ -1,6 +1,6 @@
 {
   "id": "channels",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 2,
   "name": "Channels",
   "desc": "Your own TV channels from your movies and shows",
@@ -12,9 +12,10 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "More stable while playing",
+    "summary": "Hidden channels and starting up",
     "points": [
-      "The library is no longer replaced while a channel plays, which could show the wrong title or stop it"
+      "Hiding channels works as it should",
+      "A server that starts later than the box is asked again soon"
     ]
   }
 }

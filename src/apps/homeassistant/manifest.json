@@ -1,6 +1,6 @@
 {
   "id": "homeassistant",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "api": 2,
   "name": "Home Assistant",
   "desc": "Lights, heat and scenes in your home - and its messages on the TV",
@@ -12,9 +12,11 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Temperature on the new home screen",
+    "summary": "Says when something did not work",
     "points": [
-      "With one thermostat the tile shows its last reading for up to five minutes after you leave Home Assistant"
+      "A switch that fails goes back and shows a message",
+      "It says when Home Assistant cannot be reached",
+      "The card in focus no longer flickers when it updates"
     ]
   }
 }

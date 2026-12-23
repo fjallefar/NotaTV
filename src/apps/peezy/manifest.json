@@ -1,6 +1,6 @@
 {
   "id": "peezy",
-  "version": "2.0.5",
+  "version": "2.0.6",
   "api": 2,
   "name": "Peezy",
   "desc": "Plex, Jellyfin and Emby in one app",
@@ -12,11 +12,11 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Continue watching on the home screen",
+    "summary": "Positions and lists stay correct",
     "points": [
-      "What you can continue from all your servers",
-      "Go on with a film after Home. Turn it on under Settings → Home screen",
-      "Less work for the graphics on pages with artwork"
+      "Positions reach the server in order",
+      "Lists are fetched again after playback",
+      "Removing a server clears its titles"
     ]
   }
 }

@@ -128,3 +128,12 @@ msgstr "Rul gennem lange lister"
 
 msgid "The list follows your selection even with more than ten games or PCs"
 msgstr "Listen følger markeringen, også når du har mere end ti spil eller pc’er"
+
+msgid "Says why a stream failed"
+msgstr "Viser hvorfor en stream fejlede"
+
+msgid "The message says why the stream stopped"
+msgstr "Beskeden viser, hvorfor streamen stoppede"
+
+msgid "Home works while pairing"
+msgstr "Hjem virker under parring"

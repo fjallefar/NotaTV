@@ -1,6 +1,6 @@
 {
   "id": "weather",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "api": 2,
   "name": "Weather",
   "desc": "The weather now, the next hours and 7 days",
@@ -11,10 +11,10 @@
   "order": 77,
   "default": false,
   "changes": {
-    "summary": "The same look as the rest of NotaTV",
+    "summary": "Better town search",
     "points": [
-      "Titles in the same type as on the home screen",
-      "More air on the page"
+      "It says when the weather service does not answer",
+      "A late answer no longer replaces a newer choice"
     ]
   }
 }

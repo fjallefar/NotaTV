@@ -44,3 +44,9 @@ msgstr "Dine egne spil fra USB- eller netværksdrev, med coverbilleder"
 
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
+
+msgid "The chosen system is kept"
+msgstr "Det valgte system huskes"
+
+msgid "The list no longer jumps to another system after a new search"
+msgstr "Listen springer ikke længere til et andet system efter en ny søgning"

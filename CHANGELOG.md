@@ -1,10 +1,6 @@
 # Changelog
 
-## Unreleased
-
-Fixes from a review of the whole system, on the branch `fix/full-review`. **Not built and not tried on a Raspberry Pi yet.**
-Before a release: give this section its version number, raise `version` and write `changes` for every app below that has
-changed (without a new version the App Store does not offer the fix), and try it on a box.
+## 1.0.47
 
 > **In short:** Many fixes in the system and the apps: fewer lost sign-ins, and things that carry on after sleep and network trouble.
 > - AirPlay and Bluetooth music come back after sleep

@@ -377,3 +377,12 @@ msgstr "Samme udseende som resten af NotaTV"
 
 msgid "Titles in the same type as on the home screen"
 msgstr "Overskrifter i samme skrift som på forsiden"
+
+msgid "Each account keeps its own lists"
+msgstr "Hver konto har sine egne lister"
+
+msgid "Favorites, recent channels and reminders are kept apart per account"
+msgstr "Favoritter, seneste kanaler og påmindelser holdes adskilt pr. konto"
+
+msgid "Changes made on the phone page are followed"
+msgstr "Ændringer fra telefonsiden slår igennem"

@@ -1,6 +1,6 @@
 {
   "id": "seerr",
-  "version": "1.0.11",
+  "version": "1.0.12",
   "api": 2,
   "name": "Seerr",
   "desc": "Find and request movies and shows for Plex",
@@ -11,10 +11,9 @@
   "order": 60,
   "default": true,
   "changes": {
-    "summary": "Your requests on the home screen",
+    "summary": "A server that does not answer is shown",
     "points": [
-      "What has been requested, and whether it is ready",
-      "Less work for the graphics on pages with artwork"
+      "You get a message and Try again, not an empty list"
     ]
   }
 }

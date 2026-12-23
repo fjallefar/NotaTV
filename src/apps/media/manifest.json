@@ -1,6 +1,6 @@
 {
   "id": "media",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "api": 2,
   "name": "Media",
   "desc": "Movies, music and pictures from USB and network",
@@ -11,9 +11,10 @@
   "order": 90,
   "default": true,
   "changes": {
-    "summary": "Resume from the home screen",
+    "summary": "Safer folders",
     "points": [
-      "Go on with a film after Home. Turn it on under Settings → Home screen"
+      "A drive that is gone is shown clearly",
+      "Links cannot lead outside the drives"
     ]
   }
 }
