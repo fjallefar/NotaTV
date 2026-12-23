@@ -33,6 +33,11 @@ done
 # network drives
 share=$(cfg_get media_share "")
 mnt=/media/Netværk
+# another address or login than the one mounted (or none any more): the old one goes first
+want=$(printf '%s\n' "$share" "$(cfg_get media_share_user "")" "$(cfg_get media_share_pass "")" | md5sum | cut -c1-32)
+if grep -q " $mnt " /proc/mounts && [ "$(cat $RUN/share.mounted 2>/dev/null)" != "$want" ]; then
+	umount -l "$mnt" && rmdir "$mnt" 2>/dev/null
+fi
 if [ -n "$share" ] && ! grep -q " $mnt " /proc/mounts; then
 	mkdir -p "$mnt"
 	case "$share" in
@@ -72,5 +77,6 @@ if [ -n "$share" ] && ! grep -q " $mnt " /proc/mounts; then
 			{ rmdir "$mnt"; log "NFS fejlede: $share"; }
 		;;
 	esac
+	grep -q " $mnt " /proc/mounts && (umask 077; echo "$want" > $RUN/share.mounted)
 fi
 exit 0

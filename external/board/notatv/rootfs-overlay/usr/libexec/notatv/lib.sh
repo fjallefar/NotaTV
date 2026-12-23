@@ -10,8 +10,9 @@ cfg_get() { # key [default]
 
 cfg_set() { # key value  (only used by scripts when tvshell is not running)
 	mkdir -p /data/notatv
-	touch "$CONF"
-	grep -v "^$1=" "$CONF" > "$CONF.tmp" 2>/dev/null
+	# the file has logins in it: only root may read it, also when it is written here
+	rm -f "$CONF.tmp"
+	(umask 077; grep -v "^$1=" "$CONF" > "$CONF.tmp" 2>/dev/null)
 	# no line breaks/control characters: one setting per line
 	printf '%s=%s\n' "$1" "$(printf '%s' "$2" | tr '\000-\037\177' ' ')" >> "$CONF.tmp"
 	mv "$CONF.tmp" "$CONF"

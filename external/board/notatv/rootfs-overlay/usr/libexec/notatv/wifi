@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wi-Fi: boot | start | scan | connect <ssid> <password> | forget
+# Wi-Fi: boot | start | scan | connect <ssid> [--psk-file <file with the password, deleted here>] | forget
 . /usr/libexec/notatv/lib.sh
 up_s() { cut -d' ' -f1 /proc/uptime; }
 wlan() { for d in /sys/class/net/*; do [ -d $d/wireless ] && { echo ${d##*/}; return; }; done; }
@@ -83,8 +83,10 @@ scan)
 		END { for (n in best) printf "%s\t%d\t%s\n", n, best[n], s[n] }' | sort -t"$(printf '\t')" -k2 -nr
 	;;
 connect)
+	[ "$3" = --psk-file ] && trap 'rm -f "$4"' EXIT
 	ensure
 	ssid=$2; psk=$3
+	[ "$3" = --psk-file ] && { psk=$(cat "$4" 2>/dev/null); rm -f "$4"; }
 	# the networks that work today stay until the new one has connected: a typo in the password must not leave
 	# the box without network. select_network only disables them in memory; nothing is saved before success
 	old=$(wpa_cli -i $W list_networks | tail -n +2 | cut -f1)

@@ -110,9 +110,26 @@ local function text_px(s, size)
     for ch in s:gmatch("[%z\1-\127\194-\244][\128-\191]*") do w = w + char_em(ch) end
     return w * size * 0.86 -- calibrated against a screenshot
 end
+local UTF8 = "[%z\1-\127\194-\244][\128-\191]*"
+-- the words of a text, with any word wider than a line (a web address) cut into pieces that fit; fits(s) = s is not too wide
+local function pieces(s, fits)
+    local out = {}
+    for word in tostring(s or ""):gmatch("%S+") do
+        if fits(word) then table.insert(out, word)
+        else
+            local part = ""
+            for ch in word:gmatch(UTF8) do
+                if part ~= "" and not fits(part .. ch) then table.insert(out, part); part = "" end
+                part = part .. ch
+            end
+            if part ~= "" then table.insert(out, part) end
+        end
+    end
+    return out
+end
 local function wrap_px(s, maxw, size, maxlines)
     local out, line = {}, ""
-    for word in tostring(s or ""):gmatch("%S+") do
+    for _, word in ipairs(pieces(s, function(w) return text_px(w, size) <= maxw end)) do
         local cand = #line > 0 and (line .. " " .. word) or word
         if #line > 0 and text_px(cand, size) > maxw then
             table.insert(out, line)
@@ -142,11 +159,21 @@ local function video_w() return chat_on and CHAT_X or W end
 
 local function load_meta()
     local f = io.open("/tmp/notatv-nowplaying.json", "r")
-    meta = {}
     if not f then return end
     local s = f:read("*a")
     f:close()
-    meta = utils.parse_json(s) or {}
+    meta = utils.parse_json(s) or meta
+end
+-- the poster is made while the film starts: it may come after load_meta (the rest of meta can have changed since)
+local function load_poster()
+    if meta.poster then return end
+    local f = io.open("/tmp/notatv-nowplaying.json", "r")
+    if not f then return end
+    local m = utils.parse_json(f:read("*a") or "") or {}
+    f:close()
+    if m.title == meta.title then
+        meta.poster, meta.poster_hdr, meta.poster_w, meta.poster_h = m.poster, m.poster_hdr, m.poster_w, m.poster_h
+    end
 end
 
 local function esc(s)
@@ -165,18 +192,18 @@ end
 
 -- wrap text into lines of at most n characters (UTF-8 safe enough for text with æøå)
 local function wrap(text, n, maxlines)
-    local out, line, count = {}, "", 0
-    for word in tostring(text or ""):gmatch("%S+") do
-        if #line + #word + 1 > n and #line > 0 then
+    local out, line = {}, ""
+    local function len(s) return select(2, s:gsub(UTF8, "")) end
+    for _, word in ipairs(pieces(text, function(w) return len(w) <= n end)) do
+        if #line > 0 and len(line) + len(word) + 1 > n then
             table.insert(out, line)
+            if #out >= maxlines then out[#out] = out[#out] .. " …"; return out end -- there is more
             line = word
-            if #out >= maxlines then break end
         else
             line = (#line > 0) and (line .. " " .. word) or word
         end
     end
-    if #out < maxlines and #line > 0 then table.insert(out, line)
-    elseif #out >= maxlines then out[#out] = out[#out] .. " …" end
+    if #line > 0 then table.insert(out, line) end
     return out
 end
 
@@ -470,8 +497,10 @@ function render()
     if menu and not paused then
         local parts = {}
         render_menu(parts)
-        ov.data = table.concat(parts, "\n")
-        ov:update()
+        set_ov(ov, table.concat(parts, "\n"))
+        set_ov(ovz, "") -- Live TV: the browse panel and the logo would lie on top of the menu
+        hide_logo()
+        if anim_timer then anim_timer:kill() end
         hide_poster()
         return
     end
@@ -503,8 +532,7 @@ function render()
     hide_logo()
     set_ov(ovz, "")
     if not paused and now > visible_until then
-        ov.data = ""
-        ov:update()
+        set_ov(ov, "")
         hide_poster()
         return
     end
@@ -524,9 +552,9 @@ function render()
             tx = 120 + meta.poster_w + 70
         end
         table.insert(parts, text(tx, 160, 30, true, "BBBBBB", T("PAUSE")))
-        table.insert(parts, text(tx, 205, 64, "title", PAPER, title))
+        table.insert(parts, text(tx, 205, 64, "title", PAPER, fit_px(title, W - tx - 120, 64)))
         if meta.subtitle and meta.subtitle ~= "" then
-            table.insert(parts, text(tx, 290, 34, false, "D0D0D0", meta.subtitle))
+            table.insert(parts, text(tx, 290, 34, false, "D0D0D0", fit_px(meta.subtitle, W - tx - 120, 34)))
         end
         local y = 360
         for _, l in ipairs(wrap(meta.description, math.floor((W - tx - 120) / 17), 8)) do
@@ -580,8 +608,7 @@ function render()
     -- clock in the corner
     if not menu then table.insert(parts, text(W - 96, 70, 40, true, PAPER, os.date("%H:%M"), 9)) end
     if menu and render_menu then render_menu(parts) end
-    ov.data = table.concat(parts, "\n")
-    ov:update()
+    set_ov(ov, table.concat(parts, "\n"))
 end
 
 local function show(seconds)
@@ -755,9 +782,13 @@ function render_menu(parts)
         if f then table.insert(parts, rrect(x, y, w, 64, 14, FOCUS, "00")) end
         local col = it.off and (f and "4A4660" or "9694AA") or (f and INK or PAPER)
         local mark = (menu.level == 1 and it.on) and "✓ " or "   "
-        table.insert(parts, text(x + 30, y + 14, 30, f, col, mark .. it.label))
-        if menu.level == 0 and it.value and it.value ~= "" then
-            table.insert(parts, text(x + w - 20, y + 17, 26, false, f and INK or GREY, it.value, 9))
+        -- the label first, then as much of the value as there is room for (a long track or channel name)
+        local value = menu.level == 0 and it.value or ""
+        local label = fit_px(mark .. it.label, w - 50 - (value ~= "" and 130 or 0), 30)
+        table.insert(parts, text(x + 30, y + 14, 30, f, col, label))
+        if value ~= "" then
+            local room = w - 70 - text_px(label, 30)
+            table.insert(parts, text(x + w - 20, y + 17, 26, false, f and INK or GREY, fit_px(value, room, 26), 9))
         end
     end
     table.insert(parts, text(x + 30, H - 70, 24, false, GREY, T("OK: select   ·   Back: close")))
@@ -1155,7 +1186,7 @@ local function status_draw()
         end
     end
     set_ov(ovs, table.concat(parts, "\n"))
-    if busy then status_timer:resume() else status_timer:kill() end
+    if busy or seek_t then status_timer:resume() else status_timer:kill() end -- seek_t: the spinner comes after 0.3 s
 end
 status_timer = mp.add_periodic_timer(1 / 20, status_draw)
 status_timer:kill()
@@ -1238,7 +1269,10 @@ mp.register_event("file-loaded", function()
     if meta.live then chan = load_chan() or chan end
     show(5)
 end)
-mp.observe_property("pause", "bool", function() render() end)
+mp.observe_property("pause", "bool", function(_, p)
+    if p then load_poster() end
+    render()
+end)
 mp.register_event("seek", function() show(3) end)
 timer = mp.add_periodic_timer(0.5, render)
 load_meta()

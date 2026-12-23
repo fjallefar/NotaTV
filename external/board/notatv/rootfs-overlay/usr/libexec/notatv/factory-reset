@@ -1,6 +1,10 @@
 #!/bin/sh
 . /usr/libexec/notatv/lib.sh
 log "fabriksnulstilling"
+# nothing may write the old settings, logins or pairings back before the restart: the user interface is frozen (its last
+# picture stays on the screen; the restart ends it), Bluetooth is stopped
+killall -q -STOP tvshell
+killall -q bluetoothd
 rm -rf /data/notatv
 rm -rf /data/system/dev-* # A/B: the developer layer (own files over the system) - a reset box runs the plain system
 sync

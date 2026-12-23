@@ -31,9 +31,18 @@ if ! auth_request; then
 fi
 [ ${#data} -le 524288 ] || reply "413 Payload Too Large" "Too large (max. 512 KB)"
 if [ "$AUTH" = code ]; then # logins, passwords and cookies never in plain text: they need the QR code's encryption
+	# (every field with that name, not only the first; the page never writes a name with % or +)
+	names=$(echo "$data" | tr '&' '\n' | cut -d= -f1)
+	case "$names" in *[%+]*) reply "400 Bad Request" "Error" ;; esac
 	for k in $SECRET_FIELDS; do
-		[ -n "$(getval $k)" ] && reply "428 Precondition Required" "Scan the QR code on the TV first (Settings → Network → Connect a phone) - logins are only sent encrypted"
+		echo "$data" | tr '&' '\n' | grep -q "^$k=." && reply "428 Precondition Required" "Scan the QR code on the TV first (Settings → Network → Connect a phone) - logins are only sent encrypted"
 	done
+	# the same for what is typed in a password field on the TV
+	case "$names" in *_text*)
+		case "$(cat /run/notatv/phone-state.json 2>/dev/null)" in *'"pw":true'*)
+			reply "428 Precondition Required" "Scan the QR code on the TV first (Settings → Network → Connect a phone) - logins are only sent encrypted" ;;
+		esac ;;
+	esac
 fi
 
 # only a check of the code (the page remembers it)
@@ -43,8 +52,10 @@ fi
 # Sleep is soft (the box stays on, playback stops, the TV goes off): this page keeps working, so the
 # phone can wake it again with "on" (or a remote key on the box).
 H=/usr/libexec/notatv
+SLEEP=/run/notatv/phone-sleep # the sleep asked for and not begun yet ("on" takes it back)
 case "$(getval _power)" in
 on)
+	rm -f $SLEEP
 	printf '1\n' > $IN/.w.tmp && mv $IN/.w.tmp $IN/_wake
 	# power on: clears the sleep flag and wakes the TV (cec wake); tv-on also powers on TVs that are off
 	$H/cec tv-on >/dev/null 2>&1 </dev/null &
@@ -52,7 +63,8 @@ on)
 	reply "200 OK" "The TV is turning on" ;;
 sleep)
 	toast "$(printf 'Sleep from the phone page (%%s)\037%s' "$FROM")"
-	( sleep 2; $H/power sleep ) >/dev/null 2>&1 </dev/null &
+	echo $$ > $SLEEP
+	( sleep 2; [ "$(cat $SLEEP 2>/dev/null)" = $$ ] && rm -f $SLEEP && $H/power sleep ) >/dev/null 2>&1 </dev/null &
 	reply "200 OK" "Sleep: playback stops and the TV turns off. Wake with a key on the box or the Turn on button here" ;;
 reboot)
 	toast "$(printf 'Restarting from the phone page (%%s)\037%s' "$FROM")"
@@ -73,6 +85,9 @@ fi
 # YouTube account (cookies.txt): waits for approval on the TV
 ytc=$(getval _ytcookies)
 if [ -n "$ytc" ]; then
+	# the YouTube app asks on the TV; without it the login would only be left on the box
+	[ -d /data/notatv/apps-pkg/youtube ] && [ "$(cfg app_youtube)" != 0 ] ||
+		reply "409 Conflict" "Install YouTube from the App Store on the TV first"
 	name=$(urldecode "$(getval yt_name)" | tr -cd 'A-Za-z0-9 _-' | cut -c1-30)
 	[ -z "$name" ] && name=Account
 	P=/data/notatv/youtube/pending
@@ -112,7 +127,7 @@ if [ -f "$pend.long" ]; then
 fi
 if [ -s "$pend" ]; then
 	echo "_from=$FROM" >> "$pend"
-	mv "$pend" $IN/_pending
+	mv "$pend" $IN/_pending.$$ # one file per request: two phones do not overwrite each other
 	reply "200 OK" "Approve on the TV"
 fi
 rm -f "$pend"

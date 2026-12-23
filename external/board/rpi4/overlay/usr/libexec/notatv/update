@@ -568,6 +568,7 @@ install() {
 	stage $N || { rm -rf $BK; discard 1; die "The update could not be installed - nothing was changed"; }
 	sync
 	commit "$VER" || { rm -rf $BK; discard 1; die "The update could not be installed - nothing was changed"; }
+	rm -f $ABPREV # "Undo" goes back to the version just replaced
 	apply || die "Restart the box to finish the update"
 	n=$(dir_repair $N/rootfs | wc -l)
 	[ "$n" -gt 0 ] && log "update: $n folders were root-only (made by an earlier update) - now 0755"
@@ -684,7 +685,6 @@ ab_install() {
 	rm -f "$SYSD/$NEW.ok"; rm -rf "$SYSD/dev-$NEW"
 	mv -f $DL/$AB_SYS $SYSD/$NEW.sqfs || { umount_boot; die "The update could not be installed - nothing was changed"; }
 	sync
-	echo "$(ls -ln $SYSD/$NEW.sqfs | awk '{ print $5 }') $VER" > $SYSD/$NEW.ok.new && mv -f $SYSD/$NEW.ok.new $SYSD/$NEW.ok
 	fail() { umount_boot; die "The update could not be installed - nothing was changed"; }
 	kset_clear "$NEWSET"; rm -f "$BOOT/$NEWSET$INITRD"
 	(cd $N && find . ! -type d) | sed 's,^\./,,' | while IFS= read -r f; do
@@ -702,6 +702,8 @@ ab_install() {
 		cp "$N/$f" "$BOOT/$f.new" && sync && mv -f "$BOOT/$f.new" "$BOOT/$f" || fail
 	done
 	sync
+	# finished: only now is this system a way out for the initramfs (its kernel set is complete too)
+	echo "$(ls -ln $SYSD/$NEW.sqfs | awk '{ print $5 }') $VER" > $SYSD/$NEW.ok.new && mv -f $SYSD/$NEW.ok.new $SYSD/$NEW.ok || fail
 	kernel_try_prepare "$NEWSET" ab $ABTRY "$CURSET|$CURMODE|$CUR" || fail
 	umount_boot
 	rm -rf "${DL:?}"; echo 0 > $VERIFY; sync
@@ -730,6 +732,7 @@ ab_boot() {
 	if tryboot_active; then
 		if [ "$(ab_sys)" != "$(set_sys "$set")" ]; then
 			log "update: a tryboot start, but not on the new system - going back"
+			rm -f "$SYSD/$(set_sys "$set").ok"
 			kernel_try_clear; sync; reboot; sleep 30
 		fi
 		# the new version started: make it the one in use when the user interface has run for a minute
@@ -777,9 +780,10 @@ ab_rollback() {
 		umount_boot; rm -f $ABPREV; die "No earlier version saved"
 	fi
 	cur="$(active_slot)|$(slot_mode)|$(current)"
-	set_slot "$pset" "$pmode" || { umount_boot; die "The update could not be installed - nothing was changed"; }
+	printf '%s\n' "$cur" > $ABPREV.new && set_slot "$pset" "$pmode" ||
+		{ rm -f $ABPREV.new; umount_boot; die "The update could not be installed - nothing was changed"; }
 	rm -f "$BOOT/notatv-heal"
-	printf '%s\n' "$cur" > $ABPREV.new && mv -f $ABPREV.new $ABPREV # "Undo" again goes forward again
+	mv -f $ABPREV.new $ABPREV # "Undo" again goes forward again
 	sync; umount_boot
 	rm -f $VERIFY
 	log "update: back to $pver (kernel set /$pset, $pmode)"
@@ -789,8 +793,13 @@ ab_rollback() {
 # ---------------------------------------------------------------- rollback
 rollback() {
 	# A/B: a new version waiting to be tried (or being tried) is dropped - the box restarts into the one in use
-	if [ -f $ABTRY ]; then kernel_try_clear; rm -f $VERIFY; log "update: the new version is dropped before it was made permanent"; echo OK; return 0; fi
-	ab_sys >/dev/null && { ab_rollback; return; }
+	if [ -f $ABTRY ]; then
+		read -r st set prev < $ABTRY; [ "$set" = / ] && set=
+		rm -f "$SYSD/$(set_sys "$set").ok" # (never proven: not a way out for the initramfs either)
+		kernel_try_clear; rm -f $VERIFY; log "update: the new version is dropped before it was made permanent"; echo OK; return 0
+	fi
+	# (also on the old system after "Undo": the A/B version it came from is newer than any backup of the old kind)
+	{ ab_sys >/dev/null || [ -f $ABPREV ]; } && { ab_rollback; return; }
 	data_ok
 	kernel_try_clear # a new kernel set waiting to be tried is not used
 	[ -f $BK/version ] && [ -d $BK/root ] || die "No earlier version saved"

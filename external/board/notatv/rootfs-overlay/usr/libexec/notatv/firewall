@@ -11,6 +11,7 @@ command -v nft >/dev/null || exit 0
 
 LAN4="10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16"
 LAN6="fe80::/10, fc00::/7"
+NEW=$RUN/firewall.nft.new.$$ # (two of these can run at once: cable and Wi-Fi)
 rules() { # the table for $set4 and $set6
 	echo "table inet notatv"
 	echo "delete table inet notatv"
@@ -41,19 +42,19 @@ apply)
 	for a in $v4; do set4="$set4, $a"; done
 	for a in $v6; do set6="$set6, $a"; done
 	# one transaction: the old table is replaced in the same step, never a moment without rules
-	rules > $RUN/firewall.nft.new
+	rules > $NEW
 	# unchanged: nothing to do (net watch calls this every time the addresses might have changed)
-	cmp -s $RUN/firewall.nft.new $RUN/firewall.nft 2>/dev/null && nft list table inet notatv >/dev/null 2>&1 && { rm -f $RUN/firewall.nft.new; exit 0; }
-	if nft -f $RUN/firewall.nft.new 2>$RUN/firewall.err; then
-		mv $RUN/firewall.nft.new $RUN/firewall.nft
+	cmp -s $NEW $RUN/firewall.nft 2>/dev/null && nft list table inet notatv >/dev/null 2>&1 && { rm -f $NEW; exit 0; }
+	if nft -f $NEW 2>$RUN/firewall.err; then
+		mv $NEW $RUN/firewall.nft
 	else
 		# never without a filter because of one odd address: the local networks everyone has. When that fails too (no
 		# nftables in the kernel), the rules from before stay, if there are any
 		log "firewall: $(head -3 $RUN/firewall.err | tr '\n' ' ') - only the standard local networks"
 		set4=$LAN4 set6=$LAN6
-		rules > $RUN/firewall.nft.new
-		nft -f $RUN/firewall.nft.new 2>$RUN/firewall.err || log "firewall: $(head -3 $RUN/firewall.err | tr '\n' ' ')"
-		rm -f $RUN/firewall.nft.new $RUN/firewall.nft # tried again next time
+		rules > $NEW
+		nft -f $NEW 2>$RUN/firewall.err || log "firewall: $(head -3 $RUN/firewall.err | tr '\n' ' ')"
+		rm -f $NEW $RUN/firewall.nft # tried again next time
 	fi
 	;;
 off) off ;;

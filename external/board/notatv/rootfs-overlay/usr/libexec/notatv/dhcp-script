@@ -19,14 +19,14 @@ bound|renew)
 		for r in $router; do ip route add default via $r dev $interface metric $metric; break; done
 	fi
 	# /etc/resolv.conf is a symlink into /run (RAM): write there, so the rootfs is not changed
-	R=/run/resolv.conf
-	: > $R.tmp
-	[ -n "$domain" ] && echo "search $domain" >> $R.tmp
-	for d in $dns; do echo "nameserver $d" >> $R.tmp; done
+	R=/run/resolv.conf T=/run/resolv.conf.$$ # (cable and Wi-Fi can get an address at the same time)
+	: > $T
+	[ -n "$domain" ] && echo "search $domain" >> $T
+	for d in $dns; do echo "nameserver $d" >> $T; done
 	# if the DNS server does not answer a query, wait 1 s (not 5) before retrying
-	echo "options timeout:1 attempts:3" >> $R.tmp
-	chmod 644 $R.tmp
-	mv $R.tmp $R
+	echo "options timeout:1 attempts:3" >> $T
+	chmod 644 $T
+	mv $T $R
 	# the firewall lets this network in (it may use public addresses)
 	/usr/libexec/notatv/firewall apply >/dev/null 2>&1 &
 	[ "$1" = bound ] && echo "[$(date +%T)] net: $interface got $ip (up $(cut -d' ' -f1 /proc/uptime) s)" >> /tmp/notatv.log

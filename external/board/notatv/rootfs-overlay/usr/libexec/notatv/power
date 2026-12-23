@@ -24,6 +24,7 @@ on)
 	# the user woke the box (remote key, phone): answer the TV as active source again
 	rm -f $RUN/sleeping
 	$H/cec wake >/dev/null 2>&1 &
+	$H/music resume >/dev/null 2>&1 & # "sleep" paused it: AirPlay and Bluetooth are back on the phone
 	;;
 reboot) $H/logs save; $H/clock save; sync # logs save: only with the troubleshooting log on
 	# after an update with a new kernel or system: start it once with tryboot (update, F3 and A/B); otherwise a normal restart

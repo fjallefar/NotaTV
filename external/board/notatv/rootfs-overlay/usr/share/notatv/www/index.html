@@ -433,11 +433,12 @@ function buzz(){try{navigator.vibrate&&navigator.vibrate(8)}catch(e){}}
    this tab only (sessionStorage) and taken out of the address. With it, every request is encrypted
    (XSalsa20-Poly1305, tweetnacl - crypto.subtle needs https) and the key is also the login; the TV's answers about
    what it shows come back encrypted with it too. Without it: the code, which can send keys and text, not logins. */
-var KEY=null,PIN='';
+var KEY=null,PIN='',GOTO='';
 function ub64(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var b=atob(s),a=new Uint8Array(b.length);for(var i=0;i<b.length;i++)a[i]=b.charCodeAt(i);return a}
 function b64u(a){var s='';for(var i=0;i<a.length;i+=8192)s+=String.fromCharCode.apply(null,a.subarray(i,i+8192));return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
 try{
   var hm=location.hash.match(/[#&]k=([A-Za-z0-9_-]{43})/);
+  if(/[#&]youtube\b/.test(location.hash))GOTO='a-ytacc'; /* the QR code on the YouTube screen: straight to its form */
   if(hm){sessionStorage.setItem('notatv_key',hm[1]);history.replaceState(null,'',location.pathname)}
   var ks=sessionStorage.getItem('notatv_key');if(ks&&window.nacl)KEY=ub64(ks);
   PIN=sessionStorage.getItem('notatv_pin')||'';
@@ -455,17 +456,20 @@ function unseal(t){
   if(!m)throw new Error('seal');
   return new TextDecoder().decode(m);
 }
-function forget(){KEY=null;PIN='';try{sessionStorage.removeItem('notatv_key');sessionStorage.removeItem('notatv_pin')}catch(e){}}
+function forget(){KEY=null;PIN='';$('pin').value='';try{sessionStorage.removeItem('notatv_key');sessionStorage.removeItem('notatv_pin')}catch(e){}}
 function enc(o){return Object.keys(o).filter(function(k){return o[k]!==undefined}).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(o[k])}).join('&')}
 
 var connected=false;
 function showConnect(msg){
   connected=false;stopState();
+  closeSheet();closeConfirm();kbOpen=null;kbId=0;tDirty=false;tWant=null;tSent='';$('tinput').value='';
   $('app').classList.add('hide');$('connect').classList.remove('hide');
   $('connerr').textContent=msg||'';
 }
 function showApp(){
-  if(!connected){connected=true;$('connect').classList.add('hide');$('app').classList.remove('hide');refreshTexts();startState()}
+  if(!connected){connected=true;$('connect').classList.add('hide');$('app').classList.remove('hide');refreshTexts();startState();
+    if(GOTO){view('setup');$(GOTO).classList.add('open');$(GOTO).scrollIntoView();GOTO=''}
+  }
 }
 /* one request; auth errors send the page back to the connect screen */
 function call(ep,body,signal){
@@ -601,17 +605,17 @@ function startState(){if(stOn||!connected||document.hidden)return;stOn=true;stFa
 function stopState(){stOn=false;clearTimeout(stTimer);if(stCtl){try{stCtl.abort()}catch(e){}stCtl=null}}
 function pollState(){
   if(!stOn)return;
-  stCtl=window.AbortController?new AbortController():null;
-  var to=setTimeout(function(){stCtl&&stCtl.abort()},30000);
-  call('state','since='+encodeURIComponent(stK),stCtl&&stCtl.signal).then(function(r){
-    clearTimeout(to);if(!stOn)return;
+  var ctl=stCtl=window.AbortController?new AbortController():null; /* its own: a later poll is not stopped by this one's clock */
+  var to=setTimeout(function(){ctl&&ctl.abort()},30000);
+  call('state','since='+encodeURIComponent(stK),ctl&&ctl.signal).then(function(r){
+    clearTimeout(to);if(!stOn||stCtl!==ctl)return;
     if(!r.ok)throw new Error('http');
     var j=JSON.parse(unseal(r.text));
     stFails=0;online=true;stK=j.k||'';sleepOn=!!j.sleep;applyTV(j.tv);setPill();
     stTimer=setTimeout(pollState,60);
   }).catch(function(e){
     clearTimeout(to);
-    if(e&&e.message=='auth'||!stOn)return;
+    if(e&&e.message=='auth'||!stOn||stCtl!==ctl)return;
     stFails++;if(stFails>1){online=false;setPill()}
     stTimer=setTimeout(pollState,Math.min(10000,1000*stFails));
   });
@@ -648,13 +652,15 @@ function applyTV(t){
 }
 
 /* ---------- type on the TV: the TV's keyboard opens -> this field opens; what you type shows on the TV at once ---------- */
-var kbId=0,kbOpen=null,tSent='',tBusy=false,tWant=null,tTimer=null,sheetManual=false;
+var kbId=0,kbOpen=null,tSent='',tBusy=false,tWant=null,tTimer=null,sheetManual=false,tDirty=false;
+/* a password field on the TV: only with the QR code's key, never in plain text */
+function locked(){return !!(kbOpen&&kbOpen.pw&&!KEY)}
 function openSheet(){$('scrim').classList.add('on');$('tsheet').classList.add('on');setTimeout(function(){$('tinput').focus()},250)}
 function closeSheet(){$('tsheet').classList.remove('on');if(!$('csheet').classList.contains('on'))$('scrim').classList.remove('on');$('tinput').blur();sheetManual=false}
 function kbState(kb){
   kbOpen=kb||null;
   if(kb&&kb.id!==kbId){ /* a new text field on the TV: an empty field here */
-    kbId=kb.id;$('tinput').value='';tSent='';tWant=null;
+    kbId=kb.id;$('tinput').value='';tSent='';tWant=null;tDirty=false;
     $('ttitle').textContent=kb.title||T('Type on the TV');
     $('tinput').type=kb.pw?'password':'text';
     openSheet();
@@ -662,31 +668,38 @@ function kbState(kb){
     $('tinput').value='';tSent='';closeSheet();
   }
   if(!kb)kbId=0;
-  var live=$('tlive');live.classList.toggle('no',!kb);
-  $('tlivetx').textContent=kb?T('Shows on the TV while you type'):T('Open a text field on the TV first (e.g. search or password)');
+  var live=$('tlive');live.classList.toggle('no',!kb||locked());
+  $('tinput').disabled=$('tdone').disabled=locked();
+  $('tlivetx').textContent=locked()?T('Scan the QR code on the TV to send logins.'):kb?T('Shows on the TV while you type'):T('Open a text field on the TV first (e.g. search or password)');
   $('tsub').textContent=kb&&kb.title?T('The text field on the TV'):'';
 }
 function sendLive(){
   clearTimeout(tTimer);tTimer=null;
-  if(tBusy||tWant===null||!kbOpen)return;
+  if(tBusy||tWant===null||!kbOpen||locked())return;
   var t=tWant;tWant=null;if(t===tSent)return;
   tBusy=true;
   post({_textlive:t}).then(function(){tBusy=false;tSent=t;sendLive()}).catch(function(e){tBusy=false;fail(e)});
 }
 $('tinput').addEventListener('input',function(){
-  if(!kbOpen)return;tWant=$('tinput').value;if(!tTimer)tTimer=setTimeout(sendLive,110);
+  tDirty=true;if(!kbOpen)return;tWant=$('tinput').value;if(!tTimer)tTimer=setTimeout(sendLive,110);
 });
-$('tclear').onclick=function(){$('tinput').value='';$('tinput').focus();if(kbOpen){tWant='';sendLive()}};
+$('tclear').onclick=function(){$('tinput').value='';$('tinput').focus();tDirty=true;if(kbOpen){tWant='';sendLive()}};
 $('tform').onsubmit=function(e){
   e.preventDefault();
   var t=$('tinput').value;
   if(!kbOpen&&!t){closeSheet();return}
+  if(locked())return;
+  if(!kbOpen&&online){toast(T('Open a text field on the TV first (e.g. search or password)'));return} /* the text stays here */
+  if(kbOpen&&!tDirty){ /* nothing typed here: Done as on the remote, the text already on the TV is kept */
+    post({_key:'playpause'}).then(function(r){if(!r.ok){toast(tr(r.text));return}kbId=kbOpen?kbOpen.id:0;closeSheet();toast(T('Sent to TV'))}).catch(fail);
+    return;
+  }
   clearTimeout(tTimer);tTimer=null;tWant=null;
   var go=function(){
     if(tBusy){setTimeout(go,60);return}
     post(kbOpen?{_textdone:t}:{_text:t}).then(function(r){
       if(!r.ok){toast(tr(r.text));return}
-      $('tinput').value='';tSent='';kbId=kbOpen?kbOpen.id:0;closeSheet();
+      $('tinput').value='';tSent='';tDirty=false;kbId=kbOpen?kbOpen.id:0;closeSheet();
       toast(kbOpen?T('Sent to TV'):tr(r.text=='OK'?T('Sent to TV'):r.text));
     }).catch(fail);
   };
@@ -736,7 +749,7 @@ function submit(form,body,clear){
     var wait=r.ok&&r.text=='Approve on the TV';
     result(form,r.ok,wait,wait?T('Sent - approve it on the TV'):r.text=='OK'?T('Sent to TV'):tr(r.text));
     if(r.ok)clear.forEach(function(id){var x=$(id);if(x.type=='file'){x.value='';fileLabel(x)}else x.value=''});
-  }).catch(function(e){b.disabled=false;fail(e)});
+  }).catch(function(e){b.disabled=!KEY&&form.hasAttribute('data-secret');fail(e)});
 }
 function fileLabel(inp){var l=inp.parentNode.querySelector('b');if(!l._t)l._t=l.textContent;l.textContent=inp.files&&inp.files[0]?inp.files[0].name:l._t}
 document.querySelectorAll('.file input').forEach(function(i){i.onchange=function(){fileLabel(i)}});

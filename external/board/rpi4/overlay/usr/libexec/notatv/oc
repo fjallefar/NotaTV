@@ -25,6 +25,11 @@ END="# --- slut overclock ---"
 FAILED=/data/notatv/oc-failed
 PENDING=/data/notatv/oc-pending
 
+# the updater uses the same boot files (tryboot.txt, config.txt): never both at once
+lock() { mkdir -p $RUN; exec 9> $RUN/update.lock; flock $1 9; }
+# an update that waits for its trial start owns tryboot.txt (see update: kernel_try_prepare)
+update_waits() { [ -f /.notatv-kernel-try ] || [ -f /data/system/try ]; }
+
 mount_boot() {
 	mountpoint -q $BOOT && return 0
 	mkdir -p $BOOT
@@ -61,10 +66,20 @@ status)
 apply)
 	want=$(cfg_get $KEY $DEF)
 	case "$want" in ''|*[!0-9]*) want=$DEF ;; esac # only a plain number of MHz (a broken value means the standard)
+	lock -n || { echo "An update is already running"; exit 1; }
+	update_waits && { echo "Restart the box to finish the previous update"; exit 1; }
 	mount_boot || { echo "Cannot find the boot partition"; exit 1; }
 	make_config "$want" > $BOOT/tryboot.txt.new
 	if cmp -s $BOOT/tryboot.txt.new $BOOT/config.txt; then
 		rm -f $BOOT/tryboot.txt.new
+		if [ -f $PENDING ]; then # another frequency is being tried right now: give it up
+			rm -f $PENDING $BOOT/tryboot.txt
+			sync; umount $BOOT
+			log "overclock: forsøget er opgivet - tilbage til $want MHz"
+			reboot
+			exit 0
+		fi
+		umount $BOOT
 		msg "%s MHz is already active" "$want"
 		exit 0
 	fi
@@ -100,8 +115,16 @@ boot)
 		sleep 60
 		# the UI must be running and the firmware responding (a hung GPU firmware locks up tvmon)
 		pidof tvshell >/dev/null && timeout 5 tvmon -1 >/dev/null 2>&1 || exit 0
+		lock || exit 0
+		# still the same test (not given up, and tryboot.txt not taken over by an update)
+		[ "$(cat $PENDING 2>/dev/null)" = "$want" ] && ! update_waits || exit 0
 		mount_boot || exit 0
-		cp $BOOT/tryboot.txt $BOOT/config.txt.new && mv $BOOT/config.txt.new $BOOT/config.txt
+		grep -q "^arm_freq=$want\$" $BOOT/tryboot.txt 2>/dev/null &&
+			cp $BOOT/tryboot.txt $BOOT/config.txt.new && sync && mv $BOOT/config.txt.new $BOOT/config.txt || {
+			rm -f $BOOT/config.txt.new; umount $BOOT
+			log "overclock: $want MHz kunne ikke gemmes i config.txt"
+			exit 0
+		}
 		rm -f $BOOT/tryboot.txt $PENDING
 		sync; umount $BOOT
 		log "overclock: $want MHz gjort permanent"

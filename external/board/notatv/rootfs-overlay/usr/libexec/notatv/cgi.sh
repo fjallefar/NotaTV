@@ -59,12 +59,14 @@ SEEN=/run/notatv/phone-seen
 auth_request() {
 	box=$(getval _box)
 	if [ -n "$box" ]; then
-		plain=$(urldecode "$box" | /usr/libexec/notatv/phonebox open $KEYF 2>/dev/null) ||
+		case "$box" in *[!A-Za-z0-9_-]*) reply "400 Bad Request" "Error" ;; esac
+		plain=$(printf '%s' "$box" | /usr/libexec/notatv/phonebox open $KEYF 2>/dev/null) ||
 			reply "401 Unauthorized" "The QR code is old - scan the new one on the TV (Settings → Network → Connect a phone)"
-		h=$(printf '%s' "$box" | sha256sum | cut -c1-32)
+		# known by its nonce (24 bytes = the first 32 characters): the same box written another way is still the same
+		h=$(printf '%s' "$box" | cut -c1-32)
 		exec 7> $LOCK.seen
 		flock 7
-		grep -qx "$h" $SEEN 2>/dev/null && reply "409 Conflict" "Sent twice - try again"
+		grep -qxF -e "$h" $SEEN 2>/dev/null && reply "409 Conflict" "Sent twice - try again"
 		{ tail -n 499 $SEEN 2>/dev/null; echo "$h"; } > $SEEN.tmp && mv $SEEN.tmp $SEEN
 		flock -u 7
 		data=$plain
