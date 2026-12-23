@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 1.0.49
+
+> **In short:** Casting and mirroring work again: YouTube, Plex, iPhone and Android.
+> - YouTube cast works again (link your phone once more)
+> - Plex cast is back in the Plex app and on app.plex.tv
+> - Mirror an iPhone or an Android phone's screen to the TV
+> - A new cast takes over what is playing
+> - DRTV: no freeze at sign-out, Back lands on the same row, Play picks the episode you saw last
+
+<!-- tldr:da
+Kort: Casting og mirroring virker igen: YouTube, Plex, iPhone og Android.
+- YouTube cast virker igen (tilknyt telefonen igen)
+- Plex cast er tilbage i Plex-appen og på app.plex.tv
+- Mirror en iPhone eller en Android-skærm til TV'et
+- En ny cast overtager det, der spiller
+- DRTV: ingen frysning ved logud, Tilbage lander på samme række, Afspil vælger det afsnit du så sidst
+-->
 
 - **YouTube 1.0.17:** casting from the YouTube app works again. In December YouTube began to require a secret together with the TV's number, and refused boxes
   without it. Phones linked with a TV code must be linked once more.
