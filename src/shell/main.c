@@ -334,8 +334,11 @@ void app_replace(Screen *s, Screen *with) {
 }
 
 void app_home(void) {
-    if (depth > 1 && !home_only) snapshot_close();
-    while (depth > 1) {
+    int keep = 1; /* the first time, the setup guide is finished first: Home in its keyboard or list goes back to it */
+    if (!cfg_int("setup_done", 0))
+        for (int i = 1; i < depth; i++) if (stack[i]->name && !strcmp(stack[i]->name, "setup")) keep = i + 1;
+    if (depth > keep && keep == 1 && !home_only) snapshot_close();
+    while (depth > keep) {
         Screen *s = stack[--depth];
         destroy_screen(s);
     }
@@ -355,7 +358,6 @@ void app_home(void) {
 static uint32_t mode_asked;      /* the TV asked about (or already confirmed) ... */
 static const char *mode_kind;    /* ... and for which signal */
 static double mode_deadline;     /* > 0: waiting for an answer until then */
-static Screen *mode_dlg;
 static int mode_answer;          /* 0 none yet, 1 keep, 2 switch back */
 static void mode_done(void *ud, bool yes) { (void)ud; mode_answer = yes ? 1 : 2; }
 
@@ -375,13 +377,12 @@ static void mode_check(double now) {
             confirm_open(T("Can you see this?"),
                          T("The TV now gets 4K at 60 Hz in a format it asks for. Choose Keep. If nothing is chosen within 15 seconds, the box switches back."),
                          T("Keep"), T("Switch back"), mode_done, NULL);
-            mode_dlg = app_top();
             mode_deadline = now + 15;
         }
     }
     if (mode_deadline <= 0 || (!mode_answer && now < mode_deadline)) return;
     mode_deadline = 0;
-    if (!mode_answer && app_top() == mode_dlg) app_pop();
+    if (!mode_answer) confirm_dismiss(mode_done);
     if (!id || kind != mode_kind) return; /* the TV or the signal changed meanwhile */
     snprintf(key, sizeof key, "%s_%s", kind, mode_answer == 1 ? "ok" : "bad");
     if (!mode_answer && !strcmp(kind, "hdmi20")) {
@@ -826,6 +827,28 @@ void draw_hint(float x, float y, const char *keys, const char *label) {
 }
 
 float draw_chips(float x, float y, const char *const *labels, int n, int sel) {
+    /* more than there is room for: the row moves so the chosen one is in view (and stays there when focus leaves it) */
+    static struct { const char *first; int n; float off; double t; } row;
+    float all = 0, mid = 0;
+    for (int i = 0; i < n; i++) {
+        if (!labels[i] || !*labels[i]) continue;
+        float w = text_width(F_SEMI, 24, labels[i]) + 48;
+        if (i == sel) mid = all + w / 2;
+        all += w + 16;
+    }
+    float room = UI_W - 96 - x;
+    if (all - 16 > room) {
+        double now = app_time();
+        bool same = row.first == labels[0] && row.n == n && now - row.t < 0.5;
+        if (!same) row.off = 0;
+        if (sel >= 0) {
+            float to = mid - room / 2, max = all - 16 - room;
+            to = to < 0 ? 0 : to > max ? max : to;
+            row.off = same ? anim_to(row.off, to, (float)(now - row.t), 14) : to;
+        }
+        row.first = labels[0]; row.n = n; row.t = now;
+        x -= row.off;
+    }
     for (int i = 0; i < n; i++) {
         if (!labels[i] || !*labels[i]) continue;
         float f = focus_amt(labels[i], i == sel), fc = f < 0 ? 0 : f > 1 ? 1 : f;
@@ -936,11 +959,11 @@ static void pending_cb(void *ud, bool yes) {
 static void pending_show(char *val) {
     static const struct { const char *k, *label; bool show; } lbl[] = {
         {"iptv_url", N_("Live TV playlist"), true}, {"iptv_epg", N_("Program guide"), true}, {"xtream_server", N_("Xtream server"), true},
-        {"xtream_user", N_("Xtream username"), true}, {"xtream_pass", N_("Xtream password"), false}, {"media_share", N_("Network drive"), false},
+        {"xtream_user", N_("Xtream username"), true}, {"xtream_pass", N_("Xtream password"), false}, {"media_share", N_("Network drive"), true},
         {"device_name", N_("Name of the box"), true}};
     Pending *p = xcalloc(1, sizeof *p);
     p->kv = str_dup(val);
-    char msg[512] = "";
+    char msg[1500] = "";
     char *sv_line;
     for (char *line = strtok_r(val, "\n", &sv_line); line; line = strtok_r(NULL, "\n", &sv_line)) {
         char *eq = strchr(line, '=');
@@ -949,8 +972,17 @@ static void pending_show(char *val) {
         if (!strcmp(line, "_from")) { snprintf(p->from, sizeof p->from, "%s", eq + 1); continue; }
         for (size_t i = 0; i < sizeof lbl / sizeof lbl[0]; i++)
             if (!strcmp(line, lbl[i].k)) {
-                char one[160];
-                if (lbl[i].show && eq[1]) snprintf(one, sizeof one, "%s: %.70s\n", T(lbl[i].label), eq + 1);
+                char one[400], val1[600];
+                share_shown(eq + 1, val1, sizeof val1); /* an address without its login */
+                if (strlen(val1) > 150) { /* a long one: the start and the end, so it can still be recognized */
+                    size_t cut = 95, tail = strlen(val1) - 50;
+                    while (cut > 0 && ((unsigned char)val1[cut] & 0xC0) == 0x80) cut--;
+                    while (((unsigned char)val1[tail] & 0xC0) == 0x80) tail++;
+                    char end[64];
+                    snprintf(end, sizeof end, "%s", val1 + tail);
+                    snprintf(val1 + cut, sizeof val1 - cut, "…%s", end);
+                }
+                if (lbl[i].show && eq[1]) snprintf(one, sizeof one, "%s: %s\n", T(lbl[i].label), val1);
                 else snprintf(one, sizeof one, "%s%s\n", T(lbl[i].label), eq[1] ? "" : T(" (cleared)"));
                 strncat(msg, one, sizeof msg - strlen(msg) - 1);
             }
@@ -1017,7 +1049,7 @@ static void inbox_check(void) {
         else if (!strcmp(e->d_name, "_textlive")) keyboard_inject_ex(val, 1); /* while typing on the phone */
         else if (!strcmp(e->d_name, "_textdone")) keyboard_inject_ex(val, 2);
         else if (!strcmp(e->d_name, "_toast")) app_toast("%s", tr_msg(val));
-        else if (!strcmp(e->d_name, "_pending")) pending_show(val);
+        else if (!strcmp(e->d_name, "_pending") || !strncmp(e->d_name, "_pending.", 9)) pending_show(val);
         else if (!strcmp(e->d_name, "_wake")) { screensaver = false; input_touch(); } /* "Turn on" on the phone page */
         else if (!strcmp(e->d_name, "_shot")) { /* developer mode only: a screenshot to /tmp/<name>.bmp (audit 11/11 B7) */
             const char *nm = !strncmp(val, "/tmp/", 5) ? val + 5 : val;
@@ -1058,6 +1090,7 @@ void app_background_tick(bool playing) {
     appcat_tick(); /* finishes App Store installs; moves boxes from 1.0.x to App Store apps */
     cfg_reap(); /* old tokens and passwords are zeroed a minute after they were replaced (PV3) */
     soft_sleep_wake(); /* a key press ends soft sleep - also during playback (remote key stops it) */
+    quick_tick(playing); /* the sleep timer - also while a film plays */
     idle_sleep_tick(playing); /* automatic sleep - also while a video plays ("Are you still watching?") */
     power_warn_tick(); /* too weak power supply: one notification per start (also during video) */
     phone_state_tick(); /* the phone page's view of the TV - only while a phone asks */
@@ -1210,9 +1243,14 @@ static void draw_toast(void) {
     if (age > 3.5) return;
     float a = age < 0.2 ? (float)(age / 0.2) : (age > 3.0 ? (float)((3.5 - age) / 0.5) : 1.0f);
     /* top center, the same pill as the player's messages (notatv-osd.lua) */
-    float w = text_width(F_BOLD, 28, toast_msg) + 72;
-    float x = UI_W / 2 - w / 2, y = 48 - (1 - a) * 16;
-    draw_panel(x, y, w, 66, 33, a);
+    float w = text_width(F_BOLD, 28, toast_msg) + 72, y = 48 - (1 - a) * 16;
+    if (w > 1400) { /* a long one (a server's own message): up to three lines, never past the screen's edges */
+        int n = text_draw_wrap_center(F_BOLD, 28, 0, -400, 1328, 3, 38, color_alpha(C_TEXT, 0), toast_msg);
+        draw_panel(UI_W / 2 - 700, y, 1400, 28 + 38 * n, 33, a);
+        text_draw_wrap_center(F_BOLD, 28, UI_W / 2 - 664, y + 16, 1328, 3, 38, color_alpha(C_TEXT, a), toast_msg);
+        return;
+    }
+    draw_panel(UI_W / 2 - w / 2, y, w, 66, 33, a);
     text_draw(F_BOLD, 28, UI_W / 2, y + 16, color_alpha(C_TEXT, a), AL_CENTER, toast_msg);
 }
 
@@ -1403,6 +1441,7 @@ int main(int argc, char **argv) {
 
     app_push(home_screen());
     /* first boot: the setup guide (not in automatic UI tests, unless TVSHELL_SETUP=1) */
+    if (*cfg_get("phone_pin", "")) phone_pin(); /* a short code from an old version is replaced now, not first when it is shown */
     if ((!cfg_int("setup_done", 0) || cfg_int("setup_resume", 0)) && (!script || getenv("TVSHELL_SETUP"))) app_push(setup_screen());
     double last = app_time();
     bool first_frame = true;
@@ -1451,7 +1490,6 @@ int main(int argc, char **argv) {
         g_dt = dt;
         g_frame++;
         org_pending = false; /* an origin is only for a screen opened in the same frame */
-        quick_tick();
 
         double ph1 = app_time();
         InputEvent ev;
@@ -1507,17 +1545,17 @@ int main(int argc, char **argv) {
         }
         close_t = anim_to(close_t, 0, dt, 13);
         ui_dim = anim_to(ui_dim, 0, dt, 7);
+        static bool ss_left;
         if (screensaver) { /* ease-in-out fade in: glides in over a second */
+            ss_left = true;
             float p = (float)((now - ss_t) / 1.0);
             if (p > 1) p = 1;
             ss_fade = p * p * (3 - 2 * p);
         } else {
             ss_fade = anim_to(ss_fade, 0, dt, 16); /* quick fade back to the UI */
-            static bool ss_photos_left;
-            if (ss_fade > 0.003f) ss_photos_left = true;
             stats_pause(false);
             if (depth <= 1) stats_app_leave(); /* back on the home screen */
-            else if (ss_photos_left) { ss_photos_left = false; screensaver_end(); }
+            if (ss_left && ss_fade < 0.003f) { ss_left = false; screensaver_end(); } /* faded out: the photos go */
         }
         if (!ren) continue;
         if (idle_skip_frame(now)) continue;

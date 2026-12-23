@@ -47,7 +47,7 @@ static const char *app_label(const char *id) {
 }
 
 static void fmt_hours(double secs, char *out, size_t n) {
-    if (secs >= 3600) snprintf(out, n, T("%.1f h"), secs / 3600);
+    if (secs >= 3600) { snprintf(out, n, T("%.1f h"), secs / 3600); num_text(out); }
     else snprintf(out, n, T("%d min"), (int)(secs / 60 + 0.5));
 }
 
@@ -146,6 +146,7 @@ Screen *stats_screen(void) {
     s->name = "stats";
     s->st = v;
     s->enter = stats_enter;
+    s->resume = stats_enter; /* the log may have been deleted meanwhile (Settings from the control center) */
     s->update = stats_update;
     s->draw = stats_draw;
     s->input = stats_input;

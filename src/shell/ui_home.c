@@ -100,6 +100,7 @@ typedef struct {
     double refreshed, fetched;
     /* the photograph behind everything */
     char bg_url[512], pend_url[512];
+    int bg_gen;            /* forget_gen when bg was painted */
     double pend_t; /* when the focus reached the image in pend_url */
     Backdrop bg;
     bool bg_there;     /* the picture on screen belongs to the app (and title) in focus */
@@ -253,7 +254,9 @@ static void hid_add(const char *app, const HomeItem *it, int idx) {
     hid_save();
 }
 /* sign-out / uninstall (called from wipe_session_traces and app_uninstall); app NULL = all apps */
+static int forget_gen; /* counted up at every sign-out and uninstall */
 void home_hidden_forget(const char *app) {
+    forget_gen++;
     again_forget(app);
     hid_load();
     for (int i = n_hid - 1; i >= 0; i--) if (!app || !strcmp(hid[i].app, app)) hid_del(i);
@@ -394,9 +397,11 @@ static void home_enter(Screen *s) {
     read_layout();
     if (h->moving) save_order();
     h->moving = h->editing = false;
-    /* Never cross-fade a previous account's backdrop after returning from an app. */
-    h->bg_url[0] = 0;
-    backdrop_reset(&h->bg);
+    if (h->bg_gen != forget_gen) { /* an account's picture never stays after a sign-out; otherwise it is there at once */
+        h->bg_gen = forget_gen;
+        h->bg_url[0] = 0;
+        backdrop_reset(&h->bg);
+    }
     build_vis();
     if (h->col >= n_vis) h->col = 0;
     fetch_rows();

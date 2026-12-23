@@ -103,6 +103,15 @@ void stats_pause(bool idle) {
     cur_since = app_time();
 }
 
+/* the start of a subtitle is a series, a channel or an artist - and not a year, a length ("120 min") or "S1 E2" */
+static bool says_what(const char *g) {
+    int a = 0, n = 0;
+    if (sscanf(g, "%d%n", &a, &n) == 1 && ((!g[n] && a > 1880 && a < 2200) || !strcmp(g + n, " min"))) return false;
+    n = 0;
+    if (sscanf(g, "%*[A-Za-z]%*d %*[A-Za-z]%*d%n", &n) == 0 && n > 0 && !g[n]) return false;
+    return true;
+}
+
 /* player.c: one playback ended */
 void stats_played(const char *title, const char *subtitle, double secs) {
     char group[160] = "";
@@ -110,6 +119,8 @@ void stats_played(const char *title, const char *subtitle, double secs) {
         snprintf(group, sizeof group, "%s", subtitle);
         char *dot = strstr(group, " · ");
         if (dot) *dot = 0;
+        /* "1923 · S1 E2": a series that is called a year */
+        if (!says_what(group) && !(dot && !says_what(subtitle + (dot - group) + strlen(" · ")))) group[0] = 0; /* then it is the title that says what was watched */
     }
     stats_write('p', cur_app[0] ? cur_app : "other", secs, group, title);
 }
@@ -118,12 +129,14 @@ void stats_played(const char *title, const char *subtitle, double secs) {
 void stats_forget(const char *id) {
     if (!id || !*id) return;
     stats_rewrite(keep_other_apps, id);
+    if (!strcmp(cur_app, id)) cur_since = app_time(); /* the time until now is not written when the app is left */
 }
 
 void stats_forget_all(void) {
     char path[512];
     log_path(path, sizeof path);
     unlink(path);
+    cur_since = app_time();
 }
 
 /* ---------- reading (the statistics screen) ---------- */
@@ -159,7 +172,8 @@ int stats_read(long since, StatRow **apps, int *n_apps, StatRow **groups, int *n
         }
         if (fld[1][0] == 'p') {
             *total_play += secs;
-            const char *g = fld[4][0] ? fld[4] : fld[5];
+            char g[sizeof (*groups)->name]; /* as long as it is kept, or a long title would never match itself */
+            snprintf(g, sizeof g, "%s", fld[4][0] && says_what(fld[4]) ? fld[4] : fld[5]);
             if (!*g) continue;
             int i;
             for (i = 0; i < *n_groups && strcmp((*groups)[i].name, g); i++) {}

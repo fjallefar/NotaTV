@@ -23,7 +23,7 @@ void app_notify(const char *title, const char *text) {
         player_osd(buf, (int)(SHOW_S * 1000));
         return;
     }
-    if (qn == QMAX) { memmove(q, q + 1, sizeof q[0] * (QMAX - 1)); qn--; } /* the oldest waiting one goes */
+    if (qn == QMAX) { memmove(q + 1, q + 2, sizeof q[0] * (QMAX - 2)); qn--; } /* the oldest waiting one goes, not the one on screen */
     snprintf(q[qn].title, sizeof q[qn].title, "%s", title ? title : "");
     snprintf(q[qn].text, sizeof q[qn].text, "%s", text);
     SDL_Log("notify: besked i kø (%d)", qn + 1); /* never the text: it can be private */

@@ -99,6 +99,14 @@ static inline const char *ch_text(uint32_t c, char *b) {
     b[n] = 0;
     return b;
 }
+/* a number for the screen: "2.30" becomes "2,30" where the language writes it so. Only a point between two digits, so a
+   whole text can be given ("1.3 MB"). Never for a number that goes to a server or into a file. Inline as above */
+static inline char *num_text(char *s) {
+    if (!strcmp(i18n_lang(), "da"))
+        for (char *p = s; *p; p++)
+            if (*p == '.' && p > s && p[-1] >= '0' && p[-1] <= '9' && p[1] >= '0' && p[1] <= '9') *p = ',';
+    return s;
+}
 
 void input_init(bool use_evdev);
 void input_shutdown(void);
@@ -191,6 +199,7 @@ bool img_draw(Image *im, float x, float y, float w, float h, float radius, float
 /* draw with "cover" cropping (fills the whole rectangle) */
 bool img_draw_cover(Image *im, float x, float y, float w, float h, float radius, float alpha);
 void img_cache_trim(void);
+NOTA_NEW void img_drop(const char *url); /* a picture that is not shown again (a new still replaced it) */
 void img_cache_clear(void);
 /* save an image (from the cache or fetched now) as raw BGRA scaled to max w*h - for the mpv overlay */
 bool img_export_bgra(const char *url, const char *path, int maxw, int maxh, int *ow, int *oh);
@@ -429,6 +438,9 @@ NOTA_NEW int app_run_fullscreen(const char *path, char *const *argv, const char 
 void app_video_resume(void);
 void app_quit(void);
 const char *app_ip(void);
+/* the phone page's address for a QR code, with the key that lets the phone send logins (encrypted). part = where on
+   the page ("youtube" = Add a YouTube account) or NULL. false: no address (the page is off, no network) */
+NOTA_NEW bool phone_page_url(char *out, size_t n, const char *part);
 float app_boot_time(void);
 int app_cfg_gen(void); /* counted up when the configuration is changed from outside (phone) */
 void app_cfg_changed(void); /* count it up (e.g. an app saved something that came from the phone) */
@@ -833,7 +845,8 @@ void bt_forget_all(void);
 void bt_forget(const char *path);       /* forget one paired device */
 void power_menu_open(void);
 NOTA_NEW void quick_open(void); /* the quick panel from the right (sleep timer, settings shortcuts, power) */
-void quick_tick(void);
+void quick_tick(bool playing); /* the sleep timer */
+bool sleep_timer_due(void);    /* for games and full-screen apps, which have their own loop: time to stop */
 void soft_sleep_wake(void); /* a key press while the box is softly asleep (quick.c): clears /run/notatv/sleeping */
 void idle_sleep_tick(bool playing); /* automatic sleep after cfg auto_sleep hours without a key press (quick.c) */
 

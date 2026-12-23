@@ -12,7 +12,7 @@
 
 void home_begin_edit(void); /* ui_home.c */
 
-/* the sleep timer: the box goes to sleep at this time (0 = off). Checked by quick_tick every frame */
+/* the sleep timer: the box goes to sleep at this time (0 = off). Checked by quick_tick, also while something plays */
 static double sleep_at;
 static bool sleep_warned;
 static const int sleep_mins[] = {0, 15, 30, 60, 90, 120};
@@ -42,15 +42,20 @@ void soft_sleep_wake(void) {
             run_cmd("%s/power on &", helper_path());
         }
     } else {
+        if (seen_at) input_touch(); /* woken by the TV or the phone, without a key: the hours asleep are not idle time */
         seen_at = 0;
         last_activity = act;
     }
 }
 
-void quick_tick(void) {
+bool sleep_timer_due(void) { return sleep_at > 0 && app_time() >= sleep_at; }
+void quick_tick(bool playing) {
     if (sleep_at <= 0) return;
     double left = sleep_at - app_time();
-    if (left <= 60 && !sleep_warned) { sleep_warned = true; app_toast("%s", T("The box goes to sleep in 1 minute")); }
+    if (left <= 60 && !sleep_warned) { sleep_warned = true;
+        if (playing) player_osd(T("The box goes to sleep in 1 minute"), 8000);
+        else app_toast("%s", T("The box goes to sleep in 1 minute"));
+    }
     if (left <= 0) {
         sleep_at = 0;
         run_cmd("%s/power sleep &", helper_path());
@@ -264,7 +269,7 @@ static void quick_destroy(Screen *s) {
 }
 
 void quick_open(void) {
-    if (quick_open_now) return;
+    if (quick_open_now) { quick_close(quick_open_now); return; } /* Power again: closes it */
     Screen *s = xcalloc(1, sizeof *s);
     s->name = "quick";
     s->overlay = true;

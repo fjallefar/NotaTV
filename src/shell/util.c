@@ -267,17 +267,45 @@ bool http_request(const char *method, const char *url, const char *const *header
     return http_request_cookies(method, url, headers, body, out, timeout_s, NULL);
 }
 
+/* a header that says nothing about who is asking (may follow a redirect to another server) */
+static bool header_plain(const char *h) {
+    static const char *const ok[] = {"Accept:", "Accept-Language:", "Accept-Encoding:", "Content-Type:", "User-Agent:", "Range:", "Origin:", "Referer:", NULL};
+    for (int i = 0; ok[i]; i++) if (!strncasecmp(h, ok[i], strlen(ok[i]))) return true;
+    return false;
+}
+/* scheme://host:port of an address (without a login in it) */
+static bool same_server(const char *a, const char *b) {
+    CURLU *u[2] = {curl_url(), curl_url()};
+    char *p[2][3] = {{0}};
+    const CURLUPart part[3] = {CURLUPART_SCHEME, CURLUPART_HOST, CURLUPART_PORT};
+    bool same = u[0] && u[1] && !curl_url_set(u[0], CURLUPART_URL, a, 0) && !curl_url_set(u[1], CURLUPART_URL, b, 0);
+    for (int i = 0; i < 2 && same; i++)
+        for (int k = 0; k < 3 && same; k++) same = !curl_url_get(u[i], part[k], &p[i][k], CURLU_DEFAULT_PORT);
+    same = same && !strcasecmp(p[0][1], p[1][1]);
+    /* the same host is also the same server when it only asks for https instead of http */
+    if (same && (strcasecmp(p[0][0], p[1][0]) || strcmp(p[0][2], p[1][2])))
+        same = !strcasecmp(p[0][0], "http") && !strcasecmp(p[1][0], "https");
+    for (int i = 0; i < 2; i++) { for (int k = 0; k < 3; k++) curl_free(p[i][k]); curl_url_cleanup(u[i]); }
+    return same;
+}
+
 bool http_request_cookies(const char *method, const char *url, const char *const *headers,
                           const char *body, HttpBuf *out, long timeout_s, const char *cookie_jar) {
     memset(out, 0, sizeof *out);
     CURL *c = http_handle();
     if (!c) return false;
-    struct curl_slist *hl = NULL;
-    for (int i = 0; headers && headers[i]; i++) hl = curl_slist_append(hl, headers[i]);
+    struct curl_slist *hl = NULL, *plain = NULL;
+    bool secret = false; /* the headers have a login in them (X-Plex-Token, Authorization ...) */
+    for (int i = 0; headers && headers[i]; i++) {
+        hl = curl_slist_append(hl, headers[i]);
+        if (header_plain(headers[i])) plain = curl_slist_append(plain, headers[i]);
+        else secret = true;
+    }
     curl_easy_setopt(c, CURLOPT_URL, url);
     /* an https request may not be redirected to http: the headers (tokens such as X-Plex-Token) would be sent in clear */
     if (!strncasecmp(url, "https://", 8)) curl_easy_setopt(c, CURLOPT_REDIR_PROTOCOLS_STR, "https");
-    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, 1L);
+    /* curl sends our own headers along to wherever it is redirected: with a login in them we follow by hand (below) */
+    curl_easy_setopt(c, CURLOPT_FOLLOWLOCATION, secret ? 0L : 1L);
     curl_easy_setopt(c, CURLOPT_MAXREDIRS, 8L);
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 8L);
     curl_easy_setopt(c, CURLOPT_TIMEOUT, timeout_s);
@@ -299,6 +327,28 @@ bool http_request_cookies(const char *method, const char *url, const char *const
     else if (method && strcmp(method, "POST") == 0) curl_easy_setopt(c, CURLOPT_POSTFIELDS, "");
     CURLcode rc = curl_easy_perform(c);
     curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &out->status);
+    char *at = secret ? str_dup(url) : NULL;
+    for (int hop = 0; secret && rc == CURLE_OK && out->status >= 300 && out->status < 400; hop++) {
+        char *next = NULL;
+        curl_easy_getinfo(c, CURLINFO_REDIRECT_URL, &next);
+        if (!next) break; /* 304 and the like: an answer, not a redirect */
+        if (hop == 8) { rc = CURLE_TOO_MANY_REDIRECTS; break; }
+        next = str_dup(next);
+        if (!strncasecmp(at, "https://", 8) && strncasecmp(next, "https://", 8)) { free(next); rc = CURLE_UNSUPPORTED_PROTOCOL; break; }
+        if (!same_server(at, next)) curl_easy_setopt(c, CURLOPT_HTTPHEADER, plain); /* another server: the login stays here */
+        if (out->status == 303 || ((out->status == 301 || out->status == 302) && method && !strcmp(method, "POST"))) {
+            curl_easy_setopt(c, CURLOPT_CUSTOMREQUEST, (char *)NULL); /* the answer is fetched, the body is not sent again */
+            curl_easy_setopt(c, CURLOPT_HTTPGET, 1L);
+        }
+        free(at);
+        at = next;
+        curl_easy_setopt(c, CURLOPT_URL, at);
+        free(out->data);
+        memset(out, 0, sizeof *out);
+        rc = curl_easy_perform(c);
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &out->status);
+    }
+    free(at);
     if (debug_log_on()) {
         double t = 0;
         curl_easy_getinfo(c, CURLINFO_TOTAL_TIME, &t);
@@ -307,8 +357,9 @@ bool http_request_cookies(const char *method, const char *url, const char *const
                 rc != CURLE_OK ? ", " : "", rc != CURLE_OK ? curl_easy_strerror(rc) : "");
         free(lu);
     }
-    curl_slist_free_all(hl);
     curl_easy_cleanup(c);
+    curl_slist_free_all(hl);
+    curl_slist_free_all(plain);
     if (rc != CURLE_OK) {
         { char *lu = log_url(url); SDL_Log("http: %s fejlede: %s", lu, curl_easy_strerror(rc)); free(lu); }
         return false;
@@ -715,9 +766,10 @@ static void mask_all(char *s, const char *secret) {
 bool url_path_login(const char *path, const char *end, const char **from, const char **to) {
     static const char *const kinds[] = {"/live/", "/movie/", "/series/", "/timeshift/", NULL};
     const char *seg = NULL;
+    int after = 1; /* what follows the login: the stream, and for timeshift also how long and from when */
     for (const char *p = path; p < end && !seg; p++)
         for (int i = 0; kinds[i] && !seg; i++)
-            if ((size_t)(end - p) > strlen(kinds[i]) && !strncmp(p, kinds[i], strlen(kinds[i]))) seg = p + strlen(kinds[i]);
+            if ((size_t)(end - p) > strlen(kinds[i]) && !strncmp(p, kinds[i], strlen(kinds[i]))) { seg = p + strlen(kinds[i]); after = i == 3 ? 3 : 1; }
     bool shrt = !seg;
     if (shrt) { if (path >= end || *path != '/') return false; seg = path + 1; }
     const char *s1 = memchr(seg, '/', (size_t)(end - seg));
@@ -730,6 +782,9 @@ bool url_path_login(const char *path, const char *end, const char **from, const 
         if (d < end && *d == '.') { d++; while (d < end && isalnum((unsigned char)*d)) d++; }
         if (d != end) return false;
     }
+    if (!shrt) /* a password with a / in it: everything up to the stream belongs to the login */
+        for (const char *e = end; after > 0 && e > s2;)
+            if (*--e == '/' && --after == 0) s2 = e;
     *from = seg;
     *to = s2;
     return true;
@@ -988,7 +1043,7 @@ void media_share_tmp(void) {
         gid = g ? g->gr_gid : 0;
     }
     if (!on) return;
-    static const char *const pats[] = {"/tmp/notatv-*.json", "/tmp/notatv-*.bgra", "/tmp/notatv-*.m3u", "/tmp/notatv-sub-*.srt", NULL};
+    static const char *const pats[] = {"/tmp/notatv-*.json", "/tmp/notatv-*.bgra", "/tmp/notatv-*.bgra.[1-9]", "/tmp/notatv-*.m3u", "/tmp/notatv-sub-*.srt", NULL};
     for (int i = 0; pats[i]; i++) {
         glob_t g;
         if (glob(pats[i], 0, NULL, &g) != 0) continue;
@@ -1004,20 +1059,22 @@ void media_share_tmp(void) {
 }
 
 void wipe_session_traces(void) {
-    home_hidden_forget(NULL); /* titles removed from the home row */
+    /* titles removed from the home row: only those of the app that is being signed out (Settings and uninstalling name
+       the app themselves). The other apps' stay hidden */
+    if (*stats_current_app()) home_hidden_forget(stats_current_app());
     img_cache_clear();        /* the images in memory */
     wipe_dir("/tmp/tvimg");
     /* mpv-out.log holds the stream URLs with tokens (Plex/Jellyfin), the yt-dlp log searches, and the subtitle
        files and channel logos show what was watched */
     /* notatv-iptv.m3u has every Live TV stream address (with the Xtream login), notatv-chan.json the channels */
     static const char *const files[] = {"/tmp/mpv.log", "/tmp/mpv.log.1", "/tmp/mpv-out.log", "/tmp/yt-dlp-search.log",
-                                        "/tmp/notatv-nowplaying.json", "/tmp/notatv-subs.json", "/tmp/notatv-poster.bgra",
-                                        "/tmp/notatv-poster-hdr.bgra", "/tmp/notatv-iptv.m3u", "/tmp/notatv-chan.json",
+                                        "/tmp/notatv-nowplaying.json", "/tmp/notatv-subs.json", "/tmp/notatv-poster-0.bgra", "/tmp/notatv-poster-1.bgra",
+                                        "/tmp/notatv-poster-hdr-0.bgra", "/tmp/notatv-poster-hdr-1.bgra", "/tmp/notatv-iptv.m3u", "/tmp/notatv-chan.json",
                                         "/tmp/notatv-chan.json.part", "/tmp/notatv-media.m3u", "/tmp/uxplay.log",
                                         "/tmp/tvmoon.log", "/tmp/shairport-sync.log", NULL};
     for (int i = 0; files[i]; i++) wipe_file(files[i]);
     /* <data>/media/cookies-*: the copies of YouTube logins mediarun made for yt-dlp as the user media */
-    static const char *const pats[] = {"/tmp/notatv-sub-*.srt", "/tmp/notatv-logo-*.bgra", "/data/notatv/media/cookies-*", NULL};
+    static const char *const pats[] = {"/tmp/notatv-sub-*.srt", "/tmp/notatv-logo-*.bgra*", "/data/notatv/media/cookies-*", NULL};
     for (int i = 0; pats[i]; i++) {
         glob_t g;
         if (glob(pats[i], 0, NULL, &g) != 0) continue;

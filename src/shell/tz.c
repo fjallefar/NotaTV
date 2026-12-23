@@ -63,9 +63,14 @@ static long std_offset(const char *std) {
 }
 
 bool tz_zone_has_dst(const char *zone) {
+    static char last[96]; /* Settings asks for every frame: the file is read once per zone */
+    static bool last_dst;
+    if (!strcmp(zone, last)) return last_dst;
     char rule[256], std[64];
     bool dst = false;
-    return zone_rule(zone, rule, sizeof rule, std, sizeof std, &dst) && dst;
+    last_dst = zone_rule(zone, rule, sizeof rule, std, sizeof std, &dst) && dst;
+    snprintf(last, sizeof last, "%s", zone);
+    return last_dst;
 }
 
 static const TzCountry *country_by_code(const char *code) {

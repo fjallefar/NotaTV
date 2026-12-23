@@ -354,7 +354,12 @@ int appcat_updates(void) {
     for (int i = 0; i < appcat_count(); i++) if (appcat_has_update(cat[i].id)) n++;
     return n;
 }
-bool appcat_restart_needed(void) { return restart_needed; }
+bool appcat_restart_needed(void) {
+    if (!restart_needed) return false;
+    for (int i = 0; i < app_count(); i++) /* the updated app may have been uninstalled since */
+        if (app_installed(app_at(i)) && *app_next_version(app_at(i))) return true;
+    return restart_needed = false;
+}
 
 /* ---------- installing (one at a time) ----------
  * The queue has its own copy of what an install needs: the catalog is fetched again each time the App Store opens, and

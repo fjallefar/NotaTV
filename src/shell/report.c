@@ -15,12 +15,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #define REPORT_URL "https://notatv-stats.notaapp.workers.dev/report"
 #define LOG_PATH "/tmp/tvshell.log"
 #define LOG_LINES 400
 #define LOG_MAX 60000
+#define BODY_MAX 70000 /* the Worker takes 72000 bytes */
 #define BODY_PATH "/tmp/notatv-report.json"
 
 static bool sending;
@@ -97,8 +99,23 @@ static size_t ipv6_len(const char *p) {
     }
     if (l && p[l - 1] == ':' && !(l > 1 && p[l - 2] == ':')) { l--; colons--; } /* "address: text" */
     if (isalnum((unsigned char)p[l]) || p[l] == '_') return 0;
+    if (p[l] == '.' && dbl) while (isdigit((unsigned char)p[l]) || (p[l] == '.' && isdigit((unsigned char)p[l + 1]))) l++; /* ::ffff:192.168.1.5 */
     if (!(dbl ? colons >= 2 && l > 3 : colons == 7)) return 0;
     return l;
+}
+
+/* a run of letters and digits as long as only keys and tokens are: s to e, split at . and / (a JWT is three such
+   parts, and a token can be a part of a path) */
+static bool has_key(const char *s, const char *e) {
+    size_t digits = 0, alpha = 0, len = 0;
+    for (; s < e; s++) {
+        if (*s == '.' || *s == '/') { digits = alpha = len = 0; continue; }
+        len++;
+        if (isdigit((unsigned char)*s)) digits++;
+        else if (isalpha((unsigned char)*s)) alpha++;
+        if (len >= 24 && digits && alpha) return true;
+    }
+    return false;
 }
 
 /* appends to out (cap bytes), always 0-terminated */
@@ -158,8 +175,13 @@ static void scrub_line(const char *in, char *out, size_t cap) {
                     while (i < n && !isspace((unsigned char)in[i]) && in[i] != '"' && in[i] != '\'') i++;
                     break;
                 }
-                put(out, cap, &o, in + i, 1);
-                i++;
+                size_t f = i; /* one part of the path */
+                while (f < n && b64_ch(in[f]) && in[f] != '/') f++;
+                while (f < n && (b64_ch(in[f]) || in[f] == '.') && in[f] != '/') f++;
+                if (f > i && has_key(in + i, in + f)) { put(out, cap, &o, "<hidden>", 8); i = f; continue; }
+                size_t l = f > i ? f - i : 1;
+                put(out, cap, &o, in + i, l);
+                i += l;
             }
             continue;
         }
@@ -234,6 +256,9 @@ static void scrub_line(const char *in, char *out, size_t cap) {
             }
             /* a long run of letters/digits (an API key, a token): hidden */
             size_t f = i;
+            while (f < n && (b64_ch(in[f]) || (in[f] == '.' && f + 1 < n && b64_ch(in[f + 1])))) f++;
+            if (has_key(in + i, in + f)) { put(out, cap, &o, "<hidden>", 8); i = f; continue; }
+            f = i;
             while (f < n && b64_ch(in[f])) f++;
             size_t digits = 0, alpha = 0;
             for (size_t k = i; k < f; k++) { if (isdigit((unsigned char)in[k])) digits++; else if (isalpha((unsigned char)in[k])) alpha++; }
@@ -247,10 +272,19 @@ static void scrub_line(const char *in, char *out, size_t cap) {
     }
 }
 
+/* the log this program is writing right now: with the troubleshooting log on it is not the one in /tmp */
+static const char *log_now(char *buf, size_t n) {
+    ssize_t l = readlink("/proc/self/fd/2", buf, n - 1);
+    if (l > 0) buf[l] = 0;
+    struct stat st;
+    return l > 0 && buf[0] == '/' && stat(buf, &st) == 0 && S_ISREG(st.st_mode) ? buf : LOG_PATH;
+}
+
 /* the last LOG_LINES lines of the log, scrubbed (caller frees) */
 static char *log_tail(void) {
     const char *lp = getenv("TVSHELL_REPORT_LOG"); /* tests on a PC */
-    FILE *f = fopen(lp ? lp : LOG_PATH, "r");
+    char now[512];
+    FILE *f = fopen(lp ? lp : log_now(now, sizeof now), "r");
     if (!f) return str_dup("");
     if (fseek(f, 0, SEEK_END) == 0) {
         long sz = ftell(f);
@@ -259,11 +293,12 @@ static char *log_tail(void) {
     }
     char **lines = xcalloc(LOG_LINES, sizeof *lines);
     int head = 0, count = 0;
-    char buf[2048];
+    char *buf = NULL; /* whole lines, however long: the rest of a line on its own does not show what it is the rest of */
+    size_t bcap = 0;
+    ssize_t l;
     bool first = ftell(f) > 0; /* started in the middle of a line: skip it */
-    while (fgets(buf, sizeof buf, f)) {
+    while ((l = getline(&buf, &bcap, f)) >= 0) {
         if (first) { first = false; continue; }
-        size_t l = strlen(buf);
         while (l && (buf[l - 1] == '\n' || buf[l - 1] == '\r')) buf[--l] = 0;
         char clean[2400];
         scrub_line(buf, clean, sizeof clean);
@@ -272,6 +307,7 @@ static char *log_tail(void) {
         head = (head + 1) % LOG_LINES;
         if (count < LOG_LINES) count++;
     }
+    free(buf);
     fclose(f);
     size_t cap = LOG_MAX + 1, o = 0;
     char *out = xcalloc(1, cap);
@@ -326,8 +362,18 @@ static void send_work(void *arg) {
     cJSON_AddNumberToObject(o, "up", (double)uptime_s());
     cJSON_AddStringToObject(o, "desc", j->desc ? j->desc : "");
     cJSON_AddStringToObject(o, "log", log);
-    free(log);
     char *body = cJSON_PrintUnformatted(o);
+    /* quotes and line breaks take more room in JSON: the oldest lines go until it fits */
+    for (const char *from = log; body && strlen(body) > BODY_MAX && *from;) {
+        size_t over = strlen(body) - BODY_MAX, left = strlen(from);
+        from += over < left ? over : left;
+        const char *nl = strchr(from, '\n');
+        from = nl ? nl + 1 : from + strlen(from);
+        cJSON_ReplaceItemInObject(o, "log", cJSON_CreateString(from));
+        free(body);
+        body = cJSON_PrintUnformatted(o);
+    }
+    free(log);
     cJSON_Delete(o);
     unlink(BODY_PATH);
     FILE *f = body ? fopen(BODY_PATH, "wx") : NULL; /* new file only (not through a link someone left) */
@@ -396,12 +442,14 @@ void report_open(void) {
 void report_scrub_test(const char *path) {
     FILE *f = fopen(path, "r");
     if (!f) return;
-    char buf[2048], clean[2400];
-    while (fgets(buf, sizeof buf, f)) {
-        size_t l = strlen(buf);
+    char *buf = NULL, clean[2400];
+    size_t bcap = 0;
+    ssize_t l;
+    while ((l = getline(&buf, &bcap, f)) >= 0) {
         while (l && buf[l - 1] == '\n') buf[--l] = 0;
         scrub_line(buf, clean, sizeof clean);
         printf("%s\n", clean);
     }
+    free(buf);
     fclose(f);
 }

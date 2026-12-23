@@ -80,6 +80,11 @@ static void write_state(const char *body) {
 
 void phone_state_tick(void) {
     static double next;
+    if (last_json) { /* "phone/state" deletes the file when no phone has asked for a while: the next one gets it at once */
+        char p[512];
+        snprintf(p, sizeof p, "%s/phone-state.json", dir());
+        if (access(p, F_OK)) { free(last_json); last_json = NULL; }
+    }
     if (!watched()) {
         if (last_json) { free(last_json); last_json = NULL; } /* the next phone gets a fresh file at once */
         return;

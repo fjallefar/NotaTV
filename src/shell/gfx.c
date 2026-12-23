@@ -463,7 +463,7 @@ void draw_shadow(float x, float y, float w, float h, float r, float spread, floa
 static SDL_Rect clip_stack[16];
 static int clip_n;
 void clip_push(float x, float y, float w, float h) {
-    SDL_Rect rc = {(int)x, (int)y, (int)ceilf(w), (int)ceilf(h)};
+    SDL_Rect rc = {(int)x, (int)y, w > 0 ? (int)ceilf(w) : 0, h > 0 ? (int)ceilf(h) : 0}; /* a negative size would turn clipping off */
     if (clip_n > 0) {
         SDL_Rect out;
         if (!SDL_GetRectIntersection(&rc, &clip_stack[clip_n - 1], &out)) out = (SDL_Rect){0, 0, 0, 0};
@@ -642,6 +642,7 @@ static unsigned char *read_file(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;
     long n = fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+    if (n > 32L << 20) n = -1; /* fonts and pictures are smaller */
     unsigned char *b = n >= 0 && fseek(f, 0, SEEK_SET) == 0 ? malloc((size_t)n + 1) : NULL;
     if (!b || fread(b, 1, (size_t)n, f) != (size_t)n) { free(b); fclose(f); return NULL; }
     fclose(f);
@@ -1072,6 +1073,7 @@ static int wrap_draw(FontId f, float size, float x, float y, float w, int maxlin
     const char *p = s;
     while (*p && lines < maxlines) {
         while (*p == ' ') p++;
+        if (!*p) break; /* only spaces were left */
         const char *line = p, *brk = NULL, *q = p;
         float run = 0; /* the line's width so far, added up character by character */
         int prev = 0;
@@ -1118,6 +1120,7 @@ struct Image {
     bool skipped;              /* skipped in the queue (was not on screen) - requested again */
     int fails;                 /* tries that failed in a way that may pass (no network, a busy server) */
     double retry_at;           /* when a failed one is asked for again (0 = never: it is not there, or no picture) */
+    double up_at;              /* decoding it bigger failed: not again before this */
     int pending;               /* jobs on their way for this image (it is never freed before they are done) */
     SDL_Texture *tex;
     SDL_Texture *mip[4]; /* half, quarter ... size copies (made on the GPU when the image is drawn much smaller) */
@@ -1543,12 +1546,14 @@ static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned
     url = logo_strip(url, &is_logo);
     unsigned char *data = NULL, *out = NULL;
     size_t len = 0;
+    bool from_disk = false;
+    char path[256] = "";
     if (hdr) *hdr = NULL;
     if (strncmp(url, "http", 4) == 0) {
-        char path[256];
         mkdir("/tmp/tvimg", 0755);
         snprintf(path, sizeof path, "/tmp/tvimg/%016lx", hash_str(url));
         data = read_file(path, &len);
+        from_disk = data != NULL;
         if (data) utimes(path, NULL); /* used: the cleanup deletes the oldest first */
         if (!data) {
             HttpBuf b = {0};
@@ -1587,12 +1592,17 @@ static unsigned char *img_fetch_hint(const char *url, int *ow, int *oh, unsigned
             if (g_hdr && hdr) *hdr = hdr_copy(px, w, h);
         }
         free(data);
+        if (!out && path[0]) { /* a login page or half a picture was saved: not used again, the server is asked once more */
+            unlink(path);
+            if (from_disk && again) *again = true;
+        }
     }
     return out;
 }
 
 /* the worker only fills in the job; the Image itself is only changed on the main thread (img_done) */
-typedef struct { Image *im; char *url; bool skipped, reduced, upgrade, again; unsigned char *px, *hdr; int w, h; } ImgJob;
+static SDL_AtomicInt img_epoch; /* counted up at sign-out: pictures on their way then are thrown away */
+typedef struct { Image *im; char *url; int epoch; bool skipped, reduced, upgrade, again; unsigned char *px, *hdr; int w, h; } ImgJob;
 
 static void img_work(void *arg) {
     ImgJob *j = arg;
@@ -1608,7 +1618,12 @@ static void img_done(void *arg) {
     ImgJob *j = arg;
     Image *im = j->im;
     im->pending--;
-    if (j->upgrade) { /* decoded again bigger (drawn bigger than before): replaces the small one */
+    if (j->epoch != SDL_GetAtomicInt(&img_epoch)) { /* the account it was fetched with is signed out */
+        if (im->state == IMG_LOADING) im->skipped = true;
+        char path[256];
+        snprintf(path, sizeof path, "/tmp/tvimg/%016lx", hash_str(logo_strip(j->url, &(bool){false})));
+        unlink(path);
+    } else if (j->upgrade) { /* decoded again bigger (drawn bigger than before): replaces the small one */
         if (j->px && im->state == IMG_READY) {
             if (im->tex && im->gen == g_generation) {
                 SDL_DestroyTexture(im->tex);
@@ -1624,7 +1639,7 @@ static void img_done(void *arg) {
             j->px = j->hdr = NULL;
             img_mem_update(im);
             img_fit_budget(im);
-        }
+        } else if (!j->skipped) im->up_at = app_time() + 60; /* its file is gone and the server does not answer: the small one stays */
     } else if (j->skipped) im->skipped = true; /* stays IMG_LOADING; img_get requests it again when needed */
     else if ((im->state == IMG_LOADING || im->state == IMG_FAILED) && !im->pixels) {
         im->pixels = j->px; im->hdr_pixels = j->hdr; im->w = j->w; im->h = j->h; im->reduced = j->reduced;
@@ -1649,6 +1664,7 @@ static void img_submit(Image *im) {
     if (!j) return;
     j->im = im;
     j->url = str_dup(im->url);
+    j->epoch = SDL_GetAtomicInt(&img_epoch);
     im->skipped = false;
     im->pending++;
     job_submit_q(JQ_IMAGE, img_work, img_done, j);
@@ -1656,9 +1672,10 @@ static void img_submit(Image *im) {
 
 Image *img_get_logo(const char *url) {
     if (!url || !*url) return NULL;
-    char key[1024];
-    snprintf(key, sizeof key, LOGO_PREFIX "%s", url);
-    return img_get(key);
+    char *key = str_printf(LOGO_PREFIX "%s", url);
+    Image *im = img_get(key);
+    free(key);
+    return im;
 }
 
 Image *img_get(const char *url) {
@@ -1804,11 +1821,11 @@ static SDL_Texture *img_tex_sized(Image *im, float dw, float dh) {
     SDL_Texture *t = img_tex(im);
     if (!t) return NULL;
     float need_w = dw * g_scale, need_h = dh * g_scale;
-    if (im->reduced && !im->pending && (need_w > im->w * 1.25f || need_h > im->h * 1.25f)) {
+    if (im->reduced && !im->pending && app_time() >= im->up_at && (need_w > im->w * 1.25f || need_h > im->h * 1.25f)) {
         /* drawn bigger than it was decoded for: decode again at the new size (the small one is shown meanwhile) */
         ImgJob *j = calloc(1, sizeof *j);
         if (j) {
-            j->im = im; j->url = str_dup(im->url); j->upgrade = true;
+            j->im = im; j->url = str_dup(im->url); j->upgrade = true; j->epoch = SDL_GetAtomicInt(&img_epoch);
             im->pending++;
             job_submit_q(JQ_IMAGE, img_work, img_done, j);
         }
@@ -1961,14 +1978,30 @@ bool img_export_bgra_ex(const char *url, const char *path, int maxw, int maxh, i
     return ok;
 }
 
-/* drop everything held in memory (sign-out); images with a job on their way stay until it is done */
+/* drop everything held in memory (sign-out); images with a job on their way are emptied when it is done (img_done) */
 void img_cache_clear(void) {
+    SDL_AddAtomicInt(&img_epoch, 1);
     Image **pp = &img_list;
     while (*pp) {
         Image *im = *pp;
         if (im->pending) { pp = &im->next; continue; }
         img_free(pp);
     }
+}
+
+/* one picture that is not shown again (a camera's last still): it does not push others out of the cache */
+void img_drop(const char *url) {
+    if (!url || !*url) return;
+    for (Image **pp = &img_list; *pp; pp = &(*pp)->next)
+        if (!strcmp((*pp)->url, url)) {
+            if ((*pp)->pending) (*pp)->last_used = 0; /* goes with the next trim */
+            else img_free(pp);
+            break;
+        }
+    if (strncmp(url, "http", 4)) return;
+    char path[256];
+    snprintf(path, sizeof path, "/tmp/tvimg/%016lx", hash_str(url));
+    unlink(path);
 }
 
 void img_cache_trim(void) {
@@ -2175,8 +2208,14 @@ void gfx_shutdown(void) { gfx_lost(); }
 #include "vendor/qrcodegen.h"
 void draw_qr(const char *text, float x, float y, float size) {
     static uint8_t qr[qrcodegen_BUFFER_LEN_MAX], tmp[qrcodegen_BUFFER_LEN_MAX];
-    if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
-                              qrcodegen_Mask_AUTO, true)) return;
+    static char *made; /* the text qr holds: drawn every frame, made once */
+    if (!made || strcmp(made, text)) {
+        free(made);
+        made = NULL;
+        if (!qrcodegen_encodeText(text, tmp, qr, qrcodegen_Ecc_MEDIUM, qrcodegen_VERSION_MIN, qrcodegen_VERSION_MAX,
+                                  qrcodegen_Mask_AUTO, true)) return;
+        made = str_dup(text);
+    }
     int n = qrcodegen_getSize(qr);
     float quiet = 2, cell = size / (n + quiet * 2);
     fill_rrect(x, y, size, size, 16, RGB(255, 255, 255));

@@ -36,7 +36,7 @@
 
 static int fd = -1;
 static const char *dev;
-static bool active = true; /* the box claims the TV's input when it starts (cec wake) */
+static bool active = true; /* the box claims the TV's input when it starts (cec wake), unless that is turned off */
 
 static void logmsg(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void logmsg(const char *fmt, ...) {
@@ -52,6 +52,18 @@ static void logmsg(const char *fmt, ...) {
     va_end(ap);
     fputc('\n', f);
     fclose(f);
+}
+
+/* "Switch the TV to the box" (cec_active_source, on by default; the first line with the key counts, as in tvshell) */
+static bool may_claim(void) {
+    FILE *f = fopen("/data/notatv/notatv.conf", "r");
+    if (!f) return true;
+    char line[512];
+    bool on = true;
+    while (fgets(line, sizeof line, f))
+        if (!strncmp(line, "cec_active_source=", 18)) { on = atoi(line + 18) != 0; break; }
+    fclose(f);
+    return on;
 }
 
 static bool sleeping(void) { return access(SLEEPING, F_OK) == 0; }
@@ -229,6 +241,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     bool was_sleeping = sleeping();
+    active = may_claim();
     for (;;) {
         struct pollfd p = {fd, POLLIN | POLLPRI, 0};
         int n = poll(&p, 1, 1000);
@@ -238,7 +251,7 @@ int main(int argc, char **argv) {
         }
         /* after waking up, "cec wake" has taken the TV's input again */
         bool s = sleeping();
-        if (was_sleeping && !s) active = true;
+        if (was_sleeping && !s) active = may_claim();
         was_sleeping = s;
         if (n == 0) continue;
         if (p.revents & (POLLERR | POLLHUP | POLLNVAL)) break; /* adapter gone (USB adapter unplugged) */

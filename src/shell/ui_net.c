@@ -167,6 +167,7 @@ static void net_work(void *arg) {
 }
 
 static Net *live_net;
+static int n_rows(Net *v);
 static void net_done(void *arg);
 static int net_thread(void *arg) {
     net_work(arg);
@@ -192,8 +193,9 @@ static void net_done(void *arg) {
         snprintf(d->host, sizeof d->host, "%s", j->results[i]);
         d->done = true;
     }
-    if (v != live_net) { /* the screen was closed while we were scanning: clean up here */
+    if (v != live_net) { /* the screen was closed while we were scanning (clean up here), or another one is on top */
         if (!v->alive) free(v);
+        else v->busy = false;
         free(j);
         return;
     }
@@ -214,6 +216,9 @@ static void net_done(void *arg) {
             if (k == v->n_seen && v->n_seen < MAX_SEEN) v->seen[v->n_seen++] = *c;
             if (k < MAX_SEEN) { v->seen[k] = *c; v->seen_t[k] = app_time(); }
         }
+        int total = n_rows(v); /* the list may have become shorter than the place in it */
+        if (v->sel >= total) v->sel = total ? total - 1 : 0;
+        if (v->scroll > v->sel) v->scroll = v->sel;
     }
     free(j);
 }
@@ -333,6 +338,7 @@ Screen *netwatch_screen(void) {
     s->name = "netwatch";
     s->st = v;
     s->enter = net_enter;
+    s->resume = net_enter;
     s->update = net_update;
     s->draw = net_draw;
     s->input = net_input;

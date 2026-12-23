@@ -2,6 +2,7 @@
 #define _GNU_SOURCE /* memrchr */
 #include "tv.h"
 #include "settings.h"
+#include <fcntl.h>
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -21,8 +22,9 @@ void phone_qr_open(void); /* ui_setup.c */
 static void helper_bg(const char *args) { run_cmd("%s/%s >/dev/null 2>&1 &", helper_path(), args); }
 
 /* busy overlay while a job runs */
-typedef struct { char title[128]; bool done; double t0; } Busy;
+typedef struct { char title[128]; bool done; double t0; int id; } Busy;
 static Screen *busy_screen;
+static int busy_id; /* counted up per overlay: a helper that answers late never closes a newer one */
 static void busy_draw(Screen *s) {
     Busy *b = s->st;
     fill_rect(0, 0, UI_W, UI_H, RGBA(0, 0, 0, (uint8_t)(190 * s->anim)));
@@ -52,12 +54,14 @@ static void busy_destroy(Screen *s) {
     free(s->st);
     free(s);
 }
-static void busy_open(const char *title) {
+/* the return value goes to run_async as ud, and from there to busy_close */
+static void *busy_open(const char *title) {
     unlink("/tmp/notatv-progress");
     Screen *s = xcalloc(1, sizeof *s);
     Busy *b = xcalloc(1, sizeof *b);
     snprintf(b->title, sizeof b->title, "%s", title);
     b->t0 = app_time();
+    b->id = ++busy_id;
     s->name = "busy";
     s->st = b;
     s->draw = busy_draw;
@@ -66,11 +70,15 @@ static void busy_open(const char *title) {
     s->overlay = true;
     busy_screen = s;
     app_push(s);
+    return (void *)(intptr_t)b->id;
 }
-static void busy_close(void) { /* also when something was opened on top of it meanwhile */
+/* also when something was opened on top of it meanwhile. false = the user closed it before the answer came */
+static bool busy_close(void *ud) {
     Screen *s = busy_screen;
+    if (!s || ((Busy *)s->st)->id != (int)(intptr_t)ud) return false;
     busy_screen = NULL;
     app_close(s);
+    return true;
 }
 
 /* run a helper in a background thread and call done with the output */
@@ -142,8 +150,7 @@ static void wpa_unescape(char *s) {
 }
 static char wifi_ssid[128];
 static void wifi_connected(char *out, void *ud) {
-    (void)ud;
-    busy_close();
+    busy_close(ud);
     str_trim(out);
     wpa_unescape(out); /* "Connected to S\xc3\xb8ren" */
     app_toast("%s", *out ? tr_msg(out) : T("Done"));
@@ -151,10 +158,18 @@ static void wifi_connected(char *out, void *ud) {
 static void wifi_pw(void *ud, const char *pw) {
     (void)ud;
     if (!pw) return;
-    char *a = sq(wifi_ssid), *b = sq(pw);
-    busy_open(T("Connecting to Wi-Fi…"));
-    run_async(wifi_connected, NULL, "wifi connect %s %s", a, b);
-    free(a); free(b);
+    /* the password in a file only root can read: on the command line every process could see it while it connects */
+    static const char psk[] = "/tmp/notatv-wifi.psk";
+    unlink(psk);
+    int fd = open(psk, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    size_t len = strlen(pw);
+    bool saved = fd >= 0 && write(fd, pw, len) == (ssize_t)len;
+    if (fd >= 0) close(fd);
+    if (!saved) { unlink(psk); app_toast("%s", T("Could not save")); return; }
+    char *a = sq(wifi_ssid);
+    void *busy = busy_open(T("Connecting to Wi-Fi…"));
+    run_async(wifi_connected, busy, "wifi connect %s --psk-file %s", a, psk);
+    free(a);
 }
 static char **scan_ssids;
 static bool *scan_open;
@@ -174,8 +189,7 @@ static void wifi_pick(void *ud, int idx) {
     }
 }
 static void wifi_scanned(char *out, void *ud) {
-    (void)ud;
-    busy_close();
+    if (!busy_close(ud)) return;
     for (int i = 0; i < n_scan; i++) free(scan_ssids[i]);
     free(scan_ssids);
     free(scan_open);
@@ -204,8 +218,8 @@ static void wifi_scanned(char *out, void *ud) {
     free(lines);
 }
 static void act_wifi(void) {
-    busy_open(T("Searching for Wi-Fi networks…"));
-    run_async(wifi_scanned, NULL, "wifi scan");
+    void *busy = busy_open(T("Searching for Wi-Fi networks…"));
+    run_async(wifi_scanned, busy, "wifi scan");
 }
 void settings_wifi(void) { act_wifi(); }
 static void forgot(char *out, void *ud) { (void)ud; str_trim(out); app_toast("%s", *out ? tr_msg(out) : T("Wi-Fi forgotten")); }
@@ -259,14 +273,21 @@ static void apply_ssh(void) { helper_bg(cfg_int("ssh_enabled", 0) ? "ssh on" : "
 static const char *airplay_off(void) { return cfg_int("airplay_mirror", 1) ? NULL : ITEM_HIDDEN; }
 static const char *ssh_off(void) { return cfg_int("ssh_enabled", 0) ? NULL : ITEM_HIDDEN; }
 static void restart_music(void) { helper_bg("music restart"); }
-static void apply_name(void) { helper_bg("music restart"); helper_bg("cec setup"); bt_apply(); dlna_apply(); }
+static void apply_name(void) { helper_bg("music restart"); helper_bg("cec setup"); bt_apply(); dlna_apply(); mirror_apply(); }
 void settings_apply_name(void) { apply_name(); }
-static void apply_share(void) { helper_bg("automount"); app_toast(T("Mounting network drive…")); }
+static void apply_share(void) { helper_bg("automount"); if (*cfg_get("media_share", "")) app_toast(T("Mounting network drive…")); }
 /* smb address with "user:password@" keeps the login in the address - otherwise ask and save it in the settings */
 /* the @ that ends the login: the last one before the path (a password may have an @ in it), NULL = no login */
 static const char *share_at(const char *s) {
     const char *sch = strstr(s, "://");
     return sch ? memrchr(sch + 3, '@', strcspn(sch + 3, "/")) : NULL;
+}
+/* the address without its login, for the screen */
+const char *share_shown(const char *s, char *out, size_t n) {
+    const char *sch = strstr(s, "://"), *at = share_at(s);
+    if (at) snprintf(out, n, "%.*s%s", (int)(sch + 3 - s), s, at + 1);
+    else snprintf(out, n, "%s", s);
+    return out;
 }
 static bool share_login_in(const char *s) {
     const char *at = share_at(s), *sch = strstr(s, "://");
@@ -284,7 +305,7 @@ static void share_strip_login(void) {
 }
 static void share_pass_done(void *ud, const char *t) {
     (void)ud;
-    if (!t) return;
+    if (!t) { apply_share(); return; } /* the address is saved already: tried with the login it has */
     share_strip_login();
     char *v = str_dup(t);
     cfg_set("media_share_pass", v);
@@ -293,7 +314,7 @@ static void share_pass_done(void *ud, const char *t) {
 }
 static void share_user_done(void *ud, const char *t) {
     (void)ud;
-    if (!t) return;
+    if (!t) { apply_share(); return; }
     char *v = str_dup(t);
     str_trim(v);
     cfg_set("media_share_user", v);
@@ -317,12 +338,14 @@ static char **adev_ids;
 static int n_adev;
 static void adev_pick(void *ud, int idx) {
     (void)ud;
-    if (idx < 0) return;
+    if (idx < 0 || idx >= n_adev) return;
     cfg_set("audio_device", idx == 0 ? "" : adev_ids[idx]);
     app_toast(T("Audio output saved"));
 }
+static bool adev_asking;
 static void adev_listed(char *out, void *ud) {
     (void)ud;
+    adev_asking = false;
     for (int i = 0; i < n_adev; i++) free(adev_ids[i]);
     free(adev_ids);
     char **lines;
@@ -347,7 +370,11 @@ static void adev_listed(char *out, void *ud) {
     free(labels);
     free(lines);
 }
-static void act_audio_dev(void) { run_async(adev_listed, NULL, "audio list"); }
+static void act_audio_dev(void) {
+    if (adev_asking) return; /* one list at a time: the ids belong to the list on screen */
+    adev_asking = true;
+    run_async(adev_listed, NULL, "audio list");
+}
 static void act_audio_test(void) { helper_bg("audio test"); app_toast(T("Playing test sound…")); }
 
 /* --- CEC --- */
@@ -363,8 +390,12 @@ static void signout_confirmed(void *ud, bool yes) {
     (void)ud;
     if (!yes || !signout_fn) return;
     signout_fn();
-    for (int i = 0; i < app_count(); i++) /* its viewing statistics go too */
-        if (app_at(i)->forget == signout_fn) stats_forget(app_at(i)->id);
+    for (int i = 0; i < app_count(); i++) /* its viewing statistics and what was hidden on the home screen go too */
+        if (app_at(i)->forget == signout_fn) {
+            stats_forget(app_at(i)->id);
+            home_hidden_forget(app_at(i)->id);
+            if (!strcmp(stats_current_app(), app_at(i)->id)) app_home(); /* its pages below still show the account */
+        }
     app_toast(T("Signed out of %s"), signout_app);
 }
 void app_ask_signout(const char *app, void (*fn)(void)) {
@@ -398,8 +429,7 @@ static void gh_install_cb(void *ud, bool yes) {
     if (yes) update_install_open(gh_ver);
 }
 static void gh_checked(char *out, void *ud) {
-    (void)ud;
-    busy_close();
+    if (!busy_close(ud)) return;
     str_trim(out);
     if (!strncmp(out, "NY ", 3)) {
         char t[96];
@@ -416,13 +446,12 @@ static void gh_checked(char *out, void *ud) {
     else app_toast("%s", *out ? tr_msg(out) : T("Could not check for updates"));
 }
 static void act_update_gh(void) {
-    busy_open(T("Checking for updates…"));
-    run_async(gh_checked, NULL, "update check");
+    void *busy = busy_open(T("Checking for updates…"));
+    run_async(gh_checked, busy, "update check");
 }
 /* undo the last GitHub update (Pi): the files it replaced are kept in /data/notatv/update-backup */
 static void rollback_done(char *out, void *ud) {
-    (void)ud;
-    busy_close();
+    busy_close(ud);
     str_trim(out);
     if (!strcmp(out, "OK") || (strlen(out) > 3 && !strcmp(out + strlen(out) - 3, "\nOK")))
         confirm_open(T("Previous version restored"), T("Restart to use it."), T("Restart now"), T("Later"), reboot_cb, NULL);
@@ -431,8 +460,8 @@ static void rollback_done(char *out, void *ud) {
 static void rollback_cb(void *ud, bool yes) {
     (void)ud;
     if (!yes) return;
-    busy_open(T("Restoring the previous version…"));
-    run_async(rollback_done, NULL, "update rollback");
+    void *busy = busy_open(T("Restoring the previous version…"));
+    run_async(rollback_done, busy, "update rollback");
 }
 static void act_rollback(void) {
     confirm_open(T("Undo last update?"), T("NotaTV goes back to the version from before the last update. Everything you have set up stays as it is."),
@@ -954,12 +983,7 @@ static void setting_row(const Settings *s, const Item *it, int i, float y, float
     case IT_TEXT: {
         const char *v = cfg_get(it->key, it->def);
         /* Strip credentials before truncating a network path. */
-        const char *scheme = strstr(v, "://"), *host = scheme ? scheme + 3 : NULL;
-        const char *at = host ? strchr(host, '@') : NULL, *slash = host ? strchr(host, '/') : NULL;
-        if (at && (!slash || at < slash)) {
-            snprintf(shown, sizeof shown, "%.*s%s", (int)(host - v), v, at + 1);
-            v = shown;
-        }
+        if (share_at(v)) v = share_shown(v, shown, sizeof shown);
         value = !*v ? T("Not set") : strstr(it->key, "pass") ? "••••••••" : v;
         break;
     }
@@ -1072,6 +1096,7 @@ static bool settings_input(Screen *sc, const InputEvent *ev) {
         if (ev->a == A_LEFT) return leave_item(s);
         return true;
     case A_OK:
+        if (ev->repeat) return true; /* a held key: not into the keyboard it opened, and not on/off over and over */
         switch (it->type) {
         case IT_TOGGLE:
             cfg_set_int(it->key, !cfg_int(it->key, atoi(it->def)));

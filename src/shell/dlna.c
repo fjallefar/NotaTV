@@ -77,6 +77,7 @@ static struct {
     char ask_ip[64];
     bool ask;           /* the main thread should ask about ask_ip */
     double asked_t;     /* the question is on screen (0 = none) */
+    double tick_t;      /* the main thread was here: it can ask (not during playback) */
 } P;
 
 static void peer_ip(UpnpActionRequest *req, char *ip, size_t n) {
@@ -106,6 +107,7 @@ static bool peer_allowed(const char *ip) {
     if (!ip[0]) return false;
     SDL_LockMutex(mu);
     int st = peer_state(ip);
+    if (st == 0 && app_time() - P.tick_t > 2) st = -1; /* something plays: nobody would be asked, so answer now */
     if (st == 0 && !P.ask && !P.asked_t) { snprintf(P.ask_ip, sizeof P.ask_ip, "%s", ip); P.ask = true; }
     SDL_UnlockMutex(mu);
     for (int i = 0; st == 0 && i < WAIT_S * 10; i++) {
@@ -116,6 +118,9 @@ static bool peer_allowed(const char *ip) {
         SDL_UnlockMutex(mu);
         if (!open && st == 0) break; /* someone else is being asked, or the question was closed without an answer */
     }
+    SDL_LockMutex(mu);
+    if (P.ask && !strcmp(P.ask_ip, ip)) P.ask = false; /* given up: not asked later about a request that is gone */
+    SDL_UnlockMutex(mu);
     if (st != 1) SDL_Log("dlna: %s afvist (ikke godkendt på TV'et)", ip);
     return st == 1;
 }
@@ -132,20 +137,23 @@ static void peer_answer(void *ud, bool yes) {
     }
     if (!strcmp(P.ask_ip, ip)) P.asked_t = 0;
     SDL_UnlockMutex(mu);
-    free(ip);
 }
 static void peer_tick(void) { /* main thread, outside playback */
     SDL_LockMutex(mu);
-    bool ask = P.ask;
+    static char asked[64]; /* the question on screen is about this one */
+    bool ask = P.ask, late = false;
+    P.tick_t = app_time();
     char ip[64];
     snprintf(ip, sizeof ip, "%s", P.ask_ip);
     if (ask) { P.ask = false; P.asked_t = app_time(); }
-    else if (P.asked_t && app_time() - P.asked_t > WAIT_S + 5) P.asked_t = 0; /* closed with Home: ask again next time */
+    else if (P.asked_t && app_time() - P.asked_t > WAIT_S) { P.asked_t = 0; late = true; } /* the phone has given up: the question goes away, asked again next time */
     SDL_UnlockMutex(mu);
+    if (late) confirm_dismiss(peer_answer);
     if (ask) {
+        snprintf(asked, sizeof asked, "%s", ip);
         char msg[200];
         snprintf(msg, sizeof msg, T("Allow %s to play on the TV (DLNA)?"), ip);
-        confirm_open(T("Play from another device"), msg, T("Allow"), T("Deny"), peer_answer, str_dup(ip));
+        confirm_open(T("Play from another device"), msg, T("Allow"), T("Deny"), peer_answer, asked);
     }
 }
 

@@ -52,7 +52,7 @@ static const char *item_desc(const StoreItem *s) { return s->app ? T(s->app->des
 static const char *fmt_size(long b, char *buf, size_t n) {
     if (b <= 0) buf[0] = 0;
     else if (b < 1000000) snprintf(buf, n, "%ld KB", (b + 999) / 1000);
-    else snprintf(buf, n, "%.1f MB", b / 1e6);
+    else { snprintf(buf, n, "%.1f MB", b / 1e6); num_text(buf); }
     return buf;
 }
 
@@ -108,6 +108,7 @@ static int store_items(StoreItem *out) {
         s->installed = app_installed(a);
         s->nonfree = (s->cat && s->cat->nonfree) || pkg_flag(a, "nonfree");
         s->experimental = (s->cat && s->cat->experimental) || pkg_flag(a, "experimental");
+        if (s->nonfree && !s->installed && !show_nonfree()) n--; /* just uninstalled: like the others that are not there */
     }
     for (int i = 0; i < appcat_count() && n < STORE_MAX; i++) {
         const CatApp *c = appcat_at(i);

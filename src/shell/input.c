@@ -66,8 +66,10 @@ static void open_dev(const char *name) {
     n_dev++;
 }
 
+static void keys_lost(void);
 static void close_dev(int i) {
     close(dev_fd[i]);
+    keys_lost();
     for (int k = i; k < n_dev - 1; k++) {
         dev_fd[k] = dev_fd[k + 1];
         memcpy(dev_name[k], dev_name[k + 1], sizeof dev_name[k]);
@@ -168,6 +170,12 @@ static bool held_hw_rep;
    The same OK/Back again within HOLD_GAP therefore counts as "held" (repeat). Held Back (3rd press) = Home. */
 static int last_code, back_n;
 static double last_press_t;
+
+/* a keyboard was unplugged or events were lost: nothing counts as held any more (no key release comes) */
+static void keys_lost(void) {
+    shift_down = ctrl_down = alt_down = altgr_down = false;
+    held_code = 0;
+}
 
 static void handle_key(int code, int value) {
     if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) { shift_down = value != 0; return; }
@@ -270,6 +278,7 @@ void input_poll(void) {
                     else if (v == 0 && c == held_code) held_code = 0;
                     handle_key(c, v);
                 }
+                else if (ev[k].type == EV_SYN && ev[k].code == SYN_DROPPED) keys_lost();
                 else if (ev[k].type == EV_ABS && (ev[k].code == ABS_HAT0X || ev[k].code == ABS_HAT0Y)) {
                     /* gamepad D-pad */
                     if (ev[k].code == ABS_HAT0X && ev[k].value) input_push(ev[k].value < 0 ? A_LEFT : A_RIGHT, 0, false);

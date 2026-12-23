@@ -27,8 +27,8 @@ static void drop_urls(void) {
 }
 
 static void got_photos(void *ud, const char *const *u, int n) {
-    fetching = false;
     if ((unsigned)(uintptr_t)ud != gen) return;
+    fetching = false;
     drop_urls();
     for (int i = 0; i < n && i < BATCH; i++) urls[n_urls++] = str_dup(u[i]);
 }
@@ -42,6 +42,7 @@ static const ImmichIface *photo_source(void) {
 /* main.c: the screensaver starts (fetch a fresh batch) */
 void screensaver_begin(void) {
     gen++;
+    fetching = false;
     drop_urls();
     const ImmichIface *im = photo_source();
     if (im && !fetching) {
@@ -53,6 +54,7 @@ void screensaver_begin(void) {
 /* main.c: the screensaver ended - nothing of it stays in memory */
 void screensaver_end(void) {
     gen++;
+    fetching = false; /* a late answer is for an older round and dropped */
     drop_urls();
 }
 
@@ -87,7 +89,7 @@ static void draw_clock(float x, float y, float a, Align al, float size) {
 
 /* main.c: draw it with alpha a (0..1 while it fades in or out); t = seconds since it started */
 void screensaver_draw(float a, double t) {
-    fill_rect(0, 0, UI_W, UI_H, RGBA(0, 0, 0, (uint8_t)(255 * a)));
+    if (a < 1 || cur < 0) fill_rect(0, 0, UI_W, UI_H, RGBA(0, 0, 0, (uint8_t)(255 * a)));
     if (n_urls > 0) {
         double now = app_time();
         if (cur < 0) { /* the first photo shows as soon as it is ready */
@@ -100,6 +102,13 @@ void screensaver_draw(float a, double t) {
                 prev = cur;
                 cur = next;
                 cur_at = now; /* the batch loops (30 x 20 s = 10 min); the next screensaver gets a fresh one */
+            } else if (next != cur && img_state(nx) == IMG_FAILED) { /* deleted or not readable: the one after it */
+                free(urls[next]);
+                memmove(urls + next, urls + next + 1, sizeof urls[0] * (size_t)(n_urls - next - 1));
+                urls[--n_urls] = NULL;
+                if (cur > next) cur--;
+                if (prev == next) prev = -1;
+                else if (prev > next) prev--;
             }
         }
         if (cur >= 0) {

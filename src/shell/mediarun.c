@@ -101,9 +101,9 @@ static char *stage_copy(const char *src, const char *tag, uid_t uid, gid_t gid) 
     if (asprintf(&dst, HOME_DIR "/%s-%s", tag, name) < 0) return NULL;
     int in = open(src, O_RDONLY | O_CLOEXEC);
     if (in < 0) { free(dst); return NULL; }
-    char tmp[300];
-    snprintf(tmp, sizeof tmp, "%s.tmp", dst);
-    int out = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0600);
+    char tmp[300]; /* a name of its own: two programs may start at once, and media can put anything in its home */
+    snprintf(tmp, sizeof tmp, "%s.XXXXXX", dst);
+    int out = mkostemp(tmp, O_CLOEXEC);
     if (out < 0) { close(in); free(dst); return NULL; }
     char buf[65536];
     ssize_t r;
@@ -120,7 +120,7 @@ static char *stage_copy(const char *src, const char *tag, uid_t uid, gid_t gid) 
 
 /* tvshell's files in /tmp that mpv's OSD script and subtitles need: group media may read them */
 static void share_tmp(gid_t gid) {
-    static const char *const pats[] = {"/tmp/notatv-*.json", "/tmp/notatv-*.bgra", "/tmp/notatv-*.m3u", "/tmp/notatv-sub-*.srt", NULL};
+    static const char *const pats[] = {"/tmp/notatv-*.json", "/tmp/notatv-*.bgra", "/tmp/notatv-*.bgra.[1-9]", "/tmp/notatv-*.m3u", "/tmp/notatv-sub-*.srt", NULL};
     for (int i = 0; pats[i]; i++) {
         glob_t g;
         if (glob(pats[i], 0, NULL, &g) != 0) continue;

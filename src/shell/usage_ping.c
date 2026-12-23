@@ -61,7 +61,10 @@ static void ping_done(void *arg) {
 
 /* every frame from the main loop */
 void usage_ping_tick(void) {
-    if (sending || !cfg_int("usage_ping", 1) || !cfg_int("setup_done", 0)) return;
+    static double looked = -1;
+    if (sending || (looked >= 0 && app_time() - looked < 1)) return; /* once a second is plenty */
+    looked = app_time();
+    if (!cfg_int("usage_ping", 1) || !cfg_int("setup_done", 0)) return;
     bool test_url = getenv("TVSHELL_USAGE_URL") != NULL;
     if ((!test_url && (getenv("TVSHELL_SCRIPT") || !board_pi())) || !version_ok(TV_VERSION)) return;
     double now = app_time();

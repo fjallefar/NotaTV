@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -237,6 +238,7 @@ static pid_t spawn_mpv(char **argv) {
         int lf = open("/tmp/mpv-out.log", O_WRONLY | O_CREAT | O_TRUNC, 0600); /* has URLs with tokens */
         if (lf >= 0) { fchmod(lf, 0600); dup2(lf, 1); dup2(lf, 2); }
         setsid();
+        prctl(PR_SET_PDEATHSIG, SIGTERM); /* tvshell died: the display must become free for the next one */
         execvpe("mpv", argv, env);
         _exit(127);
     }
@@ -660,6 +662,7 @@ static void still_spawn(const PlayRequest *rq, double pos) {
         int dn = open("/dev/null", O_RDWR);
         dup2(dn, 0); dup2(dn, 1); dup2(dn, 2);
         setsid();
+        prctl(PR_SET_PDEATHSIG, SIGTERM);
         if (nice(5) == -1) { /* the film comes first */ }
         execvp("mpv", a);
         _exit(127);
@@ -758,7 +761,10 @@ static void leave_tick(const PlayRequest *rq, MpvState *st, bool *quit) {
         bool got = false;
         if (st->leave_soft) {
             int s;
-            if (still.pid > 0 && waitpid(still.pid, &s, WNOHANG) != still.pid && t < 2) return;
+            if (still.pid > 0) {
+                if (waitpid(still.pid, &s, WNOHANG) == still.pid) still.pid = 0;
+                else if (t < 2) return;
+            }
             char src[96], dst[64];
             snprintf(src, sizeof src, "%s/00000001.png", still.dir);
             again_still_path(dst, sizeof dst);
@@ -831,8 +837,9 @@ static void handle_action(const InputEvent *ev, const PlayRequest *rq, MpvState 
         default: break;
         }
         if (k) CMD("script-message", "notatv-key", k);
-        return;
+        if (ev->a != A_VOLUP && ev->a != A_VOLDOWN && ev->a != A_MUTE) return; /* the volume works in the menu too */
     }
+    if (ev->a == A_UP || ev->a == A_DOWN || ev->a == A_CHUP || ev->a == A_CHDOWN) digits[0] = 0; /* not the number that was being typed */
     switch (ev->a) {
     case A_OK: case A_PLAYPAUSE:
         if (ev->repeat) break; /* held OK: no pause/play over and over */
@@ -925,6 +932,8 @@ static void write_nowplaying(const char *js) {
     FILE *f = fopen("/tmp/notatv-nowplaying.json.tmp", "w");
     if (!f) return;
     fputs(js, f);
+    struct stat st; /* written again for the poster while mpv runs: it must be able to read it at once (media_share_tmp) */
+    if (stat("/tmp/notatv-nowplaying.json", &st) == 0 && fchown(fileno(f), (uid_t)-1, st.st_gid) == 0) fchmod(fileno(f), st.st_mode & 0777);
     if (fclose(f) == 0) rename("/tmp/notatv-nowplaying.json.tmp", "/tmp/notatv-nowplaying.json");
 }
 static SDL_AtomicInt np_gen; /* counted up per playback: a late poster never lands in the next one's file */
@@ -932,13 +941,16 @@ typedef struct { char *url, *json; int gen; } PosterJob;
 static int poster_thread(void *arg) {
     PosterJob *pj = arg;
     int pw, ph;
+    char path[64], path_hdr[64]; /* two sets: a late poster for the film before never overwrites this one's */
+    snprintf(path, sizeof path, "/tmp/notatv-poster-%d.bgra", pj->gen & 1);
+    snprintf(path_hdr, sizeof path_hdr, "/tmp/notatv-poster-hdr-%d.bgra", pj->gen & 1);
     /* two versions: the OSD script picks the HDR version when the TV is in HDR (PQ) */
-    if (img_export_bgra(pj->url, "/tmp/notatv-poster.bgra", 420, 630, &pw, &ph)) {
+    if (img_export_bgra(pj->url, path, 420, 630, &pw, &ph)) {
         cJSON *m = cJSON_Parse(pj->json);
         if (m) {
-            if (img_export_bgra_ex(pj->url, "/tmp/notatv-poster-hdr.bgra", 420, 630, &pw, &ph, true))
-                cJSON_AddStringToObject(m, "poster_hdr", "/tmp/notatv-poster-hdr.bgra");
-            cJSON_AddStringToObject(m, "poster", "/tmp/notatv-poster.bgra");
+            if (img_export_bgra_ex(pj->url, path_hdr, 420, 630, &pw, &ph, true))
+                cJSON_AddStringToObject(m, "poster_hdr", path_hdr);
+            cJSON_AddStringToObject(m, "poster", path);
             cJSON_AddNumberToObject(m, "poster_w", pw);
             cJSON_AddNumberToObject(m, "poster_h", ph);
             char *js = cJSON_PrintUnformatted(m);
@@ -1160,6 +1172,16 @@ static void explain_failure(const PlayRequest *rq) {
     else app_toast(T("Could not play %s"), what);
 }
 
+/* a thread of the playback that has ended, e.g. a subtitle search: wait with the screen drawn. Keys that are on their
+   way to the screen (Home, which ended the film) are kept for it */
+static void wait_job(SDL_AtomicInt *done) {
+    InputEvent keep[16];
+    int n = 0;
+    while (n < 16 && input_next(&keep[n])) n++;
+    while (!SDL_GetAtomicInt(done)) app_wait_frame(T("Stopping…"));
+    for (int i = 0; i < n; i++) input_push(keep[i].a, keep[i].ch, keep[i].repeat);
+}
+
 static PlayResult player_run_inner(const PlayRequest *rq) {
     PlayResult res = {0};
     unlink(SOCK_PATH);
@@ -1357,16 +1379,6 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             if (waitpid(pid, &status, WNOHANG) == pid) pid = -1;
         }
         if (st.leave) { leave_cancel(&st, false); input_push(A_HOME, 0, false); } /* mpv ended while the home screen came in */
-        if (skipjob.running) { SDL_WaitThread(skipjob.t, NULL); skipjob.running = false; } /* rq->ud outlives it */
-        if (subjob.running) { /* rq->ud must outlive the thread */
-            SDL_WaitThread(subjob.t, NULL);
-            subjob.running = false;
-            for (int i = 0; i < subjob.n; i++) free(subjob.labels[i]);
-            free(subjob.labels);
-            free(subjob.path);
-            subjob.labels = NULL;
-            subjob.path = NULL;
-        }
         if (ipc_fd >= 0) close(ipc_fd);
         ipc_fd = -1;
         res.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -1385,8 +1397,28 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
     res.eof = st.eof || (st.dur > 0 && st.pos > st.dur - 3);
     if (rq->progress && st.have_dur) rq->progress(rq->ud, st.pos, st.dur, true, false);
     if (video_off) app_video_resume();
+    /* rq->ud must outlive the threads. The screen is back by now: a slow subtitle server shows as a spinner, not as black */
+    if (skipjob.running) {
+        wait_job(&skipjob.done);
+        SDL_WaitThread(skipjob.t, NULL);
+        skipjob.running = false;
+    }
+    if (subjob.running) {
+        wait_job(&subjob.done);
+        SDL_WaitThread(subjob.t, NULL);
+        subjob.running = false;
+        for (int i = 0; i < subjob.n; i++) free(subjob.labels[i]);
+        free(subjob.labels);
+        free(subjob.path);
+        subjob.labels = NULL;
+        subjob.path = NULL;
+    }
     if (!user_quit && !res.quality[0] && !res.goto_channel && !pact_result && res.exit_code != 0 && !st.have_dur) {
         explain_failure(rq);
     }
+    /* what was played had its address in these, often with a login: the user media (yt-dlp, UxPlay ...) has no more
+       business with them */
+    if (chown(mpv_log_path(), 0, 0) != 0) { /* a PC, or no log */ }
+    if (!strncmp(rq->url, "/tmp/notatv-", 12) && still.pid <= 0) unlink(rq->url); /* our own playlist: written again each time */
     return res;
 }

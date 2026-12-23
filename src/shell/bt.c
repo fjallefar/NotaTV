@@ -21,6 +21,7 @@ static bool agent_ok, agent_pending;
 static double next_try;
 static char player_path[256];     /* the phone's MediaPlayer1 (for control) */
 static char transport_dev[128];   /* device whose audio connection is active */
+static bool transport_on;         /* it is playing right now (another phone that only connects does not take its place) */
 static double pair_until;         /* parringstilstand slutter */
 /* "only when in use" (cfg bt_ondemand): the box is invisible and cannot be connected to, unless something is
  * connected, pairing is going on, or it has been woken (Music open, connect from the TV) */
@@ -155,18 +156,20 @@ static DBusHandlerResult agent_msg(DBusConnection *c, DBusMessage *m, void *ud) 
     const char *dev = NULL;
     dbus_uint32_t pk = 0;
     /* the controller/keyboard we pair from the TV: chosen there with OK, so it is not asked again */
-    if ((!strcmp(mem, "RequestConfirmation") || !strcmp(mem, "RequestAuthorization")) && pad_target[0]) {
+    bool ours = false; /* about that one, not about another device nearby */
+    if (pad_target[0]) {
         DBusMessageIter ai;
         const char *d = NULL;
         if (dbus_message_iter_init(m, &ai) && dbus_message_iter_get_arg_type(&ai) == DBUS_TYPE_OBJECT_PATH)
             dbus_message_iter_get_basic(&ai, &d);
-        if (d && !strcmp(d, pad_target)) {
-            set_bool(d, "org.bluez.Device1", "Trusted", true);
-            send_call(dbus_message_new_method_return(m));
-            return DBUS_HANDLER_RESULT_HANDLED;
-        }
+        ours = d && !strcmp(d, pad_target);
     }
-    if (!strcmp(mem, "DisplayPasskey") && pad_target[0]) { /* keyboard: type this code on it, then Enter */
+    if ((!strcmp(mem, "RequestConfirmation") || !strcmp(mem, "RequestAuthorization")) && ours) {
+        set_bool(pad_target, "org.bluez.Device1", "Trusted", true);
+        send_call(dbus_message_new_method_return(m));
+        return DBUS_HANDLER_RESULT_HANDLED;
+    }
+    if (!strcmp(mem, "DisplayPasskey") && ours) { /* keyboard: type this code on it, then Enter */
         dbus_uint16_t entered = 0;
         if (dbus_message_get_args(m, NULL, DBUS_TYPE_OBJECT_PATH, &dev, DBUS_TYPE_UINT32, &pk, DBUS_TYPE_UINT16, &entered, DBUS_TYPE_INVALID)) {
             snprintf(pad_code, sizeof pad_code, "%06u", pk);
@@ -175,7 +178,7 @@ static DBusHandlerResult agent_msg(DBusConnection *c, DBusMessage *m, void *ud) 
         send_call(dbus_message_new_method_return(m));
         return DBUS_HANDLER_RESULT_HANDLED;
     }
-    if (!strcmp(mem, "RequestPinCode") && pad_target[0]) { /* older keyboards: we choose the code, it is typed on the keyboard */
+    if (!strcmp(mem, "RequestPinCode") && ours) { /* older keyboards: we choose the code, it is typed on the keyboard */
         snprintf(pad_code, sizeof pad_code, "%04u", (unsigned)(SDL_GetTicks() * 2654435761u % 10000));
         pad_entered = -1;
         const char *pin = pad_code;
@@ -314,8 +317,10 @@ static void handle_props(const char *path, const char *iface, DBusMessageIter di
                 bool fresh = strcmp(transport_dev, dev) != 0; /* normally already set at Connected */
                 snprintf(transport_dev, sizeof transport_dev, "%s", dev);
                 device_name(dev, name, sizeof name);
+                transport_on = true;
                 MUSIC(bt_state, true, true, name, fresh);
             } else if (!strcmp(transport_dev, dev)) {
+                transport_on = false;
                 MUSIC(bt_state, true, false, NULL, false); /* idle: paused (the connection is still there) */
             }
         } else if (!strcmp(iface, "org.bluez.Adapter1") && !strcmp(path, ADAPTER) &&
@@ -335,7 +340,7 @@ static void handle_props(const char *path, const char *iface, DBusMessageIter di
                 dev_forget(dev);
                 if (!strcmp(transport_dev, dev)) {
                     if (!strncmp(dev_cache[dev_info(dev)].icon, "input", 5)) { /* turned out to be a keyboard/controller: not music */
-                        transport_dev[0] = player_path[0] = 0;
+                        transport_dev[0] = player_path[0] = 0, transport_on = false;
                         MUSIC(bt_state, false, false, NULL, false);
                     } else {
                         device_name(dev, name, sizeof name);
@@ -352,9 +357,9 @@ static void handle_props(const char *path, const char *iface, DBusMessageIter di
             dev_of(path, dev, sizeof dev);
             track_conn(dev, b);
             if (!b && !strcmp(transport_dev, dev)) { /* the phone went away */
-                transport_dev[0] = player_path[0] = 0;
+                transport_dev[0] = player_path[0] = 0, transport_on = false;
                 MUSIC(bt_state, false, false, NULL, false);
-            } else if (b && strcmp(transport_dev, dev)) { /* connected: show it right away (the audio comes when something plays) */
+            } else if (b && strcmp(transport_dev, dev) && !(transport_dev[0] && transport_on)) { /* connected: show it right away (the audio comes when something plays) */
                 char name[128], icon[64];
                 snprintf(icon, sizeof icon, "%s", dev_cache[dev_info(dev)].icon);
                 if (!strncmp(icon, "input", 5)) { dbus_message_iter_next(&dict); continue; } /* keyboard/controller: not music */
@@ -417,7 +422,7 @@ static void interfaces_removed(DBusMessage *m) {
         char dev[128];
         dev_of(path, dev, sizeof dev);
         if (!strcmp(iface, "org.bluez.MediaTransport1") && !strcmp(transport_dev, dev)) {
-            transport_dev[0] = player_path[0] = 0;
+            transport_dev[0] = player_path[0] = 0, transport_on = false;
             MUSIC(bt_state, false, false, NULL, false);
         }
         dbus_message_iter_next(&arr);
@@ -652,7 +657,7 @@ void bt_connect(const char *path) {
 void bt_disconnect(void) {
     if (!bus || !transport_dev[0]) return;
     send_call(dbus_message_new_method_call("org.bluez", transport_dev, "org.bluez.Device1", "Disconnect"));
-    transport_dev[0] = player_path[0] = 0; /* do not wait for the radio connection to be fully down */
+    transport_dev[0] = player_path[0] = 0, transport_on = false; /* do not wait for the radio connection to be fully down */
     MUSIC(bt_state, false, false, NULL, false);
 }
 
@@ -664,7 +669,7 @@ void bt_forget(const char *path) {
     dbus_message_append_args(rm, DBUS_TYPE_OBJECT_PATH, &path, DBUS_TYPE_INVALID);
     send_call(rm);
     if (!strcmp(transport_dev, path)) { /* the phone that was playing */
-        transport_dev[0] = player_path[0] = 0;
+        transport_dev[0] = player_path[0] = 0, transport_on = false;
         MUSIC(bt_state, false, false, NULL, false);
     }
     dev_forget(path);
@@ -695,7 +700,7 @@ void bt_forget_all(void) {
         }
     }
     dbus_message_unref(r);
-    transport_dev[0] = player_path[0] = 0;
+    transport_dev[0] = player_path[0] = 0, transport_on = false;
     MUSIC(bt_state, false, false, NULL, false);
     app_toast(n ? T("%d device(s) forgotten") : T("No paired devices"), n);
 }
@@ -893,6 +898,7 @@ static void pad_paired(DBusPendingCall *pc, void *ud) {
     pad_entered = -1;
     pad_next_scan = 0;
     bt_apply(); /* a paired input device keeps the box connectable */
+    if (pad_open) pad_discovery(true); /* the screen goes on searching (pad_pair stopped it) */
 }
 
 static void pad_pair(const PadDev *d) {

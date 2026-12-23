@@ -22,7 +22,11 @@ void phone_pin_new(void) {
     cfg_set("phone_pin", pin);
 }
 const char *phone_pin(void) {
-    if (!*cfg_get("phone_pin", "")) phone_pin_new();
+    const char *p = cfg_get("phone_pin", "");
+    if (*p && (strlen(p) < 6 || strspn(p, "0123456789") != strlen(p))) { /* from before the codes had 6 digits: too easy to guess */
+        phone_pin_new();
+        app_toast_secret(T("The phone page has a new, safer code: %s"), cfg_get("phone_pin", ""));
+    } else if (!*p) phone_pin_new();
     return cfg_get("phone_pin", "");
 }
 static void pin_typed(void *ud, const char *t) {
@@ -53,7 +57,7 @@ void phone_pin_change(void (*done)(void)) {
  * longer send. The key is <data>/phone-key (root only, made by phonebox); "New QR code" makes a new one, so a phone
  * that had the old one must scan again. */
 static char phone_key[64];
-static void phone_key_load(bool fresh) {
+static bool phone_key_load(bool fresh) {
     char path[400];
     snprintf(path, sizeof path, "%s/phone-key", data_dir());
     phone_key[0] = 0;
@@ -67,7 +71,7 @@ static void phone_key_load(bool fresh) {
         const char *argv[] = {prog, "newkey", path, NULL};
         char *out = run_capture_argv(argv);
         if (out) { str_trim(out); if (strlen(out) == 43) snprintf(phone_key, sizeof phone_key, "%s", out); free(out); }
-        return;
+        return phone_key[0] != 0;
     }
     static const char a[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     unsigned v = 0;
@@ -80,6 +84,17 @@ static void phone_key_load(bool fresh) {
     if (bits) phone_key[o++] = a[(v << (6 - bits)) & 63];
     phone_key[o] = 0;
     memset(k, 0, sizeof k);
+    return true;
+}
+/* the address in a QR code, with the key (see tv.h) */
+bool phone_page_url(char *out, size_t n, const char *part) {
+    static bool asked; /* the key is made once: a draw function calls this every frame */
+    const char *ip = app_ip();
+    if (!phone_key[0] && !asked) { asked = true; phone_key_load(false); }
+    if (n) out[0] = 0;
+    if (!cfg_int("phone_enabled", 1) || !ip[0] || !phone_key[0]) return false;
+    snprintf(out, n, "http://%s/#k=%s%s%s", ip, phone_key, part ? "&" : "", part ? part : "");
+    return true;
 }
 typedef struct { int btn; } PhoneQr;
 static void pqr_draw(Screen *s) {
@@ -95,7 +110,7 @@ static void pqr_draw(Screen *s) {
         return;
     }
     char url[160];
-    snprintf(url, sizeof url, "http://%s/#k=%s", ip, phone_key);
+    phone_page_url(url, sizeof url, NULL);
     draw_qr(url, qx, qy, qs);
     text_draw(F_SERIF, 46, tx, 226, C_TEXT, AL_LEFT, T("Scan with the phone's camera"));
     text_draw_wrap(F_REG, 28, tx, 300, tw, 6, 40, C_TEXT2,
@@ -109,13 +124,13 @@ static void pqr_draw(Screen *s) {
 static void pqr_new_cb(void *ud, bool yes) {
     (void)ud;
     if (!yes) return;
-    phone_key_load(true);
-    app_toast("%s", T("New QR code - phones must scan it again"));
+    if (phone_key_load(true)) app_toast("%s", T("New QR code - phones must scan it again"));
+    else { phone_key_load(false); app_toast("%s", T("The key could not be made - try again.")); } /* the old one still counts */
 }
 static bool pqr_input(Screen *s, const InputEvent *ev) {
     PhoneQr *q = s->st;
     if (buttons_nav(&q->btn, 2, ev)) return true;
-    if (ev->a == A_BACK || (ev->a == A_OK && q->btn == 0)) { app_pop(); return true; }
+    if (ev->a == A_BACK || (ev->a == A_OK && q->btn == 0)) { if (!ev->repeat) app_pop(); return true; }
     if (ev->a == A_OK && q->btn == 1 && !ev->repeat)
         confirm_open(T("New QR code?"), T("Phones that scanned the old one can no longer send anything until they scan the new one."),
                      T("New QR code"), T("Cancel"), pqr_new_cb, NULL);
@@ -247,7 +262,7 @@ static void set_chosen(const char *id, bool on) {
 }
 /* the first choice: nothing is ticked beforehand - only the apps that are installed already (the guide run again) */
 static void init_chosen(void) {
-    if (chosen_ready || appcat_state() == CAT_LOADING) return;
+    if (chosen_ready) return; /* (also while the catalog loads: the apps that are here already can be chosen at once) */
     GApp g[MAX_GAPPS];
     int n = guide_apps(g);
     if (!n) return;

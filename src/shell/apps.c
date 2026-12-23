@@ -318,12 +318,12 @@ static const NotaApp *load_pkg(const char *dir, const char *name) {
         void *h = dlopen(path, RTLD_NOW | RTLD_LOCAL);
         const NotaApp *a = h ? dlsym(h, "nota_app") : NULL;
         loading_id = NULL;
-        if (h && a) note_code(a);
         if (!h) SDL_Log("app %s: %s", id, dlerror());
         else if (!a || a->api != NOTA_API || !a->id || strcmp(a->id, id)) {
             SDL_Log("app %s: app.so has no matching nota_app - skipped", id);
             dlclose(h);
         } else {
+            note_code(a); /* only a library that stays loaded: another one may get the address of one that was closed */
             i18n_load_extra(dir);
             add(a, dir, ver);
             got = a;
@@ -477,6 +477,9 @@ void app_uninstall(const NotaApp *a) {
         }
         if (!shared) cfg_unset(key);
     }
+    char row[64]; /* "Show on the home screen", which the settings page makes for every app with a row */
+    snprintf(row, sizeof row, "home_row_%s", a->id);
+    cfg_unset(row);
     struct stat st;
     if (stat(e->data, &st) == 0) { wipe_dir(e->data); rmdir(e->data); }
     e->next[0] = 0;

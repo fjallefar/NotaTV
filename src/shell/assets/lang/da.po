@@ -1894,6 +1894,9 @@ msgstr "Telefoner, der har scannet den gamle, kan ikke sende noget, før de scan
 msgid "The QR code is old - scan the new one on the TV (Settings → Network → Connect a phone)"
 msgstr "QR-koden er gammel - scan den nye på TV'et (Indstillinger → Netværk → Forbind en telefon)"
 
+msgid "Install YouTube from the App Store on the TV first"
+msgstr "Hent YouTube i App Store på tv'et først"
+
 msgid "Sent twice - try again"
 msgstr "Sendt to gange - prøv igen"
 
@@ -2217,3 +2220,12 @@ msgstr "Liste"
 
 msgid "List: the apps down the left side. Grid: six apps in a row, with the app in focus told about above"
 msgstr "Liste: apps ned langs venstre side. Gitter: seks apps pr. række, med oplysninger om den valgte app øverst"
+
+msgid "Could not save"
+msgstr "Kunne ikke gemme"
+
+msgid "Stopping…"
+msgstr "Stopper…"
+
+msgid "The phone page has a new, safer code: %s"
+msgstr "Telefonsiden har fået en ny og mere sikker kode: %s"

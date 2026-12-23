@@ -319,7 +319,7 @@ bool kms_present_display_changed(void) {
     bool no_edid = strstr(s, ":c0/") != NULL;
     if ((no_edid || K.headless) && now - last_probe > 5000 && SDL_GetAtomicInt(&probing) == 0) {
         last_probe = now;
-        int fd = dup(K.fd);
+        int fd = fcntl(K.fd, F_DUPFD_CLOEXEC, 0); /* not for mpv and others started meanwhile: it holds DRM master */
         if (fd >= 0) {
             SDL_SetAtomicInt(&probing, 1);
             SDL_Thread *t = SDL_CreateThread(probe_thread, "drm-probe", (void *)(intptr_t)fd);
@@ -531,7 +531,7 @@ static void free_buf(Buf *b) {
 void kms_present_quit(void) {
     if (K.fd < 0) return;
     /* a running probe holds a copy of our file (and thus DRM master): let it finish, so mpv can take over */
-    for (int i = 0; i < 100 && SDL_GetAtomicInt(&probing); i++) SDL_Delay(10);
+    for (int i = 0; i < 300 && SDL_GetAtomicInt(&probing); i++) SDL_Delay(10);
     if (K.mode_blob) drmModeDestroyPropertyBlob(K.fd, K.mode_blob);
     if (K.prog) glDeleteProgram(K.prog);
     if (K.vbo) glDeleteBuffers(1, &K.vbo);

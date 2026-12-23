@@ -148,7 +148,8 @@ static bool tex_fit(VView *v, float w, float h) {
     if (tw < 16 || th < 16) return false;
     /* the texture stays while the box is not much bigger (a growing box: a few new ones, not one per frame), nor
        much smaller (drawn smaller it is just scaled down) */
-    if (v->tex && tw <= v->tw * 5 / 4 && th <= v->th * 5 / 4 && tw * 2 >= v->tw && th * 2 >= v->th) return true;
+    bool same_shape = v->tex && abs(v->tw * v->vh - v->th * v->vw) <= v->vw + v->vh + v->tw + v->th; /* the stream can change from 16:9 to 4:3 */
+    if (same_shape && tw <= v->tw * 5 / 4 && th <= v->th * 5 / 4 && tw * 2 >= v->tw && th * 2 >= v->th) return true;
     tex_free(v);
     SDL_Renderer *ren = gfx_renderer();
     v->tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STATIC, tw, th);
@@ -313,15 +314,13 @@ bool vview_draw(VView *v, float x, float y, float w, float h, float r, float alp
     if (v->state < 0 || !v->loaded) return false;
     app_request_redraw(); /* a video: full frame rate */
     if (!tex_fit(v, w, h)) return false;
-    bool upd = false;
-    if (SDL_GetAtomicInt(&v->dirty)) {
-        SDL_SetAtomicInt(&v->dirty, 0);
-        upd = (mpv_render_context_update(v->rc) & MPV_RENDER_UPDATE_FRAME) != 0;
-    }
-    if (upd || v->fresh) {
-        v->fresh = false;
+    if (SDL_GetAtomicInt(&v->dirty) || v->fresh) {
         double t0 = app_time();
-        SDL_GLContext prev = ctx_enter();
+        SDL_GLContext prev = ctx_enter(); /* mpv wants its own context for every mpv_render_* call */
+        SDL_SetAtomicInt(&v->dirty, 0);
+        bool upd = (mpv_render_context_update(v->rc) & MPV_RENDER_UPDATE_FRAME) != 0;
+        if (!upd && !v->fresh) { ctx_leave(prev); goto draw; }
+        v->fresh = false;
         mpv_opengl_fbo fbo = {.fbo = (int)v->fbo, .w = v->tw, .h = v->th};
         int flip = 0, block = 0;
         mpv_render_param params[] = {
@@ -337,6 +336,7 @@ bool vview_draw(VView *v, float x, float y, float w, float h, float r, float alp
         if (v->playing && !v->drawn) SDL_Log("vview: first picture drawn in %.0f ms", (app_time() - t0) * 1000);
         if (v->playing) v->drawn = true;
     }
+draw:
     if (!v->drawn) return false;
     /* fitted into the box, centred */
     float k = fminf(w / v->tw, h / v->th), dw = v->tw * k, dh = v->th * k;

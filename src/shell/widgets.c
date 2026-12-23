@@ -318,7 +318,8 @@ static bool kb_input(Screen *s, const InputEvent *ev) {
     case A_BACKSPACE: kb_backspace(k); break;
     case A_YELLOW: k->show_pw = !k->show_pw; break;
     case A_CHAR: case A_DIGIT: {
-        if (ev->a == A_CHAR) { k->typed = true; k->nav = false; }
+        k->typed = true; /* also the number keys of a keyboard: Enter after them is Done */
+        k->nav = false;
         char buf[8] = {0};
         uint32_t c = ev->ch;
         if (c < 0x80) buf[0] = (char)c;
@@ -466,7 +467,8 @@ static bool kbg_input(Screen *s, const InputEvent *ev) {
     case A_BACKSPACE: kb_backspace(k); break;
     case A_YELLOW: k->show_pw = !k->show_pw; break;
     case A_CHAR: case A_DIGIT: {
-        if (ev->a == A_CHAR) { k->typed = true; k->nav = false; }
+        k->typed = true; /* also the number keys of a keyboard: Enter after them is Done */
+        k->nav = false;
         char buf[8] = {0};
         uint32_t c = ev->ch;
         if (c < 0x80) buf[0] = (char)c;
@@ -529,8 +531,8 @@ int keyboard_info(char *title, size_t n, bool *password) {
 
 /* ================= Confirm dialog ================= */
 typedef struct {
-    char title[128], msg[512], yes[64], no[64];
-    int sel;
+    char title[128], msg[1500], yes[64], no[64];
+    int sel, lines; /* lines: the message, measured at the first draw (0 = not yet) */
     ConfirmDone cb;
     void *ud;
 } Confirm;
@@ -538,10 +540,12 @@ typedef struct {
 static void confirm_draw(Screen *s) {
     Confirm *c = s->st;
     overlay_dim(s->anim);
-    float pw = 900, ph = 380, px = UI_W / 2 - pw / 2, py = UI_H / 2 - ph / 2;
+    if (!c->lines) c->lines = 1 + text_draw_wrap(F_REG, 26, 0, -2000, 780, 16, 36, C_TEXT2, c->msg);
+    int more = c->lines - 1 > 4 ? c->lines - 1 - 4 : 0; /* a long message: the card grows with it */
+    float pw = 900, ph = 380 + more * 36, px = UI_W / 2 - pw / 2, py = UI_H / 2 - ph / 2;
     draw_panel(px, py, pw, ph, 32, 1);
-    text_draw(F_BOLD, 36, UI_W / 2, py + 44, C_TEXT, AL_CENTER, c->title);
-    text_draw_wrap(F_REG, 26, px + 60, py + 110, pw - 120, 4, 36, C_TEXT2, c->msg);
+    text_draw_clip(F_BOLD, 36, UI_W / 2, py + 44, pw - 60, C_TEXT, AL_CENTER, c->title);
+    text_draw_wrap(F_REG, 26, px + 60, py + 110, pw - 120, 16, 36, C_TEXT2, c->msg);
     const char *lbl[2] = {c->yes, c->no};
     draw_buttons(UI_W / 2, py + ph - 112, lbl, c->no[0] ? 2 : 1, c->sel); /* no = "": one button (a message) */
 }
@@ -550,15 +554,15 @@ static bool confirm_input(Screen *s, const InputEvent *ev) {
     Confirm *c = s->st;
     if (ev->a == A_LEFT || ev->a == A_RIGHT) { if (c->no[0]) c->sel ^= 1; return true; }
     if (ev->a == A_OK && ev->repeat) return true;
-    if (ev->a == A_OK || ev->a == A_BACK) {
+    if (ev->a == A_OK || ev->a == A_BACK || ev->a == A_HOME) { /* Home: no, and then home */
         bool yes = ev->a == A_OK && c->sel == 0;
         ConfirmDone cb = c->cb;
         void *ud = c->ud;
         app_pop();
         if (cb) cb(ud, yes);
-        return true;
+        return ev->a != A_HOME;
     }
-    return ev->a != A_HOME;
+    return true;
 }
 
 void confirm_open(const char *title, const char *msg, const char *yes, const char *no, ConfirmDone cb, void *ud) {
@@ -619,15 +623,15 @@ static bool notes_input(Screen *s, const InputEvent *ev) {
     Notes *c = s->st;
     if (buttons_nav(&c->sel, c->no[0] ? 2 : 1, ev)) return true;
     if (ev->a == A_OK && ev->repeat) return true;
-    if (ev->a == A_OK || ev->a == A_BACK) {
+    if (ev->a == A_OK || ev->a == A_BACK || ev->a == A_HOME) { /* Home: no, and then home */
         bool yes = ev->a == A_OK && c->sel == 0;
         ConfirmDone cb = c->cb;
         void *ud = c->ud;
         app_pop();
         if (cb) cb(ud, yes);
-        return true;
+        return ev->a != A_HOME;
     }
-    return ev->a != A_HOME;
+    return true;
 }
 
 void notes_open(const char *kicker, const char *title, const char *summary, const char *const *points, int n,
@@ -791,15 +795,15 @@ static bool choice_input(Screen *s, const InputEvent *ev) {
         return true;
     }
     if (ev->a == A_OK && ev->repeat) return true;
-    if (ev->a == A_OK || ev->a == A_BACK) {
+    if (ev->a == A_OK || ev->a == A_BACK || ev->a == A_HOME) { /* Home: nothing chosen, and then home */
         int r = ev->a == A_OK ? c->sel : -1;
         ChoiceDone cb = c->cb;
         void *ud = c->ud;
         app_pop();
         if (cb) cb(ud, r);
-        return true;
+        return ev->a != A_HOME;
     }
-    return ev->a != A_HOME;
+    return true;
 }
 
 void choice_open(const char *title, const char *const *items, int n, int sel, ChoiceDone cb, void *ud) {
@@ -950,6 +954,7 @@ float draw_ratings(float x, float y, int rt_critic, int rt_audience, int imdb10)
         fill_rrect(x, y, 78, 40, 8, RGB(245, 197, 24));
         text_draw(F_BOLD, 22, x + 39, y + 7, RGB(0, 0, 0), AL_CENTER, "IMDb");
         snprintf(buf, sizeof buf, "%d.%d", imdb10 / 10, imdb10 % 10);
+        num_text(buf);
         x += 90;
         x += text_draw(F_SEMI, 28, x, y + 3, C_TEXT, AL_LEFT, buf) + 36;
     }

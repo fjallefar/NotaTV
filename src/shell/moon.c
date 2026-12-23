@@ -68,6 +68,7 @@ int moon_run(char *const *argv, void (*on_line)(const char *line, void *ud), voi
             InputEvent ev;
             while (input_next(&ev))
                 if (!connected && (ev.a == A_BACK || ev.a == A_HOME)) cancelled = true;
+            if (sleep_timer_due()) cancelled = true;
             if (cancelled) {
                 SDL_Log("moon: forbindelsen afbrudt");
                 moon_kill(pid);
@@ -165,6 +166,7 @@ int app_run_fullscreen(const char *path, char *const *argv, const char *log) {
                     else if (app_time() - back_down > 2) stop = true;
                 }
             }
+            if (sleep_timer_due()) stop = true;
             if (stop) {
                 SDL_Log("fullscreen: stoppet med fjernbetjeningen");
                 moon_kill(pid);

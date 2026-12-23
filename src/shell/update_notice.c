@@ -232,6 +232,7 @@ static void ins_done(void *arg) {
     const char *last = strrchr(o, '\n');
     bool ok = !strcmp(last ? last + 1 : o, "OK");
     if (ok && ins_cur) cfg_set("update_installed", ins_cur->ver); /* waits for a restart: not offered again */
+    if (ok) found[0] = 0;
     if (ins_cur) {
         ins_cur->phase = ok ? INS_DONE : INS_FAILED;
         ins_cur->btn = 0;
