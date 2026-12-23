@@ -181,6 +181,7 @@ static std::string jstr(const std::string& s,const std::string& key,size_t from=
 }
 
 static std::string g_conc_url, g_conc_token, g_guid;   // samtidigheds-session
+static std::atomic<int> g_listen{-1};                   // the listening socket; closed first when we stop
 static std::atomic<double> g_pos{-1.0};                 // seneste position fra mpv (sekunder)
 
 // spoerg mpv's IPC om time-pos; -1 hvis mpv ikke koerer (fx foer player_run)
@@ -254,7 +255,7 @@ static bool resolve(const std::string& token,const std::string& guid,
 static void conc_post(const char* action){
   if(g_conc_url.empty()||g_conc_token.empty()) return;
   double pos=g_pos.load();
-  if(!strcmp(action,"UNLOCK")){ double f=posfile_pos(); if(f>pos) pos=f; }
+  if(!strcmp(action,"UNLOCK")){ double f=posfile_pos(); if(f>=0) pos=f; } // the app knows best, also after a jump back
   std::string pv=pos>=0?std::to_string((long long)(pos+0.5)):"null";
   std::string body="{\"token\":"+json_quote(g_conc_token)+",\"progress\":"+pv+",\"guid\":"+json_quote(g_guid)+
     ",\"userAction\":null,\"concurrencyAction\":"+json_quote(action)+"}";
@@ -323,6 +324,7 @@ int main(int argc,char** argv){
   pthread_sigmask(SIG_BLOCK,&sigs,nullptr);
   conc_post("UPDATE");
   std::thread([sigs]{ int sig; for(;;){ if(sigwait(&sigs,&sig)==0){
+    int l=g_listen.exchange(-2); if(l>=0) shutdown(l,SHUT_RDWR); // no new manifest from here while UNLOCK is on its way
     double p=mpv_time_pos(); if(p>=0) g_pos=p;
     conc_post("UNLOCK"); _exit(0);
   } } }).detach();
@@ -335,6 +337,7 @@ int main(int argc,char** argv){
   sockaddr_in a{}; a.sin_family=AF_INET; a.sin_addr.s_addr=htonl(INADDR_LOOPBACK); a.sin_port=htons(g_port);
   if(bind(s,(sockaddr*)&a,sizeof a)<0){ perror("bind"); return 1; }
   listen(s,16);
+  int none=-1; if(!g_listen.compare_exchange_strong(none,s)) close(s); // stopped already
   fprintf(stderr,"[serve] klar: http://127.0.0.1:%d/manifest.mpd\n",g_port);
-  for(;;){ int c=accept(s,0,0); if(c<0) continue; std::thread(handle,c).detach(); }
+  for(;;){ int c=accept(s,0,0); if(c<0){ if(g_listen<0){ close(s); for(;;) pause(); } continue; } std::thread(handle,c).detach(); }
 }

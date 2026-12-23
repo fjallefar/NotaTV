@@ -69,8 +69,20 @@ typedef struct {
 #define MAX_HERO 8
 #define MAX_HIST 8
 
+/* a page left for another one: Back returns to it, at the same card */
+typedef struct {
+    int view, row, col; /* row -1: the hero / the play button had focus */
+    char path[512], heading[240], img[1024];
+} Crumb;
+#define MAX_TRAIL 6
+
 typedef struct {
     int state, view;
+    Crumb trail[MAX_TRAIL];
+    int ntrail;
+    bool place;               /* go to want_row/want_col when the page has loaded */
+    int want_row, want_col;
+    bool wait_renew;          /* waiting for a renewal somebody else started (renew_done goes on from there) */
     char msg[320], heading[240], query[240], path[512];
     char token[4096], refresh[4096], profile[2048], profile_name[160], profile_avatar[1024];
     double token_exp;
@@ -128,28 +140,28 @@ typedef struct {
 } EntJob;
 
 static Tv2 *live;
+static int last_gen;  /* a new screen counts on from the last one, so an old answer never fits it */
+static int login_gen; /* goes up with every sign-in and sign-out: an answer about an older sign-in is dropped */
+static bool renewing; /* the sign-in is being renewed: a refresh token can only be used once */
 static Tv2 *home_s; /* the home row's own session: the sign-in without a screen (see "home screen" below) */
-/* TV 2 Google TV palette (from the APK's colors.xml) */
+/* The system's colours (see "The look" in DEVELOPMENT.md): the red is TV 2's own, for the logo, progress and labels */
 static const Color TV2_RED = {240, 40, 30, 255};
-static const Color TV2_MIDNIGHT = {0, 5, 35, 255};
-static const Color TV2_NAVY = {10, 15, 44, 255};
-static const Color TV2_SURFACE = {20, 25, 53, 255};
-static const Color TV2_SURFACE2 = {31, 35, 61, 255};
-static const Color TV2_TEXT = {255, 255, 255, 255};
-static const Color TV2_TEXT2 = {194, 195, 202, 255};
-static const Color TV2_TEXT3 = {112, 115, 132, 255};
+#define TV2_SURFACE C_SURFACE
+#define TV2_SURFACE2 C_SURFACE2
+#define TV2_TEXT C_TEXT
+#define TV2_TEXT2 C_TEXT2
+#define TV2_TEXT3 C_TEXT3
 static const Color TV2_SAND = {255, 245, 190, 255};
 static const Color TV2_BLACK = {0, 0, 0, 255};
 
-/* Tokenized type scale. TV 2 uses 7/9/12/14/18/30sp; these are the
- * 1080p pixel equivalents that fit NotaTV's renderer. */
+/* text sizes: readable from the sofa, so nothing below 17 */
 #define TS_HERO   52
 #define TS_H1     34
 #define TS_H2     24
-#define TS_BODY   19
-#define TS_LABEL  14
-#define TS_SMALL  12
-#define TS_BUTTON 20
+#define TS_BODY   22
+#define TS_LABEL  17
+#define TS_SMALL  18
+#define TS_BUTTON 24
 
 #define HERO_Y 100.0f
 #define HERO_H 500.0f
@@ -733,6 +745,11 @@ static void save_token_json(Tv2 *v, cJSON *j) {
     cJSON *ex = cJSON_GetObjectItem(j, "expires_in");
     double secs = cJSON_IsNumber(ex) ? ex->valuedouble : 86400;
     v->token_exp = (double)time(NULL) + secs;
+    if (live && live != v) { /* renewed for the home row: the open app must not use the old refresh token */
+        snprintf(live->token, sizeof live->token, "%s", v->token);
+        snprintf(live->refresh, sizeof live->refresh, "%s", v->refresh);
+        live->token_exp = v->token_exp;
+    }
     char *e = str_printf("%.0f", v->token_exp);
     cfg_set("tv2_token_exp", e);
     free(e);
@@ -789,6 +806,7 @@ static void device_done(void *ud, cJSON *json, long status);
 
 static void start_login(Tv2 *v) {
     v->gen++;
+    v->wait_renew = false;
     set_loading(v, T("Getting a sign-in code…"));
     char *scope = url_encode("openid profile email offline_access");
     char *aud = url_encode(TV2_AUDIENCE);
@@ -824,8 +842,12 @@ static void token_done(void *ud, cJSON *json, long status) {
     char *at = status == 200 ? json_dup(json, "access_token") : NULL;
     if (at) {
         free(at);
+        login_gen++;
+        renewing = false;
         save_token_json(v, json);
         v->auth_retried = false;
+        v->view = V_HOME;
+        v->ntrail = 0;
         v->profile[0] = 0;
         v->profile_name[0] = 0;
         cfg_set("tv2_profile", "");
@@ -874,8 +896,15 @@ static void device_done(void *ud, cJSON *json, long status) {
     free(dc); free(uc); free(uri); free(cmp);
 }
 
-static void refresh_done(void *ud, cJSON *json, long status) {
-    Tv2 *v = ud;
+/* TV 2 says no to the refresh token: only a new sign-in helps */
+static void login_dead(Tv2 *v) {
+    clear_token_file();
+    cfg_set("tv2_refresh", "");
+    v->token[0] = v->refresh[0] = 0;
+    v->token_exp = 0;
+}
+static void refresh_done(Tv2 *v, cJSON *json, long status) {
+    v->wait_renew = false;
     char *at = status == 200 && json ? json_dup(json, "access_token") : NULL;
     if (at) {
         free(at);
@@ -886,12 +915,14 @@ static void refresh_done(void *ud, cJSON *json, long status) {
         load_profiles(v);
         return;
     }
+    if (status != 400 && status != 401 && status != 403) { /* no network, or TV 2 is down: the sign-in is still good */
+        if (status) set_error(v, T("TV 2 answered with error %ld"), status);
+        else set_error(v, T("Sign-in failed: %s"), T("no connection"));
+        return;
+    }
+    login_dead(v);
     v->state = S_LOGIN;
     snprintf(v->msg, sizeof v->msg, T("Your sign-in has expired. Sign in again."));
-    clear_token_file();
-    v->token[0] = 0;
-    cfg_set("tv2_refresh", "");
-    v->refresh[0] = 0;
 }
 
 /* a new access token before playback. The request runs in a job, with a spinner here meanwhile. Back does not stop
@@ -925,43 +956,57 @@ static bool refresh_wait(Tv2 *v) {
     free(rt); free(aud);
     RefreshJob *r = xcalloc(1, sizeof *r);
     r->body = body;
+    int login = login_gen;
+    renewing = true;
     job_submit(rjob_work, rjob_done, r);
     while (!SDL_GetAtomicInt(&r->fin)) app_wait_frame(T("Renewing sign-in…"));
-    bool ok = false;
-    if (r->status == 200 && r->data) {
+    bool ok = false, same = login == login_gen; /* not signed out from the phone meanwhile */
+    if (same) renewing = false;
+    if (same && r->status == 200 && r->data) {
         cJSON *j = cJSON_Parse(r->data);
         char *at = j ? json_dup(j, "access_token") : NULL;
         if (at) { free(at); save_token_json(v, j); ok = true; }
         cJSON_Delete(j);
     }
-    if (!ok && (r->status == 400 || r->status == 401)) {
-        cfg_set("tv2_refresh", "");
-        v->refresh[0] = 0;
-    }
+    if (same && !ok && (r->status == 400 || r->status == 401)) login_dead(v);
     r->read = true;
     if (r->done_ran) rjob_free(r);
     return ok;
 }
 
-static void refresh_async(Tv2 *v) {
-    if (!v->refresh[0]) { v->state = S_LOGIN; return; }
-    v->gen++;
-    set_loading(v, T("Renewing sign-in…"));
-    char *rt = url_encode(v->refresh);
-    char *aud = url_encode(TV2_AUDIENCE);
+/* Renew the sign-in in the background. The answer is kept also when the screen that asked is gone: TV 2 has then
+   already replaced the refresh token. */
+static void renew_done(void *ud, cJSON *json, long status);
+static void renew_start(Tv2 *v) {
+    renewing = true;
+    char *rt = url_encode(v->refresh), *aud = url_encode(TV2_AUDIENCE);
     char *body = str_printf("grant_type=refresh_token&client_id=%s&refresh_token=%s&audience=%s", TV2_CLIENT_ID, rt, aud);
     free(rt); free(aud);
-    tv2_form(AUTH_TOKEN_URL, body, refresh_done, v);
-    free(body);
+    Tv2Req *r = xcalloc(1, sizeof *r);
+    r->method = "POST";
+    r->url = str_dup(AUTH_TOKEN_URL);
+    r->body = body;
+    r->form = true;
+    r->done = renew_done;
+    r->ud = (void *)(intptr_t)login_gen;
+    r->gen = -1; /* always delivered */
+    req_submit(r);
+}
+static void refresh_async(Tv2 *v) {
+    if (!renewing && !v->refresh[0]) { v->state = S_LOGIN; return; }
+    v->gen++;
+    v->bg_profiles = false; /* the page that was loading is dropped: profiles_done must load one */
+    set_loading(v, T("Renewing sign-in…"));
+    v->wait_renew = true;
+    if (!renewing) renew_start(v);
 }
 
-static bool home_renewing; /* the home row is renewing the sign-in: a refresh token can only be used once */
 static void auth_failed(Tv2 *v) {
     clear_token_file();
     v->token[0] = 0;
     v->token_exp = 0;
     cfg_set("tv2_token_exp", "0");
-    if (home_renewing) set_loading(v, T("Renewing sign-in…")); /* home_renewed goes on from here */
+    if (renewing) refresh_async(v);
     else if (v->refresh[0] && !v->auth_retried) {
         v->auth_retried = true;
         refresh_async(v);
@@ -1154,6 +1199,22 @@ static void parse_page(Tv2 *v, cJSON *page) {
     }
 }
 
+/* the page is loaded again after playback, or shown again after Back: the same card as before */
+static void place_keep(Tv2 *v) {
+    v->place = true;
+    v->want_row = (v->view == V_HOME && v->hero_focus) || (v->view == V_DETAIL && v->detail_focus) ? -1 : v->row;
+    v->want_col = v->col;
+}
+static void place_restore(Tv2 *v) {
+    if (!v->place) return;
+    v->place = false;
+    if (v->want_row < 0 || !v->nsec) return;
+    v->hero_focus = v->detail_focus = false;
+    v->row = v->want_row < v->nsec ? v->want_row : v->nsec - 1;
+    v->col = v->want_col < v->sec[v->row].n ? v->want_col : v->sec[v->row].n - 1;
+    if (v->col < 0) v->col = 0;
+}
+
 static void page_done(void *ud, cJSON *json, long status) {
     Tv2 *v = ud;
     if (status == 401) { auth_failed(v); return; }
@@ -1162,8 +1223,12 @@ static void page_done(void *ud, cJSON *json, long status) {
     cJSON *page = data ? cJSON_GetObjectItem(data, "page") : NULL;
     if (!cJSON_IsObject(page)) { set_error(v, T("Could not load the TV 2 page")); return; }
     clear_sections(v);
+    clear_hero(v);
+    v->hero_focus = v->view == V_HOME;
     parse_page(v, page);
     compact_sections(v);
+    if (!v->nhero) v->hero_focus = false; /* nothing at the top to focus */
+    place_restore(v);
     v->auth_retried = false;
     v->state = S_READY;
     v->msg[0] = 0;
@@ -1197,7 +1262,7 @@ static void page_load(Tv2 *v, const char *path, const char *title, int view) {
     v->search_home = false;
     v->hero_focus = false;
     v->detail_focus = false;
-    snprintf(v->heading, sizeof v->heading, "%s", title && *title ? title : T("TV 2 Play"));
+    if (title != v->heading) snprintf(v->heading, sizeof v->heading, "%s", title && *title ? title : T("TV 2 Play"));
     snprintf(v->msg, sizeof v->msg, T("Loading…"));
     clear_sections(v);
     clear_hero(v);
@@ -1219,7 +1284,7 @@ static void live_load(Tv2 *v) {
 static void profile_open(Tv2 *v) {
     v->view = V_PROFILE;
     v->state = S_READY;
-    v->nsec = 0;
+    clear_sections(v);
     v->msg[0] = 0;
     v->profile_sel = 0;
     v->hero_focus = false;
@@ -1277,6 +1342,7 @@ static void search_http_done(void *ud, cJSON *json, long status) {
         }
         compact_sections(v);
     } else compact_sections(v);
+    place_restore(v);
     v->auth_retried = false;
     v->state = S_READY;
     v->msg[0] = 0;
@@ -1287,6 +1353,7 @@ static void search_http_done(void *ud, cJSON *json, long status) {
 static void search_submit(Tv2 *v, const char *q) {
     v->view = V_SEARCH;
     v->search_home = false;
+    v->hero_focus = v->detail_focus = false;
     v->gen++;
     v->path[0] = 0;
     v->state = S_LOADING;
@@ -1310,6 +1377,9 @@ static void search_done(void *ud, const char *q) {
     if (*t) {
         snprintf(v->query, sizeof v->query, "%s", t);
         v->search_home = false;
+        v->filter_focus = false;
+        v->ntrail = 0;
+        v->place = false;
         history_add(v, t);
         search_submit(v, t);
     }
@@ -1351,6 +1421,7 @@ static void episodes_done(void *ud, cJSON *json, long status) {
         free(guid);
     }
     compact_sections(v);
+    if (!v->ep_off) place_restore(v);
     v->auth_retried = false;
     v->state = S_READY;
     v->msg[0] = 0;
@@ -1477,6 +1548,7 @@ static void details_done(void *ud, cJSON *json, long status) {
         }
     }
     compact_sections(v);
+    place_restore(v);
     v->auth_retried = false;
     v->state = S_READY;
     v->msg[0] = 0;
@@ -1496,7 +1568,7 @@ static void details_load(Tv2 *v, const char *path, const char *title, const char
     if (img && *img && img != v->detail_img) snprintf(v->detail_img, sizeof v->detail_img, "%s", img);
     if (path != v->path) snprintf(v->path, sizeof v->path, "%s", path ? path : "");
     v->state = S_LOADING;
-    snprintf(v->heading, sizeof v->heading, "%s", title && *title ? title : T("TV 2 Play"));
+    if (title != v->heading) snprintf(v->heading, sizeof v->heading, "%s", title && *title ? title : T("TV 2 Play"));
     snprintf(v->msg, sizeof v->msg, T("Loading…"));
     clear_sections(v);
     cJSON *vars = cJSON_CreateObject();
@@ -1534,8 +1606,8 @@ static void profile_use(Tv2 *v, int i) {
 static void who_open(Tv2 *v) {
     v->view = V_WHO;
     v->state = S_READY;
-    v->nsec = 0;
-    v->nhero = 0;
+    clear_sections(v);
+    clear_hero(v);
     v->msg[0] = 0;
     v->who_sel = 0;
     const char *cur = cfg_get("tv2_profile_id", "");
@@ -1544,6 +1616,7 @@ static void who_open(Tv2 *v) {
 
 /* After login, refresh and "Skift profil": keep the chosen profile (fresh token), ask "Hvem ser med?" when the
  * account has several and none is chosen yet. */
+static void view_load(Tv2 *v);
 static void profiles_done(void *ud, cJSON *json, long status) {
     Tv2 *v = ud;
     if (status == 401) { auth_failed(v); return; }
@@ -1582,7 +1655,8 @@ static void profiles_done(void *ud, cJSON *json, long status) {
     if (bg && !pick) { if (keep >= 0) profile_use(v, keep); return; } /* the page is already loading */
     if (v->nprof > 1 && (pick || keep < 0)) { who_open(v); return; }
     if (v->nprof) profile_use(v, keep >= 0 ? keep : 0);
-    home_load(v);
+    if (pick) home_load(v);
+    else view_load(v); /* after a renewal: the page that was open */
 }
 
 /* the saved sign-in and profile */
@@ -1598,8 +1672,8 @@ static void session_read(Tv2 *v) {
 /* ---------- playback ---------- */
 static bool token_ensure(Tv2 *v) {
     if (token_valid(v)) return true;
-    if (home_renewing) {
-        while (home_renewing) app_wait_frame(T("Renewing sign-in…"));
+    if (renewing) {
+        while (renewing) app_wait_frame(T("Renewing sign-in…"));
         session_read(v);
         if (token_valid(v)) return true;
     }
@@ -1640,8 +1714,8 @@ static void play_error_toast(const char *log) {
 
 extern const NotaApp nota_app; /* at the bottom */
 
-static bool cdm_fetch(const char *dir) {
-    char *done = str_printf("%s/wvdl.done", dir), *fail = str_printf("%s/wvdl.fail", dir);
+static bool cdm_busy; /* a download was started: Back only stops the waiting */
+static void cdm_start(const char *dir, const char *done, const char *fail) {
     unlink(done); unlink(fail);
     char *qd = shell_quote(dir), *qdone = shell_quote(done), *qfail = shell_quote(fail);
     run_cmd("( d=%s; t=\"$d/wvdl\"; rm -rf \"$t\" \"$d/lib.new\"; mkdir -p \"$t\" \"$d/lib.new\" && cd \"$t\" && "
@@ -1655,15 +1729,34 @@ static bool cdm_fetch(const char *dir) {
             "cd /; rm -rf \"$t\" \"$d/lib.new\" ) >/dev/null 2>&1 &",
             qd, CDM_SHA, CDM_DEB, CDM_DEB2, NSPR_SHA, NSPR_DEB, NSPR_DEB2, qdone, qfail);
     free(qd); free(qdone); free(qfail);
+}
+static bool cdm_fetch(const char *dir) {
+    char *done = str_printf("%s/wvdl.done", dir), *fail = str_printf("%s/wvdl.fail", dir);
+    if (!cdm_busy || file_exists(done) || file_exists(fail)) cdm_start(dir, done, fail);
+    cdm_busy = true;
     bool ok = false;
     for (;;) {
         if (file_exists(done)) { ok = true; break; }
         if (file_exists(fail)) { app_toast(T("Could not download the Widevine module - check the network and try again")); break; }
-        if (app_wait_frame(T("Downloading the Widevine module (first time, about 8 MB)…"))) break;
+        if (app_wait_frame(T("Downloading the Widevine module (first time, about 8 MB)…"))) goto out; /* the download goes on, and the next try waits for it */
     }
+    cdm_busy = false;
     unlink(done); unlink(fail);
+out:
     free(done); free(fail);
     return ok;
+}
+
+/* Stop wvserve and wait until it is gone: it tells TV 2 where playback stopped before it exits, and until then TV 2
+   counts it as a running stream. */
+static void wvserve_stop(const char *msg) {
+    if (run_cmd("kill $(pidof wvserve) 2>/dev/null") != 0) return; /* not running */
+    for (int i = 0; i < 60; i++) {
+        if (run_cmd("pidof wvserve >/dev/null") != 0) return;
+        app_wait_frame(msg);
+        usleep(80000);
+    }
+    run_cmd("kill -9 $(pidof wvserve) 2>/dev/null");
 }
 
 static Card again_c; /* for tv2_again */
@@ -1704,8 +1797,8 @@ static PlayResult play_one(Tv2 *v, const char *guid, const char *title,
     char *lib = str_printf("%s/lib", dir), *atok = str_printf("@%s", tok);
     char *q[7] = {shell_quote(posf), shell_quote(lib), shell_quote(wv), shell_quote(cdm), shell_quote(atok),
                   shell_quote(guid), shell_quote(log)};
-    run_cmd("kill $(pidof wvserve) 2>/dev/null; sleep 0.3; "
-            "%sTV2_POSFILE=%s LD_LIBRARY_PATH=%s %s %s %s %s %d >%s 2>&1 &",
+    wvserve_stop(T("Starting TV 2 playback…"));
+    run_cmd("%sTV2_POSFILE=%s LD_LIBRARY_PATH=%s %s %s %s %s %d >%s 2>&1 &",
             prof, q[0], q[1], q[2], q[3], q[4], q[5], PORT, q[6]);
     for (int i = 0; i < 7; i++) free(q[i]);
     free(lib); free(atok); free(prof);
@@ -1762,8 +1855,7 @@ static PlayResult play_one(Tv2 *v, const char *guid, const char *title,
         if (f) { fprintf(f, "%.1f", res.pos); fclose(f); }
     }
     /* Wait for wvserve to finish its UNLOCK (progress) before reloading Page. */
-    run_cmd("kill $(pidof wvserve) 2>/dev/null; "
-            "for i in 1 2 3 4 5 6 7 8 9 10; do pidof wvserve >/dev/null || break; sleep 0.1; done");
+    wvserve_stop(T("Loading…"));
     /* a video that never started, or was stopped in the first seconds, leaves the saved position as it was */
     bool ran = res.dur > 0;
     if (ran && (res.eof || res.pos >= res.dur - 15)) progress_write(guid, 0, 0, true);
@@ -1795,6 +1887,7 @@ static bool next_episode(Tv2 *v, const char *guid, char **ng, char **nt, char **
     return false;
 }
 
+static void tv2_row_refresh(void);
 static void tv2_play(Tv2 *v, const Card *c) {
     if (!c || !c->guid || !*c->guid) { app_toast(T("Nothing to play")); return; }
 
@@ -1818,6 +1911,10 @@ static void tv2_play(Tv2 *v, const Card *c) {
     free(guid); free(title); free(sub); free(img);
 
     if (to_login) {
+        if (v->refresh[0]) { /* TV 2 did not answer: the sign-in is still good */
+            set_error(v, T("Sign-in failed: %s"), T("no connection"));
+            return;
+        }
         v->state = S_LOGIN;
         snprintf(v->msg, sizeof v->msg, T("Your sign-in has expired. Sign in again."));
         return;
@@ -1825,7 +1922,9 @@ static void tv2_play(Tv2 *v, const Card *c) {
     /* TV 2's server-side "Se videre" is updated by wvserve's concurrency
      * progress. Reload the current view so the new position is visible
      * immediately when the player closes. */
+    if (v == home_s) tv2_row_refresh();
     if (v == live) {
+        place_keep(v);
         if (v->view == V_HOME) home_load(v);
         else if (v->view == V_DETAIL && v->path[0]) details_load(v, v->path, v->heading, v->detail_img);
         else if (v->view == V_BROWSE && v->path[0]) page_by_path(v, v->path, v->heading);
@@ -1843,24 +1942,26 @@ static void home_clear(void) {
     home_row_clear(&home_row);
 }
 static void home_page(void);
-static void home_renewed(void *ud, cJSON *json, long status) {
-    Tv2 *v = ud;
-    home_renewing = false;
-    if (live && live->state == S_LOADING && !token_valid(live)) { refresh_done(live, json, status); home_busy = false; return; } /* opened meanwhile */
+static void renew_done(void *ud, cJSON *json, long status) {
+    if ((int)(intptr_t)ud != login_gen) return; /* signed out (or in again) meanwhile */
+    renewing = false;
+    bool for_home = home_busy;
+    if (live && live->wait_renew) { home_busy = false; refresh_done(live, json, status); return; }
+    if (!home_s) home_s = xcalloc(1, sizeof *home_s);
+    session_read(home_s);
     char *at = status == 200 && json ? json_dup(json, "access_token") : NULL;
-    if (at) { save_token_json(v, json); home_page(); }
-    else home_busy = false; /* the app says so when it is opened */
+    if (at) {
+        save_token_json(home_s, json);
+        if (for_home) home_page();
+    } else {
+        home_busy = false;
+        if (status == 400 || status == 401) { login_dead(home_s); home_clear(); } /* the app says so when it is opened */
+    }
     free(at);
 }
 static void home_renew(Tv2 *v) {
-    if (!v->refresh[0] || live) { home_busy = false; return; }
-    home_renewing = true;
-    char *rt = url_encode(v->refresh), *aud = url_encode(TV2_AUDIENCE);
-    char *body = str_printf("grant_type=refresh_token&client_id=%s&refresh_token=%s&audience=%s", TV2_CLIENT_ID, rt, aud);
-    free(rt); free(aud);
-    tv2_form(AUTH_TOKEN_URL, body, home_renewed, v);
-    explicit_bzero(body, strlen(body));
-    free(body);
+    if (!v->refresh[0] || live || renewing) { home_busy = false; return; }
+    renew_start(v);
 }
 static void home_page_done(void *ud, cJSON *json, long status) {
     Tv2 *v = ud;
@@ -1894,7 +1995,7 @@ static void home_page(void) {
     free(body);
 }
 static void tv2_row_refresh(void) {
-    if (home_busy || live || !*cfg_get("tv2_profile", "")) return; /* the app itself is open: it has the sign-in */
+    if (home_busy || renewing || live || !*cfg_get("tv2_profile", "")) return; /* the app itself is open: it has the sign-in */
     if (!home_s) home_s = xcalloc(1, sizeof *home_s);
     session_read(home_s);
     home_s->auth_retried = false;
@@ -1913,7 +2014,7 @@ static void home_play(const Card *c) {
     session_read(home_s);
     home_s->state = S_READY;
     tv2_play(home_s, c);
-    if (home_s->state == S_LOGIN) app_toast("%s", home_s->msg);
+    if (home_s->state != S_READY) app_toast("%s", home_s->msg);
 }
 static void tv2_row_open(const HomeItem *it, int idx) {
     (void)idx;
@@ -1938,16 +2039,36 @@ static void locked_prompt(Tv2 *v, const Card *c) {
     free(msg);
 }
 
+/* going from this page to another: Back comes back here */
+static void trail_push(Tv2 *v) {
+    v->place = false;
+    if (v->view != V_HOME && v->view != V_BROWSE && v->view != V_DETAIL && v->view != V_SEARCH &&
+        v->view != V_CATEGORIES && v->view != V_LIVE) return;
+    if (v->ntrail == MAX_TRAIL) {
+        memmove(v->trail, v->trail + 1, sizeof v->trail - sizeof v->trail[0]);
+        v->ntrail--;
+    }
+    Crumb *c = &v->trail[v->ntrail++];
+    place_keep(v);
+    v->place = false;
+    c->view = v->view;
+    c->row = v->want_row;
+    c->col = v->want_col;
+    snprintf(c->path, sizeof c->path, "%s", v->path);
+    snprintf(c->heading, sizeof c->heading, "%s", v->heading);
+    snprintf(c->img, sizeof c->img, "%s", v->view == V_DETAIL ? v->detail_img : "");
+}
+
 static void open_card(Tv2 *v, const Card *c) {
     if (!c) return;
     if (c->ent == 2) { locked_prompt(v, c); return; }
     switch (c->type) {
     case CARD_COLLECTION:
-        if (c->path && *c->path) page_by_path(v, c->path, c->title);
+        if (c->path && *c->path) { trail_push(v); page_by_path(v, c->path, c->title); }
         else app_toast(T("Empty collection"));
         break;
     case CARD_SERIES:
-        if (c->path && *c->path) details_load(v, c->path, c->title, c->img);
+        if (c->path && *c->path) { trail_push(v); details_load(v, c->path, c->title, c->img); }
         else app_toast(T("Could not open the series"));
         break;
     case CARD_LIVE:
@@ -1955,9 +2076,10 @@ static void open_card(Tv2 *v, const Card *c) {
         break;
     default:
         if (c->path && (!strncmp(c->path, "/film/", 6) || !strncmp(c->path, "/program/", 9) ||
-                        !strncmp(c->path, "/event/", 7)))
+                        !strncmp(c->path, "/event/", 7))) {
+            trail_push(v);
             details_load(v, c->path, c->title, c->img);
-        else
+        } else
             tv2_play(v, c);
         break;
     }
@@ -1966,7 +2088,22 @@ static void open_card(Tv2 *v, const Card *c) {
 static void back_home(Tv2 *v) {
     v->view = V_HOME;
     v->side.active = 0;
+    v->ntrail = 0;
+    v->place = false;
     home_load(v);
+}
+/* Back on a page: to the one it was opened from */
+static void go_back(Tv2 *v) {
+    if (!v->ntrail) { back_home(v); return; }
+    const Crumb *c = &v->trail[--v->ntrail];
+    v->view = c->view;
+    snprintf(v->path, sizeof v->path, "%s", c->path);
+    snprintf(v->heading, sizeof v->heading, "%s", c->heading);
+    if (c->view == V_DETAIL) snprintf(v->detail_img, sizeof v->detail_img, "%s", c->img);
+    v->want_row = c->row;
+    v->want_col = c->col;
+    v->place = true;
+    view_load(v);
 }
 
 static void retry_view(Tv2 *v) {
@@ -1975,6 +2112,10 @@ static void retry_view(Tv2 *v) {
         else start_login(v);
         return;
     }
+    view_load(v);
+}
+/* load the view again */
+static void view_load(Tv2 *v) {
     if (v->view == V_SEARCH && v->query[0]) search_submit(v, v->query);
     else if (v->view == V_DETAIL && v->path[0]) details_load(v, v->path, v->heading, v->detail_img);
     else if (v->view == V_BROWSE && v->path[0]) page_by_path(v, v->path, v->heading);
@@ -1987,7 +2128,8 @@ static void retry_view(Tv2 *v) {
 static void search_open(Tv2 *v) {
     v->view = V_SEARCH;
     v->state = S_READY;
-    v->nsec = 0;
+    v->ntrail = 0;
+    v->place = false;
     v->query[0] = 0;
     v->search_home = true;
     v->search_filter = SF_ALL;
@@ -2003,6 +2145,7 @@ static void tv2_logout(void);
 
 static void side_activate(Tv2 *v, int item) {
     int idx = item >= 0 && item < 8 ? v->side_map[item] : M_HOME;
+    if (v->state == S_READY && idx != M_LOGOUT && idx != M_SETTINGS) { v->ntrail = 0; v->place = false; }
     if (idx != M_LOGOUT && idx != M_SETTINGS) v->side.active = item;
     switch (idx) {
     case M_HOME:
@@ -2084,38 +2227,7 @@ static void tv2_side_draw(Tv2 *v) {
 static void draw_tv2_topbar(const char *title) {
     float x = SIDE_W + 60;
     if (title) text_draw(F_TITLE, 44, x, 56, TV2_TEXT, AL_LEFT, title);
-    time_t now = time(NULL);
-    struct tm tm;
-    localtime_r(&now, &tm);
-    char clk[16];
-    strftime(clk, sizeof clk, "%H:%M", &tm);
-    text_draw(F_SEMI, 34, UI_W - 96, 62, TV2_TEXT, AL_RIGHT, clk);
-}
-
-static void paint_tv2_bg(void) {
-    fill_rect(0, 0, UI_W, UI_H, TV2_MIDNIGHT);
-    fill_circle(150, 40, 520, RGBA(240, 40, 30, 16));
-    fill_circle(UI_W - 80, UI_H - 60, 620, RGBA(90, 30, 140, 14));
-    fill_rrect_vgrad(0, 0, UI_W, 230, 0, RGBA(0, 5, 35, 220), RGBA(0, 5, 35, 0));
-}
-/* P3: the background never changes, but painting it is ~2.5 screens of blended pixels a frame (two huge faint circles
-   over a full fill) - heavy for the Pi 4's GPU while scrolling. Painted once into a layer, then copied without
-   blending: one screen of pixels. Painted again after the renderer is set up anew or when HDR changes the colors */
-static Layer *bg_layer;
-static int bg_hdr = -1;
-static void draw_tv2_bg(void) {
-    if (!bg_layer) {
-        bg_layer = layer_new(UI_W, UI_H);
-        layer_set_opaque(bg_layer, true);
-    }
-    int hdr = gfx_get_hdr();
-    if ((!layer_valid(bg_layer) || hdr != bg_hdr) && layer_begin(bg_layer)) {
-        paint_tv2_bg();
-        layer_end(bg_layer);
-        bg_hdr = hdr;
-    }
-    if (layer_valid(bg_layer)) layer_draw(bg_layer, 0, 0, 1);
-    else paint_tv2_bg();
+    draw_topbar(NULL); /* the clock, where every screen has it */
 }
 
 static void draw_label_chip(const char *text, const char *hex, float x, float y) {
@@ -2145,8 +2257,8 @@ static void draw_card(const Card *c, float x, float y, bool focus) {
     }
     /* Dim cards that are not in focus so the focused one clearly stands out
      * (the thin focus ring alone was too subtle over bright artwork). */
-    if (fa < 0.999f)
-        fill_rrect(xx, yy, ww, hh, 12, RGBA(0, 5, 35, (unsigned char)(130 * (1.0f - fa))));
+    if (fa < 0.999f && fa >= 0)
+        fill_rrect(xx, yy, ww, hh, 12, bg_fade(.5f * (1 - fa)));
     if (c->label && *c->label) draw_label_chip(c->label, c->label_color, xx + 12, yy + 12);
     else if (c->type == CARD_SERIES) {
         fill_rrect(xx + 12, yy + 12, 74, 28, 6, RGBA(0, 0, 0, 190));
@@ -2167,13 +2279,10 @@ static void draw_card(const Card *c, float x, float y, bool focus) {
         fill_rect(xx + 12, yy + hh - 10, bw * (float)(c->progress / 100.0), 4, TV2_RED);
     }
     ui_focus_over(xx, yy, ww, hh, 12, fa);
-    /* a bright, clearly visible frame on the focused card (fades in with focus) */
-    if (fa > 0.01f)
-        stroke_rrect(xx, yy, ww, hh, 12, 3, RGBA(255, 255, 255, (unsigned char)(235 * fa)));
     int tpx = c->size == SZ_SMALL ? 18 : TS_H2;
     text_draw_clip(F_SEMI, tpx, x, y + ch + 10, cw, focus ? TV2_TEXT : TV2_TEXT2, AL_LEFT,
                    c->title ? c->title : (c->acc ? c->acc : ""));
-    text_draw_clip(F_REG, c->size == SZ_SMALL ? 15 : TS_BODY, x, y + ch + 38, cw, TV2_TEXT3,
+    text_draw_clip(F_REG, c->size == SZ_SMALL ? 17 : 20, x, y + ch + 38, cw, TV2_TEXT3,
                    AL_LEFT, c->sub ? c->sub : "");
 }
 
@@ -2201,7 +2310,8 @@ static void draw_sections(Tv2 *v) {
     float x0 = SIDE_W + 60;
     float top = rows_top(v) - v->scroll;
     bool rows_focused = !((v->view == V_HOME && v->hero_focus) ||
-                          (v->view == V_DETAIL && v->detail_focus));
+                          (v->view == V_DETAIL && v->detail_focus) ||
+                          (v->view == V_SEARCH && v->filter_focus));
     clip_push(0, 120, UI_W, UI_H - 180);
     float y = top;
     for (int si = 0; si < v->nsec; si++) {
@@ -2209,7 +2319,7 @@ static void draw_sections(Tv2 *v) {
         float h = section_h(s);
         if (y + h >= 100 && y <= UI_H) {
             if (s->title && *s->title)
-                text_draw(F_BOLD, TS_H1, x0, y, TV2_TEXT, AL_LEFT, s->title);
+                text_draw_clip(F_BOLD, TS_H1, x0, y, UI_W - x0 - 60, TV2_TEXT, AL_LEFT, s->title);
             int cols = section_cols(s);
             int first = s->off;
             if (si == v->row) {
@@ -2230,6 +2340,12 @@ static void draw_sections(Tv2 *v) {
     clip_pop();
 }
 
+/* a button: orange when it has focus, as in the rest of the system */
+static void tv2_button(float x, float y, float w, float h, bool focus) {
+    if (focus && draw_glow) draw_glow(x, y, w, h, h / 2, 28, C_FOCUS, .36f);
+    fill_rrect(x, y, w, h, h / 2, focus ? C_FOCUS : TV2_SURFACE2);
+}
+
 static void draw_hero(Tv2 *v) {
     if (v->nhero <= 0) return;
     Hero *h = &v->hero[v->hero_i];
@@ -2237,9 +2353,8 @@ static void draw_hero(Tv2 *v) {
     if (y + HERO_H < 100) return;
     Image *bg = (h->img && *h->img) ? img_get(h->img) : NULL;
     if (bg) img_draw_cover(bg, 0, y, UI_W, HERO_H, 0, 1);
-    else fill_rect(0, y, UI_W, HERO_H, TV2_NAVY);
-    fill_rrect_vgrad(0, y, UI_W, HERO_H, 0, RGBA(0, 5, 35, 20), RGBA(0, 5, 35, 245));
-    fill_hgrad(0, y, 1180, HERO_H, RGBA(0, 5, 35, 185), RGBA(0, 5, 35, 0));
+    fill_vgrad(0, y, UI_W, HERO_H, bg_fade(.08f), bg_fade(.96f));
+    fill_hgrad(0, y, 1180, HERO_H, bg_fade(.73f), bg_fade(0));
     if (h->label && *h->label) draw_label_chip(h->label, h->label_color, SIDE_W + 60, y + 38);
     text_draw_wrap(F_TITLE, TS_HERO, SIDE_W + 60, y + 80, 780, 2, 58, TV2_TEXT,
                    h->title ? h->title : (h->acc ? h->acc : ""));
@@ -2248,10 +2363,8 @@ static void draw_hero(Tv2 *v) {
     const char *cta = (h->cta && *h->cta) ? h->cta : T("More info");
     float tw = text_width(F_SEMI, TS_BUTTON, cta);
     float bw = tw + 64, bh = 58, bx = SIDE_W + 60, by = y + 390;
-    if (v->hero_focus) fill_rrect(bx - 3, by - 3, bw + 6, bh + 6, 32, TV2_TEXT);
-    Color bgc = h->cta_ent ? TV2_RED : TV2_TEXT;
-    Color fgc = h->cta_ent ? TV2_TEXT : TV2_BLACK;
-    fill_rrect(bx, by, bw, bh, 29, bgc);
+    tv2_button(bx, by, bw, bh, v->hero_focus);
+    Color fgc = v->hero_focus ? C_INK : TV2_TEXT;
     text_draw(F_SEMI, TS_BUTTON, bx + bw / 2, by + 15, fgc, AL_CENTER, cta);
     if (v->nhero > 1) {
         float cx = UI_W / 2;
@@ -2266,9 +2379,8 @@ static void draw_detail_header(Tv2 *v) {
     if (y + DETAIL_H < 100) return;
     Image *bg = (v->detail_img[0]) ? img_get(v->detail_img) : NULL;
     if (bg) img_draw_cover(bg, -420, y, UI_W + 420, DETAIL_H, 0, 1);
-    else fill_rect(0, y, UI_W, DETAIL_H, TV2_NAVY);
-    fill_hgrad(0, y, 1180, DETAIL_H, RGBA(0, 5, 35, 248), RGBA(0, 5, 35, 0));
-    fill_rrect_vgrad(0, y, UI_W, DETAIL_H, 0, RGBA(0, 5, 35, 0), RGBA(0, 5, 35, 165));
+    fill_hgrad(0, y, 1180, DETAIL_H, bg_fade(.97f), bg_fade(0));
+    fill_vgrad(0, y, UI_W, DETAIL_H, bg_fade(0), bg_fade(.65f));
     text_draw_wrap(F_TITLE, 46, SIDE_W + 60, y + 90, 900, 2, 54, TV2_TEXT,
                    v->heading[0] ? v->heading : T("TV 2 Play"));
     if (v->detail_desc[0])
@@ -2276,10 +2388,8 @@ static void draw_detail_header(Tv2 *v) {
     const char *cta = v->detail_cta[0] ? v->detail_cta : T("Play");
     float tw = text_width(F_SEMI, TS_BUTTON, cta);
     float bw = tw + 64, bh = 58, bx = SIDE_W + 60, by = y + 390;
-    if (v->detail_focus) fill_rrect(bx - 3, by - 3, bw + 6, bh + 6, 32, TV2_TEXT);
-    Color bgc = v->detail_cta_ent ? TV2_RED : TV2_TEXT;
-    Color fgc = v->detail_cta_ent ? TV2_TEXT : TV2_BLACK;
-    fill_rrect(bx, by, bw, bh, 29, bgc);
+    tv2_button(bx, by, bw, bh, v->detail_focus);
+    Color fgc = v->detail_focus ? C_INK : TV2_TEXT;
     text_draw(F_SEMI, TS_BUTTON, bx + bw / 2, by + 15, fgc, AL_CENTER, cta);
 }
 
@@ -2287,10 +2397,10 @@ static void draw_search_filter(Tv2 *v) {
     float x = SIDE_W + 60, y = 132;
     const char *labels[3] = {T("All"), T("Movies"), T("Series")};
     for (int i = 0; i < 3; i++) {
-        float w = text_width(F_SEMI, TS_LABEL, labels[i]) + 34;
-        if (v->filter_focus && v->search_filter == i) fill_rrect(x - 4, y - 4, w + 8, 44, 22, TV2_TEXT2); /* focus ring */
+        float w = text_width(F_SEMI, 20, labels[i]) + 36;
+        if (v->filter_focus && v->search_filter == i) fill_rrect(x - 4, y - 4, w + 8, 44, 22, C_FOCUS); /* focus ring */
         fill_rrect(x, y, w, 36, 18, v->search_filter == i ? TV2_TEXT : TV2_SURFACE);
-        text_draw(F_SEMI, TS_LABEL, x + w / 2, y + 9,
+        text_draw(F_SEMI, 20, x + w / 2, y + 6,
                   v->search_filter == i ? TV2_BLACK : TV2_TEXT2, AL_CENTER, labels[i]);
         x += w + 12;
     }
@@ -2309,21 +2419,21 @@ static void draw_search_home(Tv2 *v) {
     text_draw(F_BOLD, TS_H1, x, y, TV2_TEXT, AL_LEFT, T("Search"));
     float yy = y + 70;
     bool sel = v->hist_sel == 0;
-    fill_rrect(x, yy, 760, 52, 10, sel ? TV2_TEXT : TV2_SURFACE2);
-    text_draw(F_SEMI, TS_BODY, x + 20, yy + 14, sel ? TV2_BLACK : TV2_TEXT, AL_LEFT, T("Search…"));
+    fill_rrect(x, yy, 760, 52, 10, sel ? C_FOCUS : TV2_SURFACE2);
+    text_draw(F_SEMI, TS_BODY, x + 20, yy + 14, sel ? C_INK : TV2_TEXT, AL_LEFT, T("Search…"));
     yy += 90;
     if (v->nhist > 0) {
         text_draw(F_BOLD, TS_H2, x, yy, TV2_TEXT, AL_LEFT, T("Recent searches"));
         yy += 56;
         for (int i = 0; i < v->nhist; i++, yy += 64) {
             sel = i + 1 == v->hist_sel;
-            fill_rrect(x, yy, 760, 52, 10, sel ? TV2_TEXT : TV2_SURFACE);
-            text_draw(F_SEMI, TS_BODY, x + 20, yy + 14, sel ? TV2_BLACK : TV2_TEXT2, AL_LEFT, v->hist[i]);
+            fill_rrect(x, yy, 760, 52, 10, sel ? C_FOCUS : TV2_SURFACE);
+            text_draw_clip(F_SEMI, TS_BODY, x + 20, yy + 14, 720, sel ? C_INK : TV2_TEXT2, AL_LEFT, v->hist[i]);
         }
         sel = v->hist_sel == v->nhist + 1;
         float w = text_width(F_SEMI, TS_BODY, T("Clear history")) + 48;
-        fill_rrect(x, yy + 8, w, 52, 26, sel ? TV2_TEXT : TV2_SURFACE);
-        text_draw(F_SEMI, TS_BODY, x + w / 2, yy + 22, sel ? TV2_BLACK : TV2_TEXT2, AL_CENTER, T("Clear history"));
+        fill_rrect(x, yy + 8, w, 52, 26, sel ? C_FOCUS : TV2_SURFACE);
+        text_draw(F_SEMI, TS_BODY, x + w / 2, yy + 22, sel ? C_INK : TV2_TEXT2, AL_CENTER, T("Clear history"));
     } else text_draw(F_REG, TS_BODY, x, yy, TV2_TEXT3, AL_LEFT, T("No earlier searches yet"));
 }
 
@@ -2341,9 +2451,8 @@ static void draw_profile(Tv2 *v) {
     float bx = UI_W / 2 - tot / 2, by = py + 320;
     for (int i = 0; i < 2; i++) {
         bool f = v->profile_sel == i;
-        if (f) fill_rrect(bx - 3, by - 3, bw[i] + 6, 64, 32, TV2_TEXT);
-        fill_rrect(bx, by, bw[i], 58, 29, f ? TV2_TEXT : TV2_SURFACE2);
-        text_draw(F_SEMI, TS_BUTTON, bx + bw[i] / 2, by + 15, f ? TV2_BLACK : TV2_TEXT, AL_CENTER, btn[i]);
+        tv2_button(bx, by, bw[i], 58, f);
+        text_draw(F_SEMI, TS_BUTTON, bx + bw[i] / 2, by + 15, f ? C_INK : TV2_TEXT, AL_CENTER, btn[i]);
         bx += bw[i] + gap;
     }
     text_draw(F_REG, TS_SMALL, UI_W / 2, py + ph - 40, TV2_TEXT3, AL_CENTER, "TV 2 Play " APP_VERSION);
@@ -2358,7 +2467,7 @@ static void draw_who(Tv2 *v) {
         Tv2Prof *p = &v->prof[i];
         bool f = i == v->who_sel;
         float sc = f ? 1.08f : 1, dd = d * sc, xx = x - (dd - d) / 2, yy = y - (dd - d) / 2;
-        if (f) fill_rrect(xx - 6, yy - 6, dd + 12, dd + 12, (dd + 12) / 2, TV2_TEXT);
+        if (f) fill_rrect(xx - 6, yy - 6, dd + 12, dd + 12, (dd + 12) / 2, C_FOCUS);
         Image *im = p->avatar[0] ? img_get(p->avatar) : NULL;
         if (!im || !img_draw_cover(im, xx, yy, dd, dd, dd / 2, f ? 1 : 0.75f)) {
             fill_rrect(xx, yy, dd, dd, dd / 2, f ? TV2_RED : TV2_SURFACE2);
@@ -2399,9 +2508,16 @@ static void hero_open(Tv2 *v) {
         return;
     }
     if (!strncmp(path, "/serie/", 7) || !strncmp(path, "/film/", 6) ||
-        !strncmp(path, "/program/", 9) || !strncmp(path, "/event/", 7))
+        !strncmp(path, "/program/", 9) || !strncmp(path, "/event/", 7)) {
+        trail_push(v);
         details_load(v, path, h->title, h->img);
-    else page_by_path(v, path, h->title);
+    } else {
+        /* the hero is freed when the page starts to load */
+        char *p = str_dup(path), *t = str_dup(h->title);
+        trail_push(v);
+        page_by_path(v, p, t);
+        free(p); free(t);
+    }
 }
 
 static void detail_cta_open(Tv2 *v) {
@@ -2427,15 +2543,16 @@ static void detail_cta_open(Tv2 *v) {
         card_free(&c);
         return;
     }
-    if (v->detail_cta_path[0] && strcmp(v->detail_cta_path, v->path))
+    if (v->detail_cta_path[0] && strcmp(v->detail_cta_path, v->path)) {
+        trail_push(v);
         details_load(v, v->detail_cta_path, v->heading, v->detail_img);
-    else
+    } else
         app_toast(T("This title cannot be played yet"));
 }
 
 static void tv2_draw(Screen *s) {
     Tv2 *v = s->st;
-    draw_tv2_bg();
+    draw_background();
     float cx = UI_W / 2;
 
     if (v->state != S_READY) {
@@ -2534,6 +2651,9 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
             return true;
         }
         if (ev->a == A_LEFT || ev->a == A_MENU) { side_open(&v->side); return true; }
+        /* a page that is slow or could not be loaded: Back leaves the page, not the app */
+        if (ev->a == A_BACK && v->view != V_HOME && token_valid(v) && v->profile[0] && !v->force_pick &&
+            (v->state == S_ERROR || v->state == S_LOADING)) { go_back(v); return true; }
         return false;
     }
 
@@ -2610,7 +2730,7 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
     if (v->view == V_DETAIL && v->detail_focus) {
         if (ev->a == A_DOWN && v->nsec > 0) { v->detail_focus = false; v->row = 0; v->col = 0; }
         else if (ev->a == A_OK || ev->a == A_PLAYPAUSE || ev->a == A_PLAY) detail_cta_open(v);
-        else if (ev->a == A_BACK) back_home(v);
+        else if (ev->a == A_BACK) go_back(v);
         else if (ev->a == A_MENU || ev->a == A_LEFT) side_open(&v->side);
         else if (ev->a == A_SEARCH) search_open(v);
         return true;
@@ -2634,7 +2754,8 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
     }
 
     if (v->nsec == 0) {
-        if (ev->a == A_BACK && v->view != V_HOME) { back_home(v); return true; }
+        if (ev->a == A_BACK && v->view != V_HOME && v->view != V_SEARCH) { go_back(v); return true; }
+        if (ev->a == A_BACK && v->view == V_SEARCH) { v->search_home = true; v->query[0] = 0; return true; }
         if (ev->a == A_SEARCH || ev->a == A_CHAR) { search_open(v); return true; }
         if (ev->a == A_MENU || ev->a == A_LEFT) { side_open(&v->side); return true; }
         return false;
@@ -2677,12 +2798,12 @@ static bool tv2_input(Screen *s, const InputEvent *ev) {
         if (v->view == V_SEARCH) {
             v->search_home = true;
             v->query[0] = 0;
-            v->nsec = 0;
+            v->filter_focus = false;
             v->state = S_READY;
             clear_sections(v);
             return true;
         }
-        if (v->view != V_HOME) { back_home(v); return true; }
+        if (v->view != V_HOME) { go_back(v); return true; }
         return false;
     default:
         return false;
@@ -2731,6 +2852,8 @@ static void tv2_enter(Screen *s) {
     v->hist_sel = 0;
     v->nhist = 0;
     v->profile_sel = 0;
+    v->ntrail = 0;
+    v->place = v->wait_renew = false;
     v->path[0] = 0;
     v->detail_desc[0] = 0;
     v->detail_img[0] = 0;
@@ -2742,7 +2865,9 @@ static void tv2_enter(Screen *s) {
     v->msg[0] = 0;
     history_load(v);
 
-    if (token_valid(v)) {
+    if (renewing) { /* also with a token that looks good: it is about to be replaced */
+        refresh_async(v);
+    } else if (token_valid(v)) {
         if (v->profile[0]) {
             home_load(v);
             v->bg_profiles = true; /* fresh name, picture and token for the chosen profile */
@@ -2752,8 +2877,6 @@ static void tv2_enter(Screen *s) {
             set_loading(v, T("Getting your profile…"));
             load_profiles(v);
         }
-    } else if (home_renewing) { /* home_renewed goes on from here */
-        set_loading(v, T("Renewing sign-in…"));
     } else if (v->refresh[0]) {
         refresh_async(v);
     } else {
@@ -2769,12 +2892,10 @@ static void tv2_resume(Screen *s) {
 
 static void tv2_destroy(Screen *s) {
     Tv2 *v = s->st;
-    layer_free(bg_layer); /* 8 MB of GPU memory while TV 2 is closed */
-    bg_layer = NULL;
     clear_hero(v);
     clear_sections(v);
     if (live == v) live = NULL;
-    v->gen++;
+    if (v->gen >= last_gen) last_gen = v->gen + 1;
     free(v);
     free(s);
 }
@@ -2782,6 +2903,7 @@ static void tv2_destroy(Screen *s) {
 Screen *tv2_screen(void) {
     Screen *s = xcalloc(1, sizeof *s);
     Tv2 *v = xcalloc(1, sizeof *v);
+    v->gen = last_gen;
     s->name = "tv2";
     s->st = v;
     s->enter = tv2_enter;
@@ -2832,7 +2954,8 @@ static void tv2_forget(void) {
     cfg_set("tv2_profile_avatar", "");
     if (http_cookies_forget) http_cookies_forget();
     home_clear();
-    home_busy = home_renewing = false;
+    home_busy = renewing = false;
+    login_gen++;
     if (home_s) {
         int gen = home_s->gen + 1; /* answers on their way are dropped */
         explicit_bzero(home_s, sizeof *home_s);
@@ -2849,6 +2972,9 @@ static void tv2_forget(void) {
         side_profile(live); /* back to "Min side" */
         live->nhist = 0;
         live->nprof = 0;
+        live->ntrail = 0;
+        live->view = V_HOME;
+        live->place = live->wait_renew = live->bg_profiles = live->force_pick = false;
         clear_hero(live);
         live->token_exp = 0;
         live->auth_retried = false;
@@ -2862,14 +2988,9 @@ static void tv2_logout(void) { app_ask_signout("TV 2 Play", tv2_forget); }
 
 static void tv2_mode_changed(void) {
     Tv2 *v = live;
-    if (!v || v->state != S_READY) return;
-    if (v->view == V_SEARCH && v->query[0]) search_submit(v, v->query);
-    else if (v->view == V_DETAIL && v->path[0]) details_load(v, v->path, v->heading, v->detail_img);
-    else if (v->view == V_BROWSE && v->path[0]) page_by_path(v, v->path, v->heading);
-    else if (v->view == V_LIVE) live_load(v);
-    else if (v->view == V_CATEGORIES) categories_load(v);
-    else if (v->view == V_PROFILE) profile_open(v);
-    else home_load(v);
+    if (!v || v->state != S_READY || v->view == V_WHO || (v->view == V_SEARCH && v->search_home)) return;
+    place_keep(v);
+    view_load(v);
 }
 
 static const char *const tv2_locked_o[] = {"0", "1", "2", NULL};
