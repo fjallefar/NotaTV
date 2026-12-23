@@ -116,3 +116,21 @@ msgstr "Temperatur på den nye forside"
 
 msgid "With one thermostat the tile shows its last reading for up to five minutes after you leave Home Assistant"
 msgstr "Har du én termostat, viser feltet den seneste måling i op til fem minutter, efter du har forladt Home Assistant"
+
+msgid "Home Assistant did not do it"
+msgstr "Home Assistant gjorde det ikke"
+
+msgid "%s is not available right now"
+msgstr "%s er ikke tilgængelig lige nu"
+
+msgid "Set to %.1f°"
+msgstr "Sat til %.1f°"
+
+msgid "Locking…"
+msgstr "Låser…"
+
+msgid "Unlocking…"
+msgstr "Låser op…"
+
+msgid "Jammed"
+msgstr "Sidder fast"

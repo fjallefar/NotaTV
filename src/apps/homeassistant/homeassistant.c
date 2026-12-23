@@ -38,7 +38,7 @@ typedef struct { char name[64]; char (*ids)[96]; int n; } Area;
 
 typedef struct {
     Ent *e;
-    int ne;
+    int ne, cap;
     Area a[MAXA];
     int na;
     int chip, sel;         /* chip 0 = All, 1.. = areas */
@@ -239,8 +239,10 @@ static void job_done(void *arg) {
         } else {
             v->failed = j->failed;
             if (!j->failed) {
-                free(v->e);
-                v->e = j->e; v->ne = j->ne; j->e = NULL;
+                /* into the same memory: a card is known by its address, and would otherwise lose its focus glow at every poll */
+                if (j->ne > v->cap) { v->cap = j->ne + 32; v->e = xrealloc(v->e, sizeof *v->e * v->cap); }
+                if (j->ne) memcpy(v->e, j->e, sizeof *v->e * j->ne);
+                v->ne = j->ne;
                 remember_temperature(v);
                 if (j->areas && !j->areas_ok) v->areas_done = ++v->area_tries >= 5; /* asked again with the next states */
                 else if (j->areas) {
@@ -288,26 +290,34 @@ static void rebuild_visible(Ha *v) {
 }
 
 /* ---------- switching ---------- */
-typedef struct { char base[512], token[400], path[128], body[256]; } Svc;
+typedef struct { char base[512], token[400], path[128], body[256], id[96], was[48]; bool failed; } Svc;
 static void svc_work(void *arg) {
     Svc *s = arg;
     long st = 0;
     char *r = rest(s->base, s->token, "POST", s->path, s->body, &st);
-    if (!r) SDL_Log("homeassistant: %s gav %ld", s->path, st);
+    if (!r) { s->failed = true; SDL_Log("homeassistant: %s gav %ld", s->path, st); }
     free(r);
 }
 static void svc_done(void *arg) {
     Svc *s = arg;
+    if (s->failed && live) { /* the card was switched before the answer: back to what it was */
+        for (int i = 0; s->was[0] && i < live->ne; i++)
+            if (!strcmp(live->e[i].id, s->id)) snprintf(live->e[i].state, sizeof live->e[i].state, "%s", s->was);
+        app_toast(T("Home Assistant did not do it"));
+    }
     explicit_bzero(s->token, sizeof s->token);
     free(s);
     if (live) live->next_poll = app_time() + 0.6; /* see the result soon */
 }
-static void call_service(const char *domain, const char *service, const char *entity, const char *extra) {
+/* was: the state to show again if it does not work (NULL = the card does not change before the answer) */
+static void call_service(const char *domain, const char *service, const char *entity, const char *extra, const char *was) {
     Svc *s = xcalloc(1, sizeof *s);
     snprintf(s->base, sizeof s->base, "%s", ha_url());
     snprintf(s->token, sizeof s->token, "%s", ha_token());
     snprintf(s->path, sizeof s->path, "/api/services/%s/%s", domain, service);
     snprintf(s->body, sizeof s->body, "{\"entity_id\":\"%s\"%s%s}", entity, extra ? "," : "", extra ? extra : "");
+    snprintf(s->id, sizeof s->id, "%s", entity);
+    snprintf(s->was, sizeof s->was, "%s", was ? was : "");
     job_submit_q(JQ_FAST, svc_work, svc_done, s);
 }
 
@@ -320,9 +330,9 @@ static char pending_id[96];
 static void bright_done(void *ud, int idx) {
     if (idx < 0 || !live) return;
     char extra[48];
-    if (idx == 0) { call_service("light", "turn_off", pending_id, NULL); return; }
+    if (idx == 0) { call_service("light", "turn_off", pending_id, NULL, NULL); return; }
     snprintf(extra, sizeof extra, "\"brightness_pct\":%d", idx * 10);
-    call_service("light", "turn_on", pending_id, extra);
+    call_service("light", "turn_on", pending_id, extra, NULL);
 }
 static void ask_brightness(const Ent *e) {
     static char labels[11][16];
@@ -342,7 +352,7 @@ static void temp_done(void *ud, int idx) {
     if (idx < 0) return;
     char extra[48];
     snprintf(extra, sizeof extra, "\"temperature\":%.1f", temp_opts[idx]);
-    call_service("climate", "set_temperature", pending_id, extra);
+    call_service("climate", "set_temperature", pending_id, extra, NULL);
 }
 static void ask_temp(const Ent *e) {
     static char labels[25][16];
@@ -351,6 +361,7 @@ static void ask_temp(const Ent *e) {
     for (int i = 0; i < 25; i++) {
         temp_opts[i] = 15 + i * 0.5;
         snprintf(labels[i], sizeof labels[i], "%.1f °", temp_opts[i]);
+        num_text(labels[i]);
         items[i] = labels[i];
         if (e->target > 0 && temp_opts[i] <= e->target + 0.01) cur = i;
     }
@@ -358,16 +369,19 @@ static void ask_temp(const Ent *e) {
     choice_open(e->name, items, 25, cur, temp_done, NULL);
 }
 
+static bool no_state(const Ent *e) { return !strcmp(e->state, "unavailable") || !strcmp(e->state, "unknown"); }
+
 static void activate(Ha *v, Ent *e) {
+    if (!strcmp(e->state, "unavailable")) { app_toast(T("%s is not available right now"), e->name); return; }
     switch (e->kind) {
     case K_TOGGLE:
-        call_service(!strcmp(e->domain, "cover") ? "cover" : e->domain, "toggle", e->id, NULL);
+        call_service(!strcmp(e->domain, "cover") ? "cover" : e->domain, "toggle", e->id, NULL, e->state);
         /* show the change at once; the next poll says what really happened */
         snprintf(e->state, sizeof e->state, "%s", is_on(e) ? (!strcmp(e->domain, "cover") ? "closed" : "off") :
                                                               (!strcmp(e->domain, "cover") ? "open" : "on"));
         break;
     case K_SCENE:
-        call_service(e->domain, "turn_on", e->id, NULL);
+        call_service(e->domain, "turn_on", e->id, NULL, NULL);
         app_toast(T("%s started"), e->name);
         break;
     case K_CLIMATE: ask_temp(e); break;
@@ -397,8 +411,10 @@ static void url_done(void *ud, const char *text) {
     str_trim(t);
     size_t n = strlen(t);
     while (n && t[n - 1] == '/') t[--n] = 0;
-    if (strstr(t, "://")) snprintf(pending_url, sizeof pending_url, "%s", t);
-    else snprintf(pending_url, sizeof pending_url, "http://%s%s", t, strchr(t, ':') ? "" : ":8123");
+    /* without a port it is Home Assistant's own, unless it is https (then something in front of it answers) */
+    const char *sch = strstr(t, "://"), *host = sch ? sch + 3 : t;
+    bool port = strpbrk(host, ":/") || !strncasecmp(t, "https://", 8);
+    snprintf(pending_url, sizeof pending_url, "%s%s%s", sch ? "" : "http://", t, port ? "" : ":8123");
     free(t);
     keyboard_open(T("Long-lived access token (your profile in Home Assistant → Security)"), "", true, token_done, v);
 }
@@ -408,14 +424,19 @@ static void start_login(Ha *v) {
 
 /* ---------- drawing ---------- */
 static void state_text(const Ent *e, char *out, size_t n) {
-    if (e->kind == K_CLIMATE) {
-        if (e->target > 0) snprintf(out, n, T("%.1f° now · set to %.1f°"), e->cur, e->target);
+    if (e->kind == K_SCENE) snprintf(out, n, "%s", T("Press OK to start"));
+    else if (no_state(e)) snprintf(out, n, "%s", T("Not available"));
+    else if (e->kind == K_CLIMATE) {
+        if (!e->has_cur && e->target > 0) snprintf(out, n, T("Set to %.1f°"), e->target);
+        else if (!e->has_cur) snprintf(out, n, "%s", !strcmp(e->state, "off") ? T("Off") : T("On"));
+        else if (e->target > 0) snprintf(out, n, T("%.1f° now · set to %.1f°"), e->cur, e->target);
         else snprintf(out, n, T("%.1f° now"), e->cur);
+        num_text(out);
     } else if (!strcmp(e->domain, "sensor")) snprintf(out, n, "%s %s", e->state, e->unit);
     else if (!strcmp(e->domain, "binary_sensor")) snprintf(out, n, "%s", !strcmp(e->state, "on") ? T("Open / active") : T("Closed / quiet"));
-    else if (!strcmp(e->domain, "lock")) snprintf(out, n, "%s", !strcmp(e->state, "locked") ? T("Locked") : T("Unlocked"));
-    else if (e->kind == K_SCENE) snprintf(out, n, "%s", T("Press OK to start"));
-    else if (!strcmp(e->state, "unavailable")) snprintf(out, n, "%s", T("Not available"));
+    else if (!strcmp(e->domain, "lock")) snprintf(out, n, "%s", !strcmp(e->state, "locked") ? T("Locked") :
+        !strcmp(e->state, "locking") ? T("Locking…") : !strcmp(e->state, "unlocking") ? T("Unlocking…") :
+        !strcmp(e->state, "jammed") ? T("Jammed") : T("Unlocked"));
     else if (!strcmp(e->domain, "light") && is_on(e) && e->bright > 0) snprintf(out, n, T("On · %d %%"), (e->bright * 100 + 127) / 255);
     else if (!strcmp(e->domain, "cover")) snprintf(out, n, "%s", is_on(e) ? T("Open") : T("Closed"));
     else snprintf(out, n, "%s", is_on(e) ? T("On") : T("Off"));
@@ -476,6 +497,7 @@ static void ha_draw(Screen *s) {
     const Ent *fe = !v->on_chips && v->sel < v->nvis ? &v->e[v->vis[v->sel]] : NULL;
     bool dim = fe && !strcmp(fe->domain, "light") && fe->bright >= 0;
     draw_keybar(96, UI_H - 62, NULL, NULL, NULL, NULL, dim ? T("Brightness") : NULL);
+    if (v->failed) text_draw(F_REG, 24, UI_W - 96, UI_H - 60, C_DANGER, AL_RIGHT, T("Cannot reach Home Assistant")); /* what is shown is old */
 }
 
 static void ha_update(Screen *s, float dt) {
@@ -491,7 +513,7 @@ static bool ha_input(Screen *s, const InputEvent *ev) {
     if (!signed_in()) {
         if (ev->a == A_OK && !v->loading) start_login(v);
         else if (ev->a == A_BACK || ev->a == A_LEFT) app_pop();
-        return true;
+        return ev->a != A_HOME;
     }
     if (v->on_chips) {
         int c = v->chip;
@@ -499,7 +521,7 @@ static bool ha_input(Screen *s, const InputEvent *ev) {
         if (ev->a == A_LEFT && c == 0) { app_pop(); return true; }
         if (buttons_nav(&c, v->na + 1, ev)) { if (c != v->chip) { v->chip = c; v->sel = 0; rebuild_visible(v); } return true; }
         if (ev->a == A_BACK) { app_pop(); return true; }
-        return true;
+        return ev->a != A_HOME;
     }
     int n = v->nvis;
     Ent *e = n ? &v->e[v->vis[v->sel]] : NULL;
@@ -595,11 +617,14 @@ static void ha_forget(void) {
     temperature_until = 0;
     cfg_set("ha_url", "");
     cfg_set("ha_token", "");
-    pending_url[0] = 0;
+    pending_url[0] = pending_id[0] = 0;
     seen_changed[0] = 0;
     drop_jobs();
     if (live) {
-        free(live->e); live->e = NULL; live->ne = 0; live->nvis = 0;
+        free(live->e); live->e = NULL; live->ne = live->cap = 0; live->nvis = 0;
+        live->loading = live->failed = live->on_chips = false;
+        live->chip = live->sel = 0;
+        live->scroll = 0;
         free_areas(live->a, live->na); live->na = 0; live->areas_done = false; live->area_tries = 0;
     }
 }
