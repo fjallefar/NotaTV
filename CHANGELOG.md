@@ -50,8 +50,7 @@ Kort: Mange rettelser i systemet og apps: færre tabte logins, og ting kører vi
 - **Also fixed:** Channels, Electricity price, Flimmer, Home Assistant, Immich, Media, Music, Retro games, Tesla, Twitch and Weather.
 
 Known and not fixed yet: DRTV can freeze briefly when signing out during a slow request, Back to its front page can land one
-row off when signed in, *Play* does not always choose the episode you saw last, and the next episode can go wrong if the list changes during
-playback. Live channels in TV 2 Play are still not supported. An A/B update does not keep a copy of the firmware files both
+row off when signed in, and *Play* does not always choose the episode you saw last. Live channels in TV 2 Play are still not supported. An A/B update does not keep a copy of the firmware files both
 systems share (`start4.elf`, `fixup4.dat`), so *Undo last update* does not bring those back.
 
 ## 1.0.46

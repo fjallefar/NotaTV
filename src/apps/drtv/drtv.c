@@ -1319,7 +1319,7 @@ static void vod_release(Blk *bb) {
 typedef struct {
     const DItem *cur;
     PlaySkip skip;
-    const DItem *next;
+    DItem next; /* a copy: the row can grow or move while it plays (id NULL = none) */
     const VodJob *job; /* subtitles to add when sub_work has written them */
     int gen, added;
 } PlayCtx;
@@ -1340,9 +1340,9 @@ static void play_tick(void *ud) {
 static void play_skip_info(void *ud, PlaySkip *out) {
     PlayCtx *c = ud;
     *out = c->skip;
-    if (c->next) {
+    if (c->next.id) {
         out->has_next = true;
-        snprintf(out->next_title, sizeof out->next_title, "%s", c->next->title ? c->next->title : "");
+        snprintf(out->next_title, sizeof out->next_title, "%s", c->next.title ? c->next.title : "");
     }
 }
 static void play_progress(void *ud, double pos, double dur, bool ended, bool paused) {
@@ -1392,7 +1392,9 @@ static bool play_vod(Dr *v, const DItem *t, bool from_start) {
         blk_release(&j->b);
         return false;
     }
-    PlayCtx pc = {t, j->skip, next_after(v, t), j, SDL_GetAtomicInt(&sub_gen), 0};
+    PlayCtx pc = {.cur = t, .skip = j->skip, .job = j, .gen = SDL_GetAtomicInt(&sub_gen)};
+    const DItem *nx = next_after(v, t);
+    if (nx) ditem_copy(&pc.next, nx);
     PlayRequest rq = {0};
     rq.url = j->url;
     char *audio_arg = NULL;
@@ -1425,6 +1427,7 @@ static bool play_vod(Dr *v, const DItem *t, bool from_start) {
     SDL_AddAtomicInt(&sub_gen, 1); /* a subtitle job still running writes nothing now */
     for (int i = 0; i < j->nsub; i++) { char path[64]; sub_path(path, sizeof path, pc.gen, i); unlink(path); }
     free(audio_arg);
+    ditem_free(&pc.next);
     blk_release(&j->b);
     if (!res.cancelled && res.pos > 0) prog_set(t, res.eof ? res.dur : res.pos, res.dur);
     prog_save();
