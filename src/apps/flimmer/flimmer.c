@@ -144,6 +144,8 @@ static void freq_work(void *arg) {
 static void freq_done(void *arg) {
     FReq *r = arg;
     bool current = r->keep || r->gen == fl_gen;
+    /* asked with a sign-in that has been replaced since: its 401 says nothing about the new one */
+    if (r->status == 401 && r->auth[0] && strcmp(r->auth + strlen("Authorization: Bearer "), tok)) current = false;
     /* the sign-in ended on the server (signed out elsewhere, new password, 90 days unused) */
     if (current && r->status == 401 && r->auth[0] && tok[0]) fl_signed_out();
     else if (current && r->done) r->done(r->ud, r->json, r->status);
@@ -353,6 +355,7 @@ static void requests_done(void *ud, cJSON *json, long status) {
     v->rq_loading = false;
     if (status != 200 || !cJSON_IsArray(json)) {
         err_text(json, status, v->msg, sizeof v->msg);
+        if (v->n_rq) app_toast("%s", v->msg); /* the old list stays: say that it is old */
         return;
     }
     v->msg[0] = 0;
@@ -586,6 +589,7 @@ static void email_done(void *ud, const char *e) {
 }
 static void ask_login(Fl *v) { keyboard_open(T("Flimmertv: email"), "", false, email_done, v); }
 
+static void details_signed_out(void);
 /* the sign-in ended (401 with a token): everything about it goes, and the user signs in again */
 static void fl_signed_out(void) {
     home_gen++;
@@ -593,11 +597,16 @@ static void fl_signed_out(void) {
     home_clear();
     tok_wipe();
     fl_gen++;
+    wipe_session_traces();
+    details_signed_out();
     if (!live) return;
     free_rows(live);
     free_requests(live);
     live->state = 3;
     live->btn = 0;
+    live->user[0] = 0;
+    live->left = -1;
+    build_side(live);
     snprintf(live->msg, sizeof live->msg, "%s", T("Signed out. Sign in again."));
 }
 
@@ -616,7 +625,20 @@ static void url_done(void *ud, const char *text) {
     cfg_set("flimmer_url", u);
     free(t);
     free(u);
-    if (changed && tok[0]) tok_wipe(); /* a token belongs to one server */
+    if (changed && tok[0]) { /* a token belongs to one server, and so does what is on the screen */
+        tok_wipe();
+        fl_gen++;
+        home_gen++;
+        home_got_free();
+        home_clear();
+        free_rows(v);
+        free_requests(v);
+        v->state = 0;
+        v->btn = 0;
+        v->user[0] = 0;
+        v->left = -1;
+        build_side(v);
+    }
     if (tok[0]) { v->state = 1; fl_call("GET", "/api/v1/app/me", NULL, me_done, v); }
     else ask_login(v);
 }
@@ -875,11 +897,11 @@ static void fl_draw(Screen *s) {
         text_draw_wrap(F_REG, 27, x0, 248, 1050, 3, 37, color_alpha(C_TEXT, 0.9f), h->overview ? h->overview : "");
         rows_y = 140 + HDR_H;
     }
+    if (v->view == V_GRID) text_draw_clip(F_TITLE, 44, x0, 54, UI_W - x0 - 300, C_TEXT, AL_LEFT, v->grid_title); /* stays when the posters move */
     clip_push(SIDE_W, rows_y - 20, UI_W, UI_H - rows_y + 20);
     if (v->view == V_GRID && v->n_rows) {
         FRow *r = &v->rows[0];
         float top = 70 - v->sy;
-        text_draw(F_TITLE, 44, x0, top, C_TEXT, AL_LEFT, v->grid_title);
         if (r->loading && r->n == 0) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
         else if (r->n == 0) text_draw(F_REG, 26, x0, top + 120, C_TEXT3, AL_LEFT, T("Nothing found"));
         for (int i = 0; i < r->n; i++) {
@@ -1013,7 +1035,9 @@ Screen *flimmer_screen(void) {
 
 /* ---------- detail page: the title, its buttons (Request, Withdraw, Trailer) and "More like this" ---------- */
 #define MAX_SEASONS 64
-typedef struct {
+typedef struct FDetail {
+    unsigned id; /* its own number: answers find it by that (never by address - a closed page's may be used again) */
+    struct FDetail *next_open;
     FItem it;
     char *backdrop, *trailer, *tagline;
     char genres[200], extra[160];
@@ -1028,10 +1052,18 @@ typedef struct {
     float scroll, ssx;
     Backdrop bg;
 } FDetail;
-static FDetail *open_details[16];
-static bool detail_alive(FDetail *d) {
-    for (int i = 0; i < 16; i++) if (open_details[i] == d) return true;
-    return false;
+static FDetail *open_details;
+static unsigned detail_ids;
+static void *detail_ref(const FDetail *d) { return (void *)(uintptr_t)d->id; }
+static FDetail *detail_find(void *ref) { /* the page an answer is for, NULL = closed */
+    FDetail *d = open_details;
+    while (d && detail_ref(d) != ref) d = d->next_open;
+    return d;
+}
+/* the sign-in ended while pages are open: back to the first one, where you sign in again */
+static void details_signed_out(void) {
+    for (FDetail *d = open_details; d; d = d->next_open) { d->requesting = false; if (!d->loaded) d->failed = true; }
+    while (app_top() && !strcmp(app_top()->name, "flimmer-detail")) app_pop();
 }
 
 enum { B_REQUEST, B_WITHDRAW, B_TRAILER };
@@ -1058,8 +1090,8 @@ static void add_sim(FDetail *d, cJSON *arr) {
 }
 
 static void details_done(void *ud, cJSON *json, long status) {
-    FDetail *d = ud;
-    if (!detail_alive(d)) return;
+    FDetail *d = detail_find(ud);
+    if (!d) return;
     if (status != 200 || !json) { d->failed = true; return; }
     d->loaded = true;
     char *st = jdup(json, "mediaStatus");
@@ -1107,12 +1139,13 @@ static void details_done(void *ud, cJSON *json, long status) {
     add_sim(d, cJSON_GetObjectItem(json, "similar"));
 }
 
-static void detail_enter(Screen *s) {
-    FDetail *d = s->st;
+static void detail_fetch(FDetail *d) {
     char p[64];
+    d->failed = false;
     snprintf(p, sizeof p, "/api/v1/discover/%s/%d", d->it.tv ? "tv" : "movie", d->it.tmdb);
-    fl_call_ex("GET", p, NULL, details_done, d, true);
+    fl_call_ex("GET", p, NULL, details_done, detail_ref(d), true);
 }
+static void detail_enter(Screen *s) { detail_fetch(s->st); }
 
 static void detail_update(Screen *s, float dt) {
     FDetail *d = s->st;
@@ -1124,8 +1157,8 @@ static void detail_update(Screen *s, float dt) {
 }
 
 static void request_done(void *ud, cJSON *json, long status) {
-    FDetail *d = ud;
-    if (!detail_alive(d)) return;
+    FDetail *d = detail_find(ud);
+    if (!d) return;
     d->requesting = false;
     if (status == 200 || status == 201) {
         char *st = jdup(json, "status"); /* pending, or straight to processing (auto-approve) */
@@ -1156,12 +1189,12 @@ static void send_request(FDetail *d) {
     char *body = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     d->requesting = true;
-    fl_call_ex("POST", "/api/v1/requests", body, request_done, d, true);
+    fl_call_ex("POST", "/api/v1/requests", body, request_done, detail_ref(d), true);
     free(body);
 }
 static void withdrawn(void *ud, cJSON *json, long status) {
-    FDetail *d = ud;
-    if (!detail_alive(d)) return;
+    FDetail *d = detail_find(ud);
+    if (!d) return;
     if (status == 204 || status == 200) {
         d->it.status = ST_NONE;
         d->request_id = 0;
@@ -1172,11 +1205,11 @@ static void withdrawn(void *ud, cJSON *json, long status) {
     } else { char m[240]; err_text(json, status, m, sizeof m); app_toast("%s", m); }
 }
 static void withdraw_ok(void *ud, bool yes) {
-    FDetail *d = ud;
-    if (!yes || !detail_alive(d) || d->request_id <= 0) return;
+    FDetail *d = detail_find(ud);
+    if (!yes || !d || d->request_id <= 0) return;
     char p[64];
     snprintf(p, sizeof p, "/api/v1/requests/%d", d->request_id);
-    fl_call_ex("DELETE", p, NULL, withdrawn, d, true);
+    fl_call_ex("DELETE", p, NULL, withdrawn, detail_ref(d), true);
 }
 
 static void play_trailer(FDetail *d) {
@@ -1223,7 +1256,8 @@ static bool picker_input(FDetail *d, const InputEvent *ev) {
 
 static void detail_destroy(Screen *s) {
     FDetail *d = s->st;
-    for (int i = 0; i < 16; i++) if (open_details[i] == d) open_details[i] = NULL;
+    for (FDetail **p = &open_details; *p; p = &(*p)->next_open)
+        if (*p == d) { *p = d->next_open; break; }
     backdrop_free(&d->bg);
     fitem_free(&d->it);
     free(d->backdrop); free(d->trailer); free(d->tagline);
@@ -1258,7 +1292,7 @@ static void detail_draw(Screen *s) {
     text_draw_clip(F_REG, 26, x, y + 96, UI_W - x - 120, C_TEXT2, AL_LEFT, meta);
     float oy = y + 150;
     if (d->tagline) { text_draw_clip(F_SEMI, 26, x, oy, UI_W - x - 160, C_TEXT2, AL_LEFT, d->tagline); oy += 50; }
-    if (d->failed) text_draw(F_REG, 26, x, oy, C_TEXT3, AL_LEFT, T("Could not fetch the details"));
+    if (d->failed) text_draw(F_REG, 26, x, oy, C_TEXT3, AL_LEFT, T("Could not fetch the details")), oy += 50;
     text_draw_wrap(F_REG, 28, x, oy, UI_W - x - 160, d->tagline ? 6 : 7, 40, C_TEXT, it->overview ? it->overview : "");
     /* the buttons */
     int k[3], nb = detail_buttons(d, k);
@@ -1269,11 +1303,12 @@ static void detail_draw(Screen *s) {
         char lbl[64];
         if (k[i] == B_REQUEST) {
             const char *st = status_text(it->status);
-            if (d->requesting) snprintf(lbl, sizeof lbl, "%s", T("Sending…"));
+            if (d->failed && can_request(d)) snprintf(lbl, sizeof lbl, "%s", T("Try again"));
+            else if (d->requesting) snprintf(lbl, sizeof lbl, "%s", T("Sending…"));
             else if (can_request(d)) snprintf(lbl, sizeof lbl, "%s", it->status == ST_PARTIAL ? T("Request more seasons") : T("Request"));
             else snprintf(lbl, sizeof lbl, "%s", st ? st : T("Requested"));
             bool on = can_request(d) && !d->requesting;
-            draw_btn(bx, by, lbl, on ? ICON_STAR : ICON_CHECK, f, on ? RGBA(255, 255, 255, 40) : it->status >= ST_PARTIAL ? C_OK : ACCENT);
+            draw_btn(bx, by, lbl, on && d->failed ? ICON_RESTART : on ? ICON_STAR : ICON_CHECK, f, on ? RGBA(255, 255, 255, 40) : it->status >= ST_PARTIAL ? C_OK : ACCENT);
         } else if (k[i] == B_WITHDRAW) {
             snprintf(lbl, sizeof lbl, "%s", T("Withdraw request"));
             draw_btn(bx, by, lbl, ICON_BACK, f, RGBA(255, 255, 255, 40));
@@ -1368,11 +1403,12 @@ static bool detail_input(Screen *s, const InputEvent *ev) {
     if (d->btn >= nb) d->btn = 0;
     if (k[d->btn] == B_TRAILER) { play_trailer(d); return true; }
     if (k[d->btn] == B_WITHDRAW) {
-        confirm_open(T("Withdraw request?"), d->it.title, T("Withdraw"), T("Cancel"), withdraw_ok, d);
+        confirm_open(T("Withdraw request?"), d->it.title, T("Withdraw"), T("Cancel"), withdraw_ok, detail_ref(d));
         return true;
     }
     if (!can_request(d) || d->requesting) return true;
-    if (!d->loaded) { app_toast("%s", d->failed ? T("Could not fetch the details") : T("Loading…")); return true; }
+    if (d->failed) { detail_fetch(d); return true; }
+    if (!d->loaded) { app_toast("%s", T("Loading…")); return true; }
     if (d->it.tv) {
         int n = 0;
         for (int i = 0; i < d->n_seasons; i++) { d->pick[i] = d->sstat[i] == ST_NONE; n += d->pick[i]; }
@@ -1390,8 +1426,9 @@ static Screen *fl_detail(const FItem *src) {
     Screen *s = xcalloc(1, sizeof *s);
     FDetail *d = xcalloc(1, sizeof *d);
     fitem_copy(&d->it, src);
-    bool slot = false;
-    for (int i = 0; i < 16 && !slot; i++) if (!open_details[i]) { open_details[i] = d; slot = true; }
+    d->id = ++detail_ids;
+    d->next_open = open_details;
+    open_details = d;
     s->name = "flimmer-detail";
     s->st = d;
     s->enter = detail_enter;

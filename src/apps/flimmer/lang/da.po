@@ -290,3 +290,6 @@ msgstr "Det du har anmodet om, og om det er klar"
 
 msgid "Less work for the graphics on pages with artwork"
 msgstr "Mindre arbejde for grafikken på sider med billeder"
+
+msgid "Try again"
+msgstr "Prøv igen"
