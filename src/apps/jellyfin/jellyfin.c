@@ -41,7 +41,7 @@ static const char *device_id(void) {
 
 /* ---------- HTTP ---------- */
 typedef struct {
-    char *path, *body;
+    char *base, *path, *body;
     const char *method;
     cJSON *json;
     long status;
@@ -54,7 +54,7 @@ static int jf_gen; /* increased when screens close: replies to closed screens ar
 
 static void jreq_work(void *arg) {
     JReq *r = arg;
-    char *url = str_printf("%s%s", jf_url(), r->path);
+    char *url = str_printf("%s%s", r->base, r->path);
     const char *hdr[] = {"Accept: application/json", "Content-Type: application/json", r->auth, NULL};
     HttpBuf b;
     if (http_request(r->method, url, hdr, r->body, &b, 20)) {
@@ -69,28 +69,35 @@ static void jreq_done(void *arg) {
     JReq *r = arg;
     if (r->done && (r->token == jf_gen || r->token < 0)) r->done(r->ud, r->json, r->status);
     cJSON_Delete(r->json);
+    free(r->base);
     free(r->path);
+    explicit_bzero(r->auth, sizeof r->auth);
     if (r->body) memset(r->body, 0, strlen(r->body)); /* may hold a password (PV3) */
     free(r->body);
     free(r);
 }
 
-/* keep: the reply is delivered even if the screen has changed (e.g. playback reports) */
-static void jf_call_ex(const char *method, const char *path, const char *body,
-                       void (*done)(void *, cJSON *, long), void *ud, bool keep) {
+/* base/tok: the server and its login (none: "") - always from the same moment, so a login never goes to another server.
+   keep: the reply is delivered even if the screen has changed (e.g. playback reports) */
+static void jf_send(const char *base, const char *tok, const char *method, const char *path, const char *body,
+                    void (*done)(void *, cJSON *, long), void *ud, bool keep) {
     JReq *r = xcalloc(1, sizeof *r);
+    r->base = str_dup(base);
     r->method = method;
     r->path = str_dup(path);
     r->body = str_dup(body);
     r->done = done;
     r->ud = ud;
     r->token = keep ? -1 : jf_gen;
-    const char *tok = jf_token();
     char dn[128];
     snprintf(r->auth, sizeof r->auth,
              "Authorization: MediaBrowser Client=\"NotaTV\", Device=\"%s\", DeviceId=\"%s\", Version=\"%s\"%s%s%s",
              jf_devname(dn, sizeof dn), device_id(), TV_VERSION, *tok ? ", Token=\"" : "", tok, *tok ? "\"" : "");
     job_submit(jreq_work, jreq_done, r);
+}
+static void jf_call_ex(const char *method, const char *path, const char *body,
+                       void (*done)(void *, cJSON *, long), void *ud, bool keep) {
+    jf_send(jf_url(), jf_token(), method, path, body, done, ud, keep);
 }
 static void jf_call(const char *method, const char *path, const char *body, void (*done)(void *, cJSON *, long), void *ud) {
     jf_call_ex(method, path, body, done, ud, false);
@@ -262,7 +269,7 @@ static void report(const char *path, const char *id, double pos, bool paused) {
 
 /* a request that waits for the answer (short timeout): used when playback ends, so the lists that are fetched
    straight afterwards already show the new "continue"/"next up" state, and before it starts (stream info) */
-static cJSON *jf_get_sync(const char *method, const char *path, const char *body, long timeout) {
+static cJSON *jf_get_st(const char *method, const char *path, const char *body, long timeout, long *st) { /* *st 0 = no answer */
     char *url = str_printf("%s%s", jf_url(), path);
     char auth[512], dn[128];
     snprintf(auth, sizeof auth,
@@ -271,10 +278,15 @@ static cJSON *jf_get_sync(const char *method, const char *path, const char *body
     const char *hdr[] = {"Accept: application/json", "Content-Type: application/json", auth, NULL};
     HttpBuf b;
     cJSON *j = NULL;
-    if (http_request(method, url, hdr, body, &b, timeout) && b.data && b.status >= 200 && b.status < 300) j = cJSON_Parse(b.data);
+    bool ok = http_request(method, url, hdr, body, &b, timeout);
+    if (st) *st = ok ? b.status : 0;
+    if (ok && b.data && b.status >= 200 && b.status < 300) j = cJSON_Parse(b.data);
     http_free(&b);
     free(url);
     return j;
+}
+static cJSON *jf_get_sync(const char *method, const char *path, const char *body, long timeout) {
+    return jf_get_st(method, path, body, timeout, NULL);
 }
 static void report_sync(const char *path, const char *id, double pos) {
     char *b = report_body(id, pos, false);
@@ -300,10 +312,12 @@ static void add_marker(PlaySkip *sk, PlayCtxJ *c, double a, double e, bool credi
     sk->m[sk->n++] = (PlayMarker){a, e, credits};
     if (credits && (c->outro_start <= 0 || a < c->outro_start)) c->outro_start = a;
 }
-static void jf_segments(PlayCtxJ *c, PlaySkip *sk) {
+static bool jf_segments(PlayCtxJ *c, PlaySkip *sk) { /* false = the server does not answer */
+    long st;
     char *p = str_printf("/MediaSegments/%s?includeSegmentTypes=Intro&includeSegmentTypes=Recap&includeSegmentTypes=Outro", c->id);
-    cJSON *j = jf_get_sync("GET", p, NULL, 5);
+    cJSON *j = jf_get_st("GET", p, NULL, 5, &st);
     free(p);
+    if (!st) return false;
     cJSON *seg, *segs = j ? cJSON_GetObjectItem(j, "Items") : NULL;
     cJSON_ArrayForEach(seg, segs) {
         cJSON *ty = cJSON_GetObjectItem(seg, "Type");
@@ -313,27 +327,29 @@ static void jf_segments(PlayCtxJ *c, PlaySkip *sk) {
         add_marker(sk, c, json_num(seg, "StartTicks") / TICKS, json_num(seg, "EndTicks") / TICKS, credits);
     }
     cJSON_Delete(j);
-    if (sk->n) return;
+    if (sk->n) return true;
     /* older servers: the Intro Skipper plugin */
     p = str_printf("/Episode/%s/Timestamps", c->id);
-    j = jf_get_sync("GET", p, NULL, 4);
+    j = jf_get_st("GET", p, NULL, 4, &st);
     free(p);
+    if (!st) return false;
     if (j) {
         cJSON *in = cJSON_GetObjectItem(j, "Introduction"), *cr = cJSON_GetObjectItem(j, "Credits");
         if (cJSON_IsTrue(cJSON_GetObjectItem(in, "Valid"))) add_marker(sk, c, json_num(in, "Start"), json_num(in, "End"), false);
         if (cJSON_IsTrue(cJSON_GetObjectItem(cr, "Valid"))) add_marker(sk, c, json_num(cr, "Start"), json_num(cr, "End"), true);
         cJSON_Delete(j);
     }
-    if (sk->n) return;
+    if (sk->n) return true;
     p = str_printf("/Episode/%s/IntroTimestamps/v1", c->id);
     j = jf_get_sync("GET", p, NULL, 4);
     free(p);
     if (j && cJSON_IsTrue(cJSON_GetObjectItem(j, "Valid"))) add_marker(sk, c, json_num(j, "IntroStart"), json_num(j, "IntroEnd"), false);
     cJSON_Delete(j);
+    return true;
 }
 static void jf_skip_info(void *ud, PlaySkip *sk) {
     PlayCtxJ *c = ud;
-    jf_segments(c, sk);
+    if (!jf_segments(c, sk)) return;
     if (!c->has_next && c->it && jf_next_ep(c->it, &c->next)) c->has_next = true;
     if (c->has_next) {
         sk->has_next = true;
@@ -349,10 +365,11 @@ static void jstreams_free(JStreams *t) {
     for (int i = 0; i < t->n_subs; i++) free(t->subs[i]);
     free(t->subs);
 }
-static void jf_streams(const JItem *j, JStreams *t) {
-    char *p = str_printf("/Items/%s/PlaybackInfo?userId=%s", j->id, jf_uid());
-    cJSON *info = jf_get_sync("GET", p, NULL, 6);
-    if (!info) info = jf_get_sync("POST", p, "{}", 6); /* newer servers: only POST */
+static void jf_streams(const char *id, JStreams *t) {
+    char *p = str_printf("/Items/%s/PlaybackInfo?userId=%s", id, jf_uid());
+    long hst;
+    cJSON *info = jf_get_st("GET", p, NULL, 6, &hst);
+    if (!info && hst) info = jf_get_sync("POST", p, "{}", 6); /* newer servers: only POST */
     free(p);
     cJSON *ms = info ? cJSON_GetArrayItem(cJSON_GetObjectItem(info, "MediaSources"), 0) : NULL;
     if (ms) {
@@ -384,7 +401,7 @@ static void jf_streams(const JItem *j, JStreams *t) {
                     char *cod = json_dup(st, "Codec");
                     const char *fmt = cod && (!strcmp(cod, "ass") || !strcmp(cod, "ssa")) ? "ass" : cod && !strcmp(cod, "webvtt") ? "vtt" : "srt";
                     t->subs = xrealloc(t->subs, sizeof(char *) * (t->n_subs + 1));
-                    t->subs[t->n_subs++] = str_printf("%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s?ApiKey=%s", jf_url(), j->id, msid, idx, fmt, jf_token());
+                    t->subs[t->n_subs++] = str_printf("%s/Videos/%s/%s/Subtitles/%d/0/Stream.%s?ApiKey=%s", jf_url(), id, msid, idx, fmt, jf_token());
                     n_ext++;
                     if (idx == def_s) sel_ext = n_ext;
                     free(cod);
@@ -395,6 +412,34 @@ static void jf_streams(const JItem *j, JStreams *t) {
         free(msid);
     }
     cJSON_Delete(info);
+}
+/* the same in a thread, with the screen drawn meanwhile. false = Back was pressed */
+typedef struct { SDL_AtomicInt done, refs; char id[64]; JStreams t; } StreamsJob;
+static void streams_unref(StreamsJob *s) {
+    if (SDL_AddAtomicInt(&s->refs, -1) > 1) return;
+    jstreams_free(&s->t);
+    free(s);
+}
+static int streams_thread(void *arg) {
+    StreamsJob *s = arg;
+    jf_streams(s->id, &s->t);
+    SDL_SetAtomicInt(&s->done, 1);
+    streams_unref(s);
+    return 0;
+}
+static bool jf_streams_wait(const char *id, JStreams *t) {
+    StreamsJob *s = xcalloc(1, sizeof *s);
+    snprintf(s->id, sizeof s->id, "%s", id);
+    SDL_SetAtomicInt(&s->refs, 2);
+    SDL_Thread *th = SDL_CreateThread(streams_thread, "jf-streams", s);
+    if (!th) { streams_unref(s); streams_unref(s); return true; }
+    SDL_DetachThread(th);
+    bool cancelled = false;
+    double t0 = app_time();
+    while (!SDL_GetAtomicInt(&s->done) && !cancelled) cancelled = app_wait_frame(app_time() - t0 > 0.3 ? T("Loading…") : NULL);
+    if (!cancelled) { *t = s->t; memset(&s->t, 0, sizeof s->t); }
+    streams_unref(s);
+    return !cancelled;
 }
 
 /* ---------- subtitles (STATUS 130) ----------
@@ -415,9 +460,9 @@ static void jsub_clear(void) {
 }
 
 /* the subtitle streams' indexes (and the media source id) */
-static int jsub_streams(int *out, int max, char *msid, size_t msn) {
+static int jsub_streams(int *out, int max, char *msid, size_t msn, long timeout) {
     char *path = str_printf("/Users/%s/Items/%s", jf_uid(), jsub.id);
-    cJSON *j = jf_get_sync("GET", path, NULL, 15);
+    cJSON *j = jf_get_sync("GET", path, NULL, timeout);
     free(path);
     cJSON *ms = cJSON_GetArrayItem(cJSON_GetObjectItem(j, "MediaSources"), 0);
     if (msid) snprintf(msid, msn, "%s", cJSON_GetStringValue(cJSON_GetObjectItem(ms, "Id")) ? cJSON_GetStringValue(cJSON_GetObjectItem(ms, "Id")) : jsub.id);
@@ -455,7 +500,7 @@ static int jf_sub_search(void *ud, char ***labels) {
     jsub_clear();
     int n = 0;
     snprintf(jsub.id, sizeof jsub.id, "%s", ((PlayCtxJ *)ud)->id);
-    jsub.n_known = jsub_streams(jsub.known, 64, NULL, 0);
+    jsub.n_known = jsub_streams(jsub.known, 64, NULL, 0, 8);
     char langs[2][4];
     int nl = jsub_langs(langs);
     for (int l = 0; l < nl; l++) {
@@ -517,9 +562,8 @@ static char *jf_sub_fetch(void *ud, int idx) {
     /* it shows up as a new subtitle stream once the server has saved it (up to 15 s) */
     int got = -1;
     char msid[64] = "";
-    for (int t = 0; t < 15 && got < 0; t++) {
-        if (t) SDL_Delay(1000);
-        int now[64], nn = jsub_streams(now, 64, msid, sizeof msid);
+    for (Uint64 until = SDL_GetTicks() + 15000; SDL_GetTicks() < until && got < 0; SDL_Delay(got < 0 ? 1000 : 0)) {
+        int now[64], nn = jsub_streams(now, 64, msid, sizeof msid, 4);
         for (int i = 0; i < nn && got < 0; i++) {
             bool old = false;
             for (int k = 0; k < jsub.n_known && !old; k++) old = now[i] == jsub.known[k];
@@ -529,7 +573,7 @@ static char *jf_sub_fetch(void *ud, int idx) {
     if (got < 0) { SDL_Log("jellyfin: the subtitle did not show up on the server"); return NULL; }
     if (jsub.n_known < 64) jsub.known[jsub.n_known++] = got;
     char *url = str_printf("%s/Videos/%s/%s/Subtitles/%d/0/Stream.srt?ApiKey=%s", jf_url(), jsub.id, msid, got, jf_token());
-    char *file = str_printf("/tmp/notatv-jfsub-%d-%d.srt", got, idx);
+    char *file = str_printf("/tmp/notatv-sub-jf-%.32s-%d.srt", jsub.id, got);
     ok = http_download(url, file, 30);
     explicit_bzero(url, strlen(url));
     free(url);
@@ -540,6 +584,7 @@ static char *jf_sub_fetch(void *ud, int idx) {
 /* Home during a film or episode: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
 static JItem again_it;
 static void jf_play_chain(const JItem *it, bool resume, JItem *back);
+static void jellyfin_row_refresh(void);
 static void jf_again(double pos) {
     again_it.pos = pos;
     jf_play_chain(&again_it, true, NULL);
@@ -550,6 +595,8 @@ static void jf_again(double pos) {
 static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
     if (!j->id) return false;
     if (j->type && (!strcmp(j->type, "Series") || !strcmp(j->type, "Season") || !strcmp(j->type, "BoxSet"))) return false;
+    JStreams ts = {0};
+    if (!jf_streams_wait(j->id, &ts)) return false; /* Back while loading */
     /* login both as a header (mpv) and ApiKey in the address (ffprobe for the frame rate/HDR check);
        "-append" so the commas in the header are not split up as a list */
     char *url = str_printf("%s/Videos/%s/stream?static=true&ApiKey=%s", jf_url(), j->id, jf_token());
@@ -557,8 +604,6 @@ static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
     char *hdr = str_printf("--http-header-fields-append=Authorization: MediaBrowser Client=\"NotaTV\", Device=\"%s\", "
                            "DeviceId=\"%s\", Version=\"%s\", Token=\"%s\"", jf_devname(dn, sizeof dn), device_id(), TV_VERSION, jf_token());
     /* the tracks chosen by Jellyfin; subtitles: cfg jf_subs = jellyfin (default) | player (language setting) | off */
-    JStreams ts = {0};
-    jf_streams(j, &ts);
     const char *sm = cfg_get("jf_subs", "jellyfin");
     char **extra = xcalloc(ts.n_subs + 5, sizeof(char *));
     int ne = 0;
@@ -628,6 +673,7 @@ static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
     free(url);
     free(poster);
     jf_play_gen++;
+    jellyfin_row_refresh(); /* the row on the home screen */
     return ended;
 }
 
@@ -641,6 +687,7 @@ typedef struct {
     int n, cap;
     bool loading, landscape, cont; /* cont: continue rows (not hero candidates) */
     bool renew;                    /* shown, and being fetched again (home_refresh) */
+    bool failed;                   /* the server did not answer */
 } JRow;
 
 static void row_push(JRow *r, JItem *it) {
@@ -656,7 +703,8 @@ static void row_free(JRow *r) {
 static void row_done(void *ud, cJSON *json, long status) {
     JRow *r = ud;
     r->loading = false;
-    if (status != 200 || !json) return;
+    r->failed = status != 200 || !json;
+    if (r->failed) return;
     cJSON *arr = cJSON_IsArray(json) ? json : cJSON_GetObjectItem(json, "Items"), *o;
     cJSON_ArrayForEach(o, arr) {
         JItem it;
@@ -734,6 +782,8 @@ static void show_home(Jf *v) {
     v->stale = false;
     v->view = V_HOME;
     v->hero = hero_on(v); /* the home screen starts on the hero */
+    v->hero_t = app_time();
+    v->hero_fade = 0;
     char p[600];
     snprintf(p, sizeof p, "/UserItems/Resume?userId=%s&Limit=24&MediaTypes=Video&" FIELDS, jf_uid());
     JRow *cr = add_row(v, T("Continue watching"), p, true);
@@ -750,6 +800,24 @@ static void show_home(Jf *v) {
 }
 
 static bool row_hidden(const JRow *r) { return !r->loading && !r->n; } /* empty rows are hidden (e.g. no "continue") */
+/* nothing at all came from the server: a message and "Try again" */
+static bool rows_failed(const Jf *v) {
+    bool any = false;
+    for (int i = 0; i < v->n_rows; i++) {
+        if (v->rows[i].loading || v->rows[i].n) return false;
+        any = any || v->rows[i].failed;
+    }
+    return any;
+}
+static void rows_again(Jf *v) {
+    for (int i = 0; i < v->n_rows; i++) {
+        JRow *r = &v->rows[i];
+        if (r->loading || r->n) continue;
+        r->loading = true;
+        r->failed = false;
+        jf_call("GET", r->path, NULL, row_done, r);
+    }
+}
 static void row_renewed(void *ud, cJSON *json, long status) {
     JRow *r = ud;
     Jf *v = live;
@@ -760,7 +828,12 @@ static void row_renewed(void *ud, cJSON *json, long status) {
     r->it = NULL;
     r->n = r->cap = 0;
     row_done(r, json, status);
-    if (ri == v->row && !v->hero) { /* the focus follows its title; a title that is gone leaves it in its place */
+    if (v->view == V_GRID) {
+        int at = v->row * GCOLS + v->col, c = at < r->n ? at : r->n ? r->n - 1 : 0;
+        for (int i = 0; at < old.n && i < r->n; i++) if (!strcmp(r->it[i].id, old.it[at].id)) { c = i; break; }
+        v->row = c / GCOLS;
+        v->col = c % GCOLS;
+    } else if (ri == v->row && !v->hero) { /* the focus follows its title; a title that is gone leaves it in its place */
         int c = v->col < r->n ? v->col : r->n ? r->n - 1 : 0;
         for (int i = 0; v->col < old.n && i < r->n; i++) if (!strcmp(r->it[i].id, old.it[v->col].id)) { c = i; break; }
         v->col = c;
@@ -783,6 +856,8 @@ static void home_refresh(Jf *v, bool all) {
 
 static void show_grid(Jf *v, const char *title, const char *path) {
     free_rows(v);
+    v->gen = jf_play_gen;
+    v->stale = false;
     v->view = V_GRID;
     snprintf(v->grid_title, sizeof v->grid_title, "%s", title);
     add_row(v, title, path, false);
@@ -848,6 +923,8 @@ static void jf_connect(Jf *v) {
 
 /* ---------- login: address -> username -> password ---------- */
 static char login_user[128];
+static char login_url[512]; /* the server being signed in to: only saved together with the login it gives */
+static void home_forget(void);
 static void auth_done(void *ud, cJSON *json, long status) {
     Jf *v = ud;
     if (v != live) return;
@@ -856,10 +933,14 @@ static void auth_done(void *ud, cJSON *json, long status) {
         cJSON *u = cJSON_GetObjectItem(json, "User");
         char *uid = json_dup(u, "Id"), *name = json_dup(u, "Name");
         if (tok && uid) {
-            cfg_set("jf_token", tok);
+            cfg_set("jf_token", ""); /* never the old login with the new address */
+            cfg_set("jf_url", login_url);
             cfg_set("jf_uid", uid);
+            cfg_set("jf_token", tok);
             cfg_set("jf_name", name ? name : login_user);
             memset(login_user, 0, sizeof login_user); /* not needed any more (PV3) */
+            home_forget();
+            jellyfin_row_refresh();
             app_toast(T("Signed in to Jellyfin"));
             jf_connect(v);
         } else { v->state = 3; snprintf(v->msg, sizeof v->msg, T("Unexpected response from the server")); }
@@ -868,7 +949,7 @@ static void auth_done(void *ud, cJSON *json, long status) {
     }
     v->state = 3;
     if (status == 401) snprintf(v->msg, sizeof v->msg, T("Wrong username or password"));
-    else if (status == 0) snprintf(v->msg, sizeof v->msg, T("Cannot reach %s"), jf_url());
+    else if (status == 0) snprintf(v->msg, sizeof v->msg, T("Cannot reach %s"), login_url);
     else snprintf(v->msg, sizeof v->msg, T("Login failed (HTTP %ld)"), status);
 }
 static void pw_done(void *ud, const char *pw) {
@@ -879,10 +960,9 @@ static void pw_done(void *ud, const char *pw) {
     cJSON_AddStringToObject(o, "Pw", pw);
     char *b = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
-    cfg_set("jf_token", "");
     v->state = 1;
     snprintf(v->msg, sizeof v->msg, T("Signing in…"));
-    jf_call("POST", "/Users/AuthenticateByName", b, auth_done, v);
+    jf_send(login_url, "", "POST", "/Users/AuthenticateByName", b, auth_done, v, false);
     memset(b, 0, strlen(b)); /* the password (PV3) */
     free(b);
 }
@@ -930,7 +1010,7 @@ static void url_done(void *ud, const char *text) {
         if (t[hl] == ':') u = str_printf("http://%s", t);
         else u = str_printf("http://%.*s:8096%s", (int)hl, t, t + hl);
     } else u = str_printf("https://%s", t);
-    cfg_set("jf_url", u);
+    snprintf(login_url, sizeof login_url, "%s", u);
     if (!strncasecmp(u, "http://", 7) && !jf_local_host(u)) app_toast(T("Warning: this connection is not encrypted"));
     free(t);
     free(u);
@@ -947,7 +1027,7 @@ static int found_sel;
 static void found_ok(void *ud, bool yes) {
     Jf *v = ud;
     if (v != live || !yes || found_sel < 0 || found_sel >= n_found) return;
-    cfg_set("jf_url", found[found_sel].url);
+    snprintf(login_url, sizeof login_url, "%s", found[found_sel].url);
     keyboard_open(T("Jellyfin: username"), cfg_get("jf_name", ""), false, user_done, v);
 }
 static void found_pick(void *ud, int idx) {
@@ -995,6 +1075,7 @@ static void find_servers(Jf *v) {
 static JItem home_it[HOME_MAX];
 static HomeItem home_rows[HOME_MAX];
 static int n_home, home_gen, home_pending;
+static bool home_again; /* something changed while the row was being fetched: fetch it once more */
 static JItem *home_got[2]; /* the replies: 0 = Resume, 1 = Next Up */
 static int n_home_got[2];
 
@@ -1051,18 +1132,30 @@ static void home_build(void) {
 static void home_cb(void *ud, cJSON *json, long status) {
     intptr_t u = (intptr_t)ud;
     int w = (int)(u & 1);
-    home_pending--;
     if ((u >> 1) != home_gen) return; /* signed out meanwhile */
+    home_pending--;
     if (status == 200 && json) {
         cJSON *arr = cJSON_IsArray(json) ? json : cJSON_GetObjectItem(json, "Items"), *o;
         home_got[w] = xcalloc(cJSON_GetArraySize(arr) + 1, sizeof(JItem));
         cJSON_ArrayForEach(o, arr) jitem_parse(&home_got[w][n_home_got[w]++], o);
     }
-    if (home_pending == 0) home_build();
+    if (home_pending > 0) return;
+    home_build();
+    if (home_again) jellyfin_row_refresh();
+}
+/* the row and what is on its way to it belong to a login that is gone */
+static void home_forget(void) {
+    home_gen++;
+    home_pending = 0;
+    home_again = false;
+    home_got_free();
+    home_clear();
 }
 
 static void jellyfin_row_refresh(void) {
-    if (!*jf_token() || !*jf_uid() || home_pending > 0) return;
+    if (!*jf_token() || !*jf_uid()) return;
+    if (home_pending > 0) { home_again = true; return; }
+    home_again = false;
     home_gen++;
     home_got_free();
     char p[600];
@@ -1085,6 +1178,7 @@ static void jellyfin_row_open(const HomeItem *it, int idx) {
         if (!strcmp(it->key + 3, home_it[i].id)) { jf_play_chain(&home_it[i], true, NULL); return; }
 }
 
+static void rlist_clear(void);
 void jellyfin_forget(void) {
     jsub_clear();
     memset(login_user, 0, sizeof login_user);
@@ -1093,23 +1187,27 @@ void jellyfin_forget(void) {
     cfg_set("jf_uid", "");
     cfg_set("jf_url", "");
     cfg_set("jf_name", "");
-    home_gen++; /* replies on the way are dropped */
-    home_got_free();
-    home_clear();
+    home_forget();
+    rlist_clear();
+    jitem_free(&again_it);
+    memset(&again_it, 0, sizeof again_it);
+    Jf *v = live;
+    if (v) { /* the open screen: back to the sign-in page */
+        free_rows(v);
+        for (int i = 0; i < v->n_libs; i++) { free(v->libs[i].id); free(v->libs[i].name); }
+        v->n_libs = 0;
+        v->state = 0;
+        v->btn = 0;
+        v->msg[0] = 0;
+        v->side.active = 0;
+        build_side(v);
+    }
     wipe_session_traces();
 }
 static void logout_cb(void *ud, bool yes) {
     Jf *v = ud;
     if (!yes || v != live) return;
     jellyfin_forget();
-    free_rows(v);
-    for (int i = 0; i < v->n_libs; i++) { free(v->libs[i].id); free(v->libs[i].name); }
-    v->n_libs = 0;
-    v->state = 0;
-    v->btn = 0;
-    v->msg[0] = 0;
-    v->side.active = 0;
-    build_side(v);
     app_toast(T("Signed out of Jellyfin"));
 }
 
@@ -1270,7 +1368,7 @@ static void jf_enter(Screen *s) {
 static void jf_resume(Screen *s) {
     Jf *v = s->st;
     live = v;
-    if (v->state == 2 && v->view == V_HOME) home_refresh(v, v->stale || v->gen != jf_play_gen);
+    if (v->state == 2) home_refresh(v, v->stale || v->gen != jf_play_gen);
 }
 
 static void jf_destroy(Screen *s) {
@@ -1312,15 +1410,20 @@ static void prefetch_bg(const JItem *h) {
     free(u);
 }
 
+static int next_row(Jf *v, int from, int dir);
 static void jf_update(Screen *s, float dt) {
     Jf *v = s->st;
-    if (v->state == 2 && v->view == V_HOME && (v->stale || v->gen != jf_play_gen)) home_refresh(v, true); /* after a playback: "Continue" and "Next episode" */
+    if (v->state == 2 && (v->stale || v->gen != jf_play_gen)) home_refresh(v, true); /* after a playback: "Continue" and "Next episode" */
     side_update(&v->side, dt);
     float avail = UI_W - (SIDE_W + 60) - 120;
     if (v->view == V_GRID) {
         float t = (v->row - 1) * 480.0f;
         v->sy = anim_to(v->sy, t > 0 ? t : 0, dt, 12);
         return;
+    }
+    if (v->row < v->n_rows && row_hidden(&v->rows[v->row])) { /* e.g. nothing to continue: on to the first with something */
+        int r0 = next_row(v, -1, 1);
+        if (r0 >= 0) { v->row = r0; v->col = 0; }
     }
     float ty = 0;
     for (int r = 0; r < v->row && r < v->n_rows; r++)
@@ -1431,7 +1534,7 @@ static void jf_draw(Screen *s) {
     Jf *v = s->st;
     bool fcs = focus_on(v) && v->state == 2 && v->n_rows && v->row < v->n_rows && v->col < v->rows[v->row].n;
     if (!fcs) draw_background(); /* focus style: the backdrop is in the layer */
-    draw_topbar(NULL);
+    if (v->state != 2 || v->view != V_HOME) draw_topbar(NULL); /* the home rows: after the backdrop */
     float x0 = SIDE_W + 60, cx = x0 + (UI_W - x0) / 2;
     if (v->state != 2) {
         draw_icon(ICON_FILM, cx, 300, 120, JF_ACCENT);
@@ -1457,11 +1560,23 @@ static void jf_draw(Screen *s) {
         return;
     }
     bool rail = v->side.open, cf = !rail;
+    if (rows_failed(v)) {
+        if (v->view == V_HOME) draw_topbar(NULL);
+        else text_draw_clip(F_TITLE, 44, x0, 54, UI_W - x0 - 220, C_TEXT, AL_LEFT, v->grid_title);
+        const char *b[1] = {T("Try again")};
+        char m[300];
+        snprintf(m, sizeof m, T("Cannot reach %s"), jf_url());
+        text_draw(F_BOLD, 42, cx, 430, C_TEXT, AL_CENTER, T("Could not connect"));
+        text_draw_clip(F_REG, 28, cx, 500, UI_W - x0 - 160, C_TEXT2, AL_CENTER, m);
+        draw_buttons(cx, 600, b, 1, rail ? -1 : 0);
+        side_draw(&v->side);
+        return;
+    }
     if (v->view == V_GRID && v->n_rows) {
+        text_draw_clip(F_TITLE, 44, x0, 54, UI_W - x0 - 220, C_TEXT, AL_LEFT, v->grid_title); /* outside the clip, clear of the clock */
         clip_push(SIDE_W, 120, UI_W, UI_H - 120);
         JRow *r = &v->rows[0];
         float top = 140 - v->sy;
-        text_draw(F_TITLE, 44, x0, top - 70, C_TEXT, AL_LEFT, v->grid_title);
         if (r->loading && !r->n) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
         else if (!r->n) text_draw(F_REG, 26, x0, top + 60, C_TEXT3, AL_LEFT, T("Nothing found"));
         for (int i = 0; i < r->n; i++) {
@@ -1476,8 +1591,9 @@ static void jf_draw(Screen *s) {
     float y = 140 - v->sy;
     if (hero_on(v)) { draw_hero(v, x0, rail); y += HERO_H; }
     if (fcs) { draw_focus(v, x0, rail); y += FOCUS_H; }
+    draw_topbar(NULL);
     /* focus style: the rows must not scroll up over the info text */
-    float clip_y = focus_on(v) ? 150 + FOCUS_H - 20 : 120;
+    float clip_y = fcs ? 150 + FOCUS_H - 20 : 120;
     clip_push(SIDE_W, clip_y, UI_W, UI_H - clip_y);
     for (int r = 0; r < v->n_rows; r++) {
         JRow *row = &v->rows[r];
@@ -1534,6 +1650,7 @@ static bool jf_input(Screen *s, const InputEvent *ev) {
         if (ev->a == A_LEFT || ev->a == A_MENU) { side_open(&v->side); return true; }
         return false;
     }
+    if (rows_failed(v) && (ev->a == A_OK || ev->a == A_PLAY || ev->a == A_PLAYPAUSE)) { if (!ev->repeat) rows_again(v); return true; }
     JRow *gr = v->view == V_GRID && v->n_rows ? &v->rows[0] : NULL;
     if (v->view == V_HOME && v->n_rows && !v->rows[v->row].n) { int r0 = next_row(v, -1, 1); if (r0 >= 0) v->row = r0; }
     if (v->hero && hero_on(v)) { /* hero i fokus */
@@ -1565,7 +1682,7 @@ static bool jf_input(Screen *s, const InputEvent *ev) {
         }
         return true;
     case A_BACK:
-        if (v->view != V_HOME) return false;
+        if (v->view != V_HOME) { v->side.active = 0; show_home(v); return true; } /* a library or a search: to the front page */
         if (hero_on(v) && !v->hero) { v->hero = true; v->row = v->col = 0; return true; }
         if (v->row > 0 || v->col > 0) { v->row = v->col = 0; return true; }
         return false;
@@ -1779,7 +1896,7 @@ static void eps_done(void *ud, cJSON *json, long status) {
     int keep_season = d->n_seasons ? d->seasons[d->scol] : -1;
     char keep_id[64] = "";
     if (d->ecol < d->n_sidx && d->eps.it[d->sidx[d->ecol]].id) snprintf(keep_id, sizeof keep_id, "%s", d->eps.it[d->sidx[d->ecol]].id);
-    if (status != 200 || !json) { d->eps.loading = false; return; }
+    if (status != 200 || !json) { d->eps.loading = false; d->eps.failed = true; return; }
     row_free(&d->eps);
     row_done(&d->eps, json, status);
     int w = 0; /* only episodes, with the series filled in (for playback and "next episode") */
@@ -1822,6 +1939,7 @@ static void jd_load(JDetail *d) {
     if (!d->series) return;
     d->gen = jf_play_gen;
     d->eps.loading = true;
+    d->eps.failed = false;
     char *p = str_printf("/Shows/%s/Episodes?userId=%s&SortBy=ParentIndexNumber,IndexNumber&SortOrder=Ascending&" FIELDS, d->it.id, jf_uid());
     jf_call("GET", p, NULL, eps_done, d);
     free(p);
@@ -2000,7 +2118,14 @@ static void jd_draw(Screen *s) {
         it->child_count = cc;
     } else draw_jinfo(it, x, d->series ? 90 : 150, 1, d->series ? 3 : 5, false);
     if (d->series && !d->n_seasons) {
-        if (d->eps.loading) draw_spinner(UI_W / 2, JD_EP_Y + 60, 30, C_TEXT2);
+        if (d->eps.loading) { draw_spinner(UI_W / 2, JD_EP_Y + 60, 30, C_TEXT2); return; }
+        if (!d->eps.failed) { text_draw(F_REG, 30, x, 500, C_TEXT2, AL_LEFT, T("Nothing found")); return; }
+        const char *b[1] = {T("Try again")};
+        char m[300];
+        snprintf(m, sizeof m, T("Cannot reach %s"), jf_url());
+        text_draw_clip(F_REG, 30, x, 500, UI_W - 2 * x, C_TEXT2, AL_LEFT, m);
+        float bw = text_width(F_SEMI, 28, b[0]) + 90;
+        draw_buttons(x + (bw > 260 ? bw : 260) / 2, 570, b, 1, 0);
         return;
     }
     /* buttons */
@@ -2099,7 +2224,11 @@ static bool jd_input(Screen *s, const InputEvent *ev) {
         }
         return false;
     }
-    if (!d->n_seasons) return false;
+    if (!d->n_seasons) {
+        if (!d->eps.failed || ev->a != A_OK) return false;
+        if (!ev->repeat) jd_load(d);
+        return true;
+    }
     switch (ev->a) {
     case A_UP:
         if (d->focus > 0) d->focus--;
@@ -2283,6 +2412,7 @@ static bool is_control(const char *t) { return strcmp(t, "Play") != 0; }
 /* the titles from "Play on" (a season, a playlist or some picked episodes): played one after the other */
 #define MAX_RLIST 500
 static struct { char (*id)[64]; int n, at, skip; } rlist; /* skip: Next/Previous was pressed on the phone (+1/-1) */
+static void rlist_clear(void) { rlist.n = rlist.at = rlist.skip = 0; }
 static void rlist_add(cJSON *data, bool next) {
     cJSON *ids = cJSON_GetObjectItem(data, "ItemIds"), *o;
     int at = next && rlist.at < rlist.n ? rlist.at + 1 : rlist.n;
