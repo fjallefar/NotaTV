@@ -18,6 +18,20 @@ changed with the content in some apps and not in others, and apps that did not f
 - [ ] Try Home during a film on a Raspberry Pi 4: 4K, HDR, memory, and how smooth the change is. Then
       decide whether it is on by default.
 
+### Tried and rejected 2026-12-23: three new directions
+
+The owner asked how the interface could look less AI-made. Codex drew three ideas as still pictures, and the owner hated
+all of them. Do not bring them back:
+
+- **The TV guide:** a programme in type, with almost no pictures.
+- **The shelf:** films as coloured spines, with the one in focus pulled out.
+- **The channel:** the film fills the screen, with a flat band at the bottom and ← → to zap.
+
+What they shared was flat coloured areas, heavy sans type and little artwork. The owner did not say what was wrong with them,
+or what looks AI-made in the current design. No new direction is chosen, so **the look in 1.0.46 stays as it is**. No code
+was changed. Before drawing anything new, get a reference the owner likes, or one specific thing to change on the real
+home screen. The pictures are in `/home/Claude/notatv-design/ny-retning` (local, not in git).
+
 Everything below is older and kept for the history. Where it disagrees with this section, this section counts.
 
 ## Before that: "Light in the living room"
