@@ -76,6 +76,12 @@ static void handle_item(unsigned type, unsigned code, const unsigned char *d, si
         switch (code) {
         case FOURCC('p', 'b', 'e', 'g'): /* new playback */
             snprintf(ms.source, sizeof ms.source, "AirPlay");
+            /* nothing from the last playback stays on the screen until the new information comes */
+            ms.title[0] = ms.artist[0] = ms.album[0] = 0; /* (the sender's name comes before this) */
+            if (ms.cover[0] && !strncmp(ms.cover, COVER_DIR, strlen(COVER_DIR))) unlink(ms.cover);
+            ms.cover[0] = 0;
+            ms.pos = ms.dur = 0;
+            ms.at = app_time();
             ms.active = ms.playing = true;
             ms.started++;
             break;
@@ -107,7 +113,7 @@ static void handle_item(unsigned type, unsigned code, const unsigned char *d, si
             if (f) {
                 fwrite(d, 1, len, f);
                 fclose(f);
-                if (ms.cover[0]) unlink(ms.cover);
+                if (!strncmp(ms.cover, COVER_DIR, strlen(COVER_DIR))) unlink(ms.cover);
                 snprintf(ms.cover, sizeof ms.cover, "%s", path);
             }
             break;
@@ -123,7 +129,7 @@ static size_t parse_items(char *buf, size_t len) {
     size_t used = 0;
     for (;;) {
         char *it = strstr(buf + used, "<item>");
-        if (!it) return len > 64 ? len - 64 : used; /* keep a tail if a tag is split */
+        if (!it) return len - used > 64 ? len - 64 : used; /* keep a tail if a tag is split - never anything already read */
         char *end = strstr(it, "</item>");
         if (!end) return (size_t)(it - buf);
         *end = 0;
@@ -212,7 +218,7 @@ void music_bt_state(bool active, bool playing, const char *sender, bool new_sess
 void music_bt_track(const char *title, const char *artist, const char *album, double dur) {
     if (!ms_mu) return;
     SDL_LockMutex(ms_mu);
-    if ((artist && strcmp(artist, ms.artist)) || (album && strcmp(album, ms.album)) || (!album && title && strcmp(title, ms.title)))
+    if ((artist && strcmp(artist, ms.artist)) || (album && strcmp(album, ms.album)) || ((!album || !*album) && title && strcmp(title, ms.title)))
         ms.cover[0] = 0; /* new album: the cover is looked up again (cover_check) */
     if (title) snprintf(ms.title, sizeof ms.title, "%s", title);
     if (artist) snprintf(ms.artist, sizeof ms.artist, "%s", artist);
@@ -569,7 +575,7 @@ static bool mu_input(Screen *sc, const InputEvent *ev) {
     case A_RIGHT: case A_NEXT: bt_media("Next"); return true;
     case A_LEFT: case A_PREV: bt_media("Previous"); return true;
     case A_MENU: {
-        static const char *items[] = {N_("Disconnect Bluetooth")};
+        const char *items[] = {T("Disconnect Bluetooth")};
         choice_open(T("Music"), items, 1, 0, mu_menu_cb, NULL);
         return true;
     }
@@ -597,7 +603,7 @@ Screen *music_screen(void) {
  * MusicBrainz + Cover Art Archive (open, but several calls at most one per second).
  * Sends the artist and album (or track) to itunes.apple.com and musicbrainz.org. Can be turned off: cfg music_cover_lookup.
  * Found covers are remembered in <data>/music-covers.tsv, so an album heard before has its cover at once. */
-typedef struct { char key[300], artist[256], album[256], title[256], url[300]; bool neterr; int src; } CoverJob;
+typedef struct { char key[300], artist[256], album[256], title[256], url[300]; bool neterr; int src, forgets; } CoverJob;
 /* Settings → Apps → Music → "Cover art from": Apple then MusicBrainz ("both", the default), MusicBrainz then Apple,
    Apple only, MusicBrainz only */
 enum { SRC_BOTH, SRC_MB_APPLE, SRC_APPLE, SRC_MB };
@@ -654,7 +660,14 @@ static void cover_cache_save(void) { /* small file (max 256 lines), oldest first
     rename(tmp, p);
 }
 /* uninstall: forget the list of albums (it says what has been played) */
+static int cover_forgets; /* a lookup on its way when all is forgotten is not saved */
 static void music_forget(void) {
+    cover_forgets++;
+    if (!ms_mu) return;
+    SDL_LockMutex(ms_mu);
+    if (!strncmp(ms.cover, COVER_DIR, strlen(COVER_DIR))) unlink(ms.cover);
+    ms.title[0] = ms.artist[0] = ms.album[0] = ms.sender[0] = ms.cover[0] = 0;
+    SDL_UnlockMutex(ms_mu);
     char p[512];
     cover_cache_path(p, sizeof p);
     unlink(p);
@@ -851,6 +864,7 @@ static double cover_retry_at; /* network error: the same album is looked up agai
 static void cover_done(void *arg) {
     CoverJob *j = arg;
     cover_busy = false;
+    if (j->forgets != cover_forgets) { free(j); return; }
     if (j->neterr) { cover_key[0] = 0; cover_retry_at = app_time() + 30; free(j); return; }
     cover_cache_put(j->key, j->url); /* also remember "nothing found" (in memory), so we do not ask again */
     if (j->url[0]) { cover_set(j->key, j->url); cover_cache_save(); }
@@ -862,6 +876,7 @@ static void cover_check(void) {
     SDL_LockMutex(ms_mu);
     bool want = ms.active && !strcmp(ms.source, "Bluetooth") && ms.artist[0] && (ms.album[0] || ms.title[0]);
     CoverJob j = {0};
+    j.forgets = cover_forgets;
     if (want) {
         snprintf(j.key, sizeof j.key, "%s|%s", ms.artist, ms.album[0] ? ms.album : ms.title);
         snprintf(j.artist, sizeof j.artist, "%s", ms.artist);
