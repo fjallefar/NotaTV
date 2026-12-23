@@ -26,7 +26,8 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`), either o
 1. Raise `VERSION` (e.g. `1.0.2`), write what is new under `## 1.0.2` in [CHANGELOG.md](CHANGELOG.md) (it becomes the release text; start it with the short summary the boxes show, see the top of the file), and push.
 2. Tag it: `git tag v1.0.2 && git push origin v1.0.2`. The tag must match `VERSION`.
 3. The runner publishes `notatv-rpi4.img.xz`, `notatv-rpi4-update.tar.gz` and its `.sha256`, and packs the apps (`scripts/apps-catalog.py`) into the pre-release `apps`, the App Store. Raise an app's `version` in its `manifest.json` when it changes, and write what is new in its `changes` (see [src/apps/README.md](src/apps/README.md)).
-4. Only apps changed? Push a tag `apps-YYYY-MM-DD` instead (`.github/workflows/apps.yml`): no new system version is needed.
+4. The Android app follows by itself: `android.yml` builds it after the release and adds `notatv-remote.apk`. It needs the repository secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASSWORD` (see [android/README.md](android/README.md)); without them there is no APK. For a release that exists already: **Run workflow** under *Android* with its tag.
+5. Only apps changed? Push a tag `apps-YYYY-MM-DD` instead (`.github/workflows/apps.yml`): no new system version is needed.
 
 On the build machine the build folder is kept between releases, so normally only NotaTV's own packages are rebuilt (minutes). Changes to the Makefile, defconfig, packages, kernel fragments, patches, `config.txt`/`cmdline.txt` or the rpi-ffmpeg commit trigger a full build. After a kernel lift, `post-build.sh` removes the old `/lib/modules/<version>` (Buildroot keeps old files in the target folder). The tvshell package is copied from `src/shell` only once, so run `make clean-shell` before a local build that must include shell changes. The Twitch Client ID comes from the repository secret `TWITCH_CLIENT_ID` (likewise `TV2_CLIENT_ID`, `DRTV_CLIENT_ID` and `ELPRISAPI_KEY`; without the last one Electricity price uses Energi Data Service only).
 
@@ -99,9 +100,10 @@ src/shell/                      the user interface (C11 + SDL3)
   assets/        fonts, home screen photos, app icons and language files
 src/apps/                       the apps, one package per folder, downloaded from the App Store into /data/notatv/apps-pkg
 src/moon/                       tvmoon: game streaming client (Moonlight protocol)
+android/                        the Android app: the phone page with a kept key, quick buttons, lock screen (see its README)
 server/stats/                   Cloudflare Worker + D1 for the anonymous usage count and problem reports, with a dashboard (see its README)
 scripts/                        i18n check, UI tests, app catalog, app icons, time zone list
-.github/workflows/              release.yml (v* tags) and apps.yml (apps-* tags)
+.github/workflows/              release.yml (v* tags), android.yml (the APK, after a release) and apps.yml (apps-* tags)
 ```
 
 ## Adding a language

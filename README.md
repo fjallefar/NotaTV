@@ -46,7 +46,7 @@ NotaTV is its own Linux distribution (Buildroot) with its own user interface, wr
 - **Casting**: DLNA, YouTube cast, Jellyfin "Play On", AirPlay screen mirroring
 - **Media player** for USB drives, SMB and NFS shares
 - **HDMI-CEC**: your TV remote controls the box
-- A **phone page** for typing, remote control and setup, connected with a QR code and encrypted
+- A **phone page** for typing, remote control and setup, connected with a QR code and encrypted - also as an [Android app](android/README.md)
 - **English and Danish** user interface, and an on-screen keyboard you scroll through like on Apple TV
 - **Problem reports** from *Settings → System*: you see what is sent, and addresses, codes and logins are removed on the box
 

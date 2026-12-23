@@ -67,18 +67,26 @@ Use *Edit home screen* in the control center to rearrange apps. Press OK to pick
 
 ### Phone page
 
-Scan the QR code under *Settings → Network → Connect a phone* with the phone's camera (or open `http://<box IP>`). The page has three tabs:
-- **Remote:** swipe on the touch area to move (one step per swipe, keep the finger still at the end and it keeps going), tap to select - or *Buttons* for arrows and OK. Back, Home, Menu and Play/pause below. While something plays, a card shows what it is with the position, play/pause and ±10 s (live TV: channel up/down), and volume buttons appear.
+Scan the QR code under *Settings → Network → Connect a phone* with the phone's camera (or open `http://<box IP>`). The page has four tabs:
+- **Remote:** swipe on the touch area to move (one step per swipe, keep the finger still at the end and it keeps going), tap to select - or *Buttons* for arrows and OK. Back, Home, Menu and Play/pause below. While something plays, a card shows what it is with the position, play/pause and ±10 s (live TV: channel up/down), and volume buttons appear. From 1.0.48 the card also has the poster, *Subtitles* and *Audio*, and you can drag on the timeline to jump. Turn the phone on its side to have the touch area and the buttons next to each other.
+- **Apps** (from 1.0.48): the apps on the home screen, in the same order. Tap one to open it on the TV.
 - **Set up:** Live TV (M3U or Xtream Codes), YouTube (subscriptions, account) and network drive. The fields are emptied once they are sent.
-- **More:** turn on, sleep, restart, download logs, and the connection.
+- **More:** turn on, sleep, restart, the sleep timer (from 1.0.48), download logs, and the connection. *This phone* has the swipe sensitivity, the speed when you hold, a place to try them, and the vibration.
 
 **Typing:** when a text field opens on the TV, a text field opens on the phone by itself. What you type shows on the TV as you type; *Done* finishes it, and the field on the phone is emptied.
 
 Keys and text work right away, but a password field on the TV only takes text from a phone that scanned the QR code. **Playlists, logins, network drives, names and YouTube accounts are only saved after you approve them on the TV.**
 
-**Encrypted (from 1.0.25):** the QR code holds a key in the part of the address after `#`, which the browser never sends over the network. The page encrypts everything it sends with it (XSalsa20-Poly1305), so logins, passwords and YouTube cookies cannot be read by others on the network, and the key is also the login - no code to type. A message can only be used once and only within 10 minutes. *New QR code* on the same screen makes a new key; phones with the old one must scan again. The key is kept only in that browser tab.
+**Encrypted (from 1.0.25):** the QR code holds a key in the part of the address after `#`, which the browser never sends over the network. The page encrypts everything it sends with it (XSalsa20-Poly1305), so logins, passwords and YouTube cookies cannot be read by others on the network, and the key is also the login - no code to type. A message can only be used once and only within 10 minutes. *New QR code* on the same screen makes a new key; phones with the old one must scan again. In a browser the key is kept only in that tab.
 
 Without the QR code the page asks for the code (set in the setup guide, *Settings → Network → Phone page code*, 6-8 digits; a shorter code from an old version is replaced, and the TV shows the new one). With the code you can use the remote and type text, but **logins, playlists, network drives and YouTube accounts are only accepted encrypted**. 10 wrong codes in 10 minutes lock the page, and it only accepts POST requests of at most 512 KB.
+
+**Android app:** the same page as an app ([`android/`](android/README.md)). Choose *Scan the QR code* in it once; the key is then kept encrypted on the phone until you choose *Disconnect this phone* or make a new QR code on the TV. The phone page code works too: type it, and the app finds the box on the network by itself (with the same limits as on the page: keys and text only, not encrypted). The app finds the box again when it gets a new address, and the phone's volume keys are the TV's while something plays. It works on the home network only, like the page. Only in the app (*More*):
+- **Keep the screen on** while the remote is open.
+- **Control from the lock screen:** what plays on the TV is in the phone's media controls, with the volume keys. Off by default. It starts when something plays while the app is open, and stops by itself when nothing plays.
+- **Quick buttons** in the phone's quick settings: play/pause and TV on/off.
+- **Several TVs:** *Add a TV*, and change between them by tapping the name at the top.
+- **Share to the TV** (from 1.0.48): choose *Share* in the YouTube app, then NotaTV. Needs YouTube 1.0.16 on the TV.
 
 The web server runs as its own user without access to settings or logins; it only hands requests to a small service that checks them (from 1.0.25). What the page knows about the TV (that a text field is open and its name, what plays) comes back encrypted with the same key, never the text in the field; the box only writes it while a phone page is open and asking, and the page stops asking when it is closed or in the background.
 

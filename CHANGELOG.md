@@ -1,5 +1,36 @@
 # Changelog
 
+## 1.0.48
+
+> **In short:** The phone remote does more, and there is now an Android app for it.
+> - Drag on the timeline, choose subtitles and audio, and see the poster on the phone
+> - New Apps tab: open an app on the TV from the phone
+> - Set how sensitive swiping is, and the sleep timer from the phone
+> - New Android app: scan the QR code once and stay connected
+> - Open the App Store after updating and choose Update all
+
+<!-- tldr:da
+Kort: Fjernbetjeningen på telefonen kan mere, og der er nu en Android-app til den.
+- Træk i tidslinjen, vælg undertekster og lyd, og se plakaten på telefonen
+- Ny fane, Apps: åbn en app på TV'et fra telefonen
+- Vælg, hvor følsomt swipe er, og sæt sluk-timeren fra telefonen
+- Ny Android-app: scan QR-koden én gang, og bliv forbundet
+- Åbn App Store bagefter og vælg Opdatér alle
+-->
+
+- **Phone page, while something plays:** the card has the poster, *Subtitles* and *Audio*, and the timeline can be dragged to jump.
+- **Phone page, Apps:** the apps on the home screen, in the same order. If something plays, it is left the way Home leaves it.
+- **Phone page, More:** the sleep timer, and under *This phone* the swipe sensitivity, the speed when you hold, the vibration and a place
+  to try them. The middle of each slider is how it was before.
+- **Phone page, layout:** the touch area fills the height of the phone, and a phone on its side has the touch area and the buttons next to
+  each other. Three tips are shown the first time.
+- **Android app** (`notatv-remote.apk` on the release when it has been built, or build it from `android/`): the same page, but the phone stays connected and finds
+  the box again when its address changes. It has the phone's volume keys while something plays, quick buttons for play/pause and TV on/off,
+  control from the lock screen (off until you turn it on), and several TVs. Android 8 or newer.
+- **YouTube 1.0.16:** plays a video shared from the Android app. Choose *Share* in the YouTube app on the phone, then NotaTV.
+
+Not tried on a Raspberry Pi or a phone before the release: only the phone page against the TV software on a PC.
+
 ## 1.0.47
 
 > **In short:** Many fixes in the system and the apps: fewer lost sign-ins, and things that carry on after sleep and network trouble.
