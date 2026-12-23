@@ -1,5 +1,59 @@
 # Changelog
 
+## Unreleased
+
+Fixes from a review of the whole system, on the branch `fix/full-review`. **Not built and not tried on a Raspberry Pi yet.**
+Before a release: give this section its version number, raise `version` and write `changes` for every app below that has
+changed (without a new version the App Store does not offer the fix), and try it on a box.
+
+> **In short:** Many fixes in the system and the apps: fewer lost sign-ins, and things that carry on after sleep and network trouble.
+> - AirPlay and Bluetooth music come back after sleep
+> - The sleep timer also counts during films and games
+> - TV 2 Play stays signed in when the network drops
+> - Subtitles work again in films and series on DRTV
+> - Open the App Store after updating and choose Update all
+
+<!-- tldr:da
+Kort: Mange rettelser i systemet og apps: færre tabte logins, og ting kører videre efter dvale og netværksudfald.
+- AirPlay og Bluetooth-musik kommer tilbage efter dvale
+- Sluk-timeren tæller også under film og spil
+- TV 2 Play forbliver logget ind, når netværket falder ud
+- Undertekster virker igen i film og serier på DRTV
+- Åbn App Store bagefter og vælg Opdatér alle
+-->
+
+- **Player:** a slow subtitle server shows a spinner instead of a black screen after the film. Volume works in the player menu.
+  Long titles, track names and messages stay inside the screen.
+- **Home screen and dialogs:** Home closes a question as *No* and then goes home. Long messages get a taller card. Signing out of an
+  app removes its picture from the background and leaves the other apps' hidden titles hidden.
+- **Sleep and the TV:** the sleep timer runs during films and games too. *Switch the TV to the box* turned off is now also respected when the box
+  starts and wakes. AirPlay and Bluetooth are started again after sleep.
+- **Phone page:** the QR code in the YouTube app opens its account form directly. A password field on the TV only takes text from a phone that
+  scanned the QR code. Phone page codes from before they had 6 digits are replaced.
+- **Security:** a sign-in is no longer sent along when a server redirects to another one. The Wi-Fi password is no longer visible in the
+  list of processes. Network drive addresses are shown without their login. Problem reports hide more kinds of keys.
+- **Network drives:** a changed address or login takes effect without a restart.
+- **Updates:** *Undo last update* also finds the right version after an earlier undo, and overclocking and an update can no longer
+  change the boot files at the same time.
+- **Factory reset:** nothing can write old settings or pairings back while it runs.
+- **Game streaming (tvmoon):** falls back to 1080p60 when the TV only takes 4K60 in a format games cannot use. Keys held on a keyboard that is
+  unplugged are let go. Sound that has fallen behind catches up. The app shows why a stream failed.
+- **TV 2 Play:** a network failure no longer signs you out, and Back returns to the same card.
+- **DRTV:** subtitles in films and series could not be read by the player. The guide shows what is on just after midnight UTC, *Try again*
+  loads the same page, and watching a channel no longer moves the focus on the front page.
+- **Cameras:** one slow Synology no longer holds up the others, pictures from Home Assistant come back after it has been away, and
+  *Disconnect Synology* is in the Add menu.
+- **Live TV:** switching between accounts keeps each one's favorites, recent channels and reminders apart, and a change made on the phone page is followed.
+- **Plex, Jellyfin, Seerr, Radio:** a server that does not answer gives a message and *Try again*, and no longer looks like an empty list.
+- **Peezy:** positions reach the server in order, the lists are fetched again after playback, and removing a server clears its titles.
+- **YouTube:** *Remove account* on the last account also deletes its subscriptions and history. Casting stops accepting phones after signing out.
+- **Also fixed:** Channels, Electricity price, Flimmer, Home Assistant, Immich, Media, Music, Retro games, Tesla, Twitch and Weather.
+
+Known and not fixed yet: DRTV can freeze briefly when signing out during a slow request, Back to its front page can land one
+row off when signed in, *Play* does not always choose the episode you saw last, and the next episode can go wrong if the list changes during
+playback. Live channels in TV 2 Play are still not supported. An A/B update does not keep a copy of the firmware files both
+systems share (`start4.elf`, `fixup4.dat`), so *Undo last update* does not bring those back.
+
 ## 1.0.46
 
 > **In short:** More apps show their own content on the home screen, and it asks less of the box.

@@ -171,6 +171,11 @@ ui_focus_over(x2, y2, w2, h2, 14, f);
   many pixels are painted. `backdrop_draw` takes your own paint function. Call `backdrop_free` when the page closes. Inline.
 - `player_set_again(id, again, offset)` (NotaTV 1.0.46+) right before `player_run`: Home during the film keeps it on the
   home screen, and `again(pos)` plays it from there. Keep your own copy of the item, and check that the function is there.
+- `img_drop(url)` (after 1.0.46): a picture that is not shown again, e.g. a camera's last still. It does not push others out of the
+  cache. Check that it is there.
+- `phone_page_url(out, n, part)` (after 1.0.46): the phone page's address with its key, for a QR code. `part` opens a form (`"youtube"`).
+  Without the key a phone cannot send logins. Check that it is there.
+- `num_text(s)`: a number for the screen with the language's decimal mark (`2,30`). Never for a server or a file. Inline.
 - The side menu (`side_*`) and dialogs (`confirm_open`, `choice_open` ...) already have the look.
 - The app's picture is `src/shell/assets/home/thumb-<id>.jpg`, with the photo `bg-<id>.jpg` behind the app. They are the same
   everywhere: home screen, App Store, setup guide and the app's own pages. An app without them gets the coast picture.
@@ -184,6 +189,13 @@ ui_focus_over(x2, y2, w2, h2, 14, f);
 
 ## Rules
 
+- `player_run`, `app_wait_frame` and the dialogs keep running finished jobs, so your lists can change or be freed meanwhile.
+  Give them copies, never a pointer into a row.
+- An answer from a job finds its screen by a number of its own (a generation or id), never by address: a closed page's address may
+  be used again. Raise the number at sign-out, so late answers are dropped.
+- Never hold a lock during a network call if the UI thread takes it too: the picture freezes until the server answers.
+- mpv runs as the user `media` and cannot read what `tvshell` writes. Name subtitle files `/tmp/notatv-sub-*.srt` (WebVTT inside is
+  fine) and call `media_share_tmp()` before `sub-add`. Files with that name are also deleted at sign-out.
 - Bump `NOTA_API` in `tv.h` whenever something an app uses changes: a struct, a function signature or an enum.
   Packages for the old version are then skipped instead of crashing.
 - A new function can be added to `tv.h` without bumping `NOTA_API`: mark it `NOTA_NEW` (a weak symbol). An app

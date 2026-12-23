@@ -59,7 +59,7 @@ Press OK to open the app. On the *Continue* button, OK starts the title, and ←
 
 Use *Edit home screen* in the control center to rearrange apps. Press OK to pick up the highlighted app, move it with the arrows and press OK to put it down. Back exits editing.
 
-**Control center:** ← from the list of apps (↑ at the top of the grid), 🔴 Red on the home screen or the Power key. It shows the time, the box's name and address, a **sleep timer** (OK steps through off, 15, 30, 60, 90 and 120 minutes; a message one minute before, then the box goes to sleep), shortcuts to Bluetooth, Picture, Network, *Edit home screen* and All settings, and Sleep, Restart and Power off.
+**Control center:** ← from the list of apps (↑ at the top of the grid), 🔴 Red on the home screen or the Power key. It shows the time, the box's name and address, a **sleep timer** (OK steps through off, 15, 30, 60, 90 and 120 minutes; a message one minute before, then the box goes to sleep, also during a film or a game), shortcuts to Bluetooth, Picture, Network, *Edit home screen* and All settings, and Sleep, Restart and Power off.
 
 **Sleep** (from 1.0.26): the Raspberry Pi cannot suspend, so sleep stops what is playing and turns the TV off over HDMI-CEC; the box itself stays on. A key on the remote, *Turn on* on the phone page or switching the TV to the box's input wakes it again. Turning the TV off with its own remote puts the box to sleep (*Settings → Remotes and devices → Sleep when the TV turns off*), and *Automatic sleep* (*Settings → System*) does it after a few hours without a key press.
 
@@ -74,11 +74,11 @@ Scan the QR code under *Settings → Network → Connect a phone* with the phone
 
 **Typing:** when a text field opens on the TV, a text field opens on the phone by itself. What you type shows on the TV as you type; *Done* finishes it, and the field on the phone is emptied.
 
-Keys and text work right away. **Playlists, logins, network drives, names and YouTube accounts are only saved after you approve them on the TV.**
+Keys and text work right away, but a password field on the TV only takes text from a phone that scanned the QR code. **Playlists, logins, network drives, names and YouTube accounts are only saved after you approve them on the TV.**
 
 **Encrypted (from 1.0.25):** the QR code holds a key in the part of the address after `#`, which the browser never sends over the network. The page encrypts everything it sends with it (XSalsa20-Poly1305), so logins, passwords and YouTube cookies cannot be read by others on the network, and the key is also the login - no code to type. A message can only be used once and only within 10 minutes. *New QR code* on the same screen makes a new key; phones with the old one must scan again. The key is kept only in that browser tab.
 
-Without the QR code the page asks for the code (set in the setup guide, *Settings → Network → Phone page code*, 6-8 digits). With the code you can use the remote and type text, but **logins, playlists, network drives and YouTube accounts are only accepted encrypted**. 10 wrong codes in 10 minutes lock the page, and it only accepts POST requests of at most 512 KB.
+Without the QR code the page asks for the code (set in the setup guide, *Settings → Network → Phone page code*, 6-8 digits; a shorter code from an old version is replaced, and the TV shows the new one). With the code you can use the remote and type text, but **logins, playlists, network drives and YouTube accounts are only accepted encrypted**. 10 wrong codes in 10 minutes lock the page, and it only accepts POST requests of at most 512 KB.
 
 The web server runs as its own user without access to settings or logins; it only hands requests to a small service that checks them (from 1.0.25). What the page knows about the TV (that a text field is open and its name, what plays) comes back encrypted with the same key, never the text in the field; the box only writes it while a phone page is open and asking, and the page stops asking when it is closed or in the background.
 
@@ -102,7 +102,7 @@ Server address, username and password. Libraries, a series page with seasons and
 
 ### YouTube
 
-yt-dlp with Node.js and mpv. Videos are resolved while they are in focus, so playback starts almost at once. Up to 1080p on a Raspberry Pi (1440p and 4K are greyed out: YouTube only has them as VP9/AV1). Optional account via cookies from the phone page; subscriptions can be imported from Google Takeout.
+yt-dlp with Node.js and mpv. Videos are resolved while they are in focus, so playback starts almost at once. Up to 1080p on a Raspberry Pi (1440p and 4K are greyed out: YouTube only has them as VP9/AV1). Optional account via cookies from the phone page (the QR code in the app opens the right form); subscriptions can be imported from Google Takeout. Removing the last account also deletes the subscriptions and history on the box.
 
 ### Twitch
 
