@@ -264,8 +264,8 @@ static void tr_work(void *arg) {
 }
 static void tr_done(void *arg) {
     TrJob *j = arg;
-    tr_fetching = false;
-    if (j->gen == tr_gen) {
+    if (j->gen == tr_gen) { /* (an older one: a new one may be on its way) */
+        tr_fetching = false;
         snprintf(tr_key, sizeof tr_key, "%s", j->gln);
         if (j->ok) {
             free(TR);
@@ -468,8 +468,8 @@ static void api_crosscheck(const ApiJob *j) {
 }
 static void api_done(void *arg) {
     ApiJob *j = arg;
-    api_fetching = false;
     if (j->gen == api_gen) {
+        api_fetching = false;
         if (j->slug_known) {
             snprintf(api_slug, sizeof api_slug, "%s", j->slug);
             snprintf(api_slug_gln, sizeof api_slug_gln, "%s", j->gln);
@@ -597,8 +597,8 @@ static time_t next_refresh(time_t now) {
 
 static void fetch_done(void *arg) {
     Job *j = arg;
-    fetching = false;
     if (j->gen == el_gen) {
+        fetching = false;
         if (j->out.ok) {
             spot_failed = false;
             P = j->out;
@@ -626,9 +626,19 @@ static void el_fetch(void) {
     fetching = true;
     job_submit(fetch_work, fetch_done, j);
 }
+/* another price area: the old area's prices are not shown under the new name */
+static void area_moved(void) {
+    api_reset();
+    spot_failed = false;
+    el_gen++;
+    fetching = false;
+    memset(&P, 0, sizeof P);
+    next_fetch = 0;
+}
 static void el_tick(void) {
     time_t now = time(NULL);
     if (now < 1600000000) return; /* the clock is not set yet */
+    if (P.ok && strcmp(P.area, area())) area_moved(); /* the town in Weather is on the other side of the Great Belt now */
     if (now >= next_fetch && !fetching) el_fetch();
     else if (!fetching && !tr_fetching) {
         tr_tick(); /* not at the same moment as the spot prices (rate limit) */
@@ -637,12 +647,7 @@ static void el_tick(void) {
 }
 static void switch_area(void) {
     cfg_set("el_area", !strcmp(area(), "DK1") ? "DK2" : "DK1");
-    api_reset();
-    spot_failed = false;
-    el_gen++;
-    fetching = false;
-    memset(&P, 0, sizeof P);
-    next_fetch = 0;
+    area_moved();
     el_fetch();
     app_toast("%s", area_name(area()));
 }
@@ -690,7 +695,7 @@ static int cheapest_run(int len, float *avg) {
 }
 static void fmt_kr(float kr, char *b, size_t n) { /* "1,92" (Danish) or "1.92" */
     snprintf(b, n, "%.2f", kr);
-    if (!strncmp(cfg_get("lang", "en"), "da", 2)) for (char *p = b; *p; p++) if (*p == '.') *p = ',';
+    num_text(b);
 }
 static void fmt_hour(time_t t, char *b, size_t n) {
     struct tm x;
@@ -851,7 +856,7 @@ static void chip_open(int c) {
 }
 static void el_enter(Screen *s) {
     (void)s;
-    if (P.ok && strcmp(P.area, area())) { next_fetch = 0; el_tick(); } /* opening the app does not fetch: see next_refresh */
+    el_tick(); /* opening the app does not fetch by itself: see next_refresh */
     /* the first time: ask the one thing that cannot be guessed (the area is guessed from the Weather town) */
     if (draw_chips && !cfg_int("el_asked", 0)) {
         cfg_set_int("el_asked", 1);
