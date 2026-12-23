@@ -1,0 +1,62 @@
+# The Android app (android/): builds and signs the APK and puts it on the release as notatv-remote.apk. Runs after
+# release.yml, or by hand for an existing release (Actions > Android > Run workflow).
+# Needs two repository secrets: ANDROID_KEYSTORE_B64 (base64 of the .jks file) and ANDROID_KEYSTORE_PASSWORD. Without
+# them nothing is built, and the release stays as it is. The key must always be the same one: an APK signed with
+# another key cannot update an installed app.
+name: Android
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: "The release the APK belongs to"
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "The release the APK belongs to (it must exist), e.g. v1.0.48"
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+      PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - name: Is there a signing key?
+        id: key
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ]; then echo "found=1" >> "$GITHUB_OUTPUT"
+          else echo "::warning::ANDROID_KEYSTORE_B64 and ANDROID_KEYSTORE_PASSWORD are not set - no APK on this release"; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.found
+        with:
+          ref: ${{ inputs.tag }}
+      - name: Build, check and sign
+        if: steps.key.outputs.found
+        working-directory: android
+        run: |
+          set -e
+          export JAVA_HOME="$JAVA_HOME_21_X64"
+          umask 077
+          printf '%s' "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          printf 'storeFile=%s\nstorePassword=%s\nkeyAlias=notatv\nkeyPassword=%s\n' \
+            "$RUNNER_TEMP/release.jks" "$PASSWORD" "$PASSWORD" > "$RUNNER_TEMP/keystore.properties"
+          NOTATV_KEYSTORE_PROPERTIES="$RUNNER_TEMP/keystore.properties" ./gradlew testDebugUnitTest assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/notatv-remote.apk"
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.jks" "$RUNNER_TEMP/keystore.properties"
+      - name: Put it on the release
+        if: steps.key.outputs.found
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$TAG" "$RUNNER_TEMP/notatv-remote.apk" --clobber --repo "$GITHUB_REPOSITORY"

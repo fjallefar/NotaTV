@@ -283,3 +283,11 @@ jobs:
                        data=f.read(), ctype="application/octet-stream")
               print("app store:", n)
           EOF
+
+  # the Android app, once the release is there. It has its own signing key (see android.yml) and never holds up the box's files
+  android:
+    needs: build
+    uses: ./.github/workflows/android.yml
+    with:
+      tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    secrets: inherit

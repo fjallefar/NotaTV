@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_prompt">På TV\'et: Indstillinger → Netværk → Forbind en telefon</string>
+    <string name="not_nota">Det er ikke QR-koden fra NotaTV</string>
+    <string name="saved">Gemt</string>
+    <string name="not_saved">Filen kunne ikke gemmes</string>
+    <string name="no_contact">Ingen forbindelse til TV\'et</string>
+    <string name="not_set_up">Åbn NotaTV, og scan QR-koden først</string>
+    <string name="nothing_plays">Intet afspilles</string>
+    <string name="on">Til</string>
+    <string name="off">Fra</string>
+    <string name="only_youtube">Kun YouTube-links kan afspilles på TV\'et</string>
+    <string name="update_tv">Opdater NotaTV på TV\'et først</string>
+    <string name="no_youtube">Installer YouTube fra App Store på TV\'et først</string>
+    <string name="sent">Starter på TV\'et</string>
+    <string name="share">Afspil på TV\'et</string>
+    <string name="channel">Afspilles på TV\'et</string>
+    <string name="play_pause">Afspil/pause</string>
+    <string name="tile_power">TV til/fra</string>
+    <string name="back10">10 sek. tilbage</string>
+    <string name="forward10">10 sek. frem</string>
+</resources>

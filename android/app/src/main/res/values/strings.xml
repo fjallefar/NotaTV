@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="scan_prompt">On the TV: Settings → Network → Connect a phone</string>
+    <string name="not_nota">That is not the QR code from NotaTV</string>
+    <string name="saved">Saved</string>
+    <string name="not_saved">Could not save the file</string>
+    <string name="no_contact">No connection to the TV</string>
+    <string name="not_set_up">Open NotaTV and scan the QR code first</string>
+    <string name="nothing_plays">Nothing is playing</string>
+    <string name="on">On</string>
+    <string name="off">Off</string>
+    <string name="only_youtube">Only YouTube links can be played on the TV</string>
+    <string name="update_tv">Update NotaTV on the TV first</string>
+    <string name="no_youtube">Install YouTube from the App Store on the TV first</string>
+    <string name="sent">Starting on the TV</string>
+    <string name="share">Play on the TV</string>
+    <string name="channel">Playing on the TV</string>
+    <string name="play_pause">Play/pause</string>
+    <string name="tile_power">TV on/off</string>
+    <string name="back10">Back 10 s</string>
+    <string name="forward10">Forward 10 s</string>
+</resources>
