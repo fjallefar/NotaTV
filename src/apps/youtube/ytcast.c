@@ -31,10 +31,12 @@ typedef struct { int cmd; double arg; } YCmd;
 typedef struct { char sc[32]; char k[10][24]; char v[10][256]; int n; } YMsg;
 
 static SDL_Mutex *mu;
+static SDL_Mutex *screen_mu; /* one screen id is fetched at a time (worker threads only) */
 static SDL_Condition *out_cv;
 static SDL_AtomicInt enabled;
 static bool started;
-static char name[128], screen_id[64], device_id[64], udn[64];
+static char name[128], screen_id[96], device_id[64], udn[64];
+static char screen_secret[256]; /* comes with the screen id; YouTube refuses a screen without it (403) */
 static struct {
     char token[512];          /* lounge-token */
     double token_exp;         /* epoch seconds */
@@ -156,17 +158,28 @@ static long post(const char *url, const char *body, Buf *out) {
 static char *enc(const char *s) { return url_encode(s ? s : ""); }
 
 static bool ensure_screen(void) {
-    if (screen_id[0]) return true;
-    Buf b;
-    long st = post(LOUNGE "/pairing/generate_screen_id", NULL, &b);
-    bool ok = st == 200 && b.d && strlen(b.d) > 10 && strlen(b.d) < sizeof screen_id;
-    if (ok) {
-        SDL_LockMutex(mu);
-        snprintf(screen_id, sizeof screen_id, "%s", b.d);
-        str_trim(screen_id);
-        SDL_UnlockMutex(mu);
+    SDL_LockMutex(screen_mu);
+    SDL_LockMutex(mu);
+    bool ok = screen_id[0] && screen_secret[0];
+    SDL_UnlockMutex(mu);
+    if (!ok) {
+        Buf b;
+        long st = post(LOUNGE "/pairing/generate_screen_id?enable_screen_id_secret_generation=true", NULL, &b);
+        cJSON *j = st == 200 && b.d ? cJSON_Parse(b.d) : NULL;
+        cJSON *id = cJSON_GetObjectItem(j, "screenId"), *sec = cJSON_GetObjectItem(j, "screenIdSecret");
+        ok = cJSON_IsString(id) && cJSON_IsString(sec) && id->valuestring[0] && sec->valuestring[0] &&
+             strlen(id->valuestring) < sizeof screen_id && strlen(sec->valuestring) < sizeof screen_secret;
+        if (ok) {
+            SDL_LockMutex(mu);
+            snprintf(screen_id, sizeof screen_id, "%s", id->valuestring);
+            snprintf(screen_secret, sizeof screen_secret, "%s", sec->valuestring);
+            Y.token_exp = 0; /* a token belongs to its screen id */
+            SDL_UnlockMutex(mu);
+        } else SDL_Log("ytcast: intet skærm-id fra YouTube (%ld)", st);
+        cJSON_Delete(j);
+        free(b.d);
     }
-    free(b.d);
+    SDL_UnlockMutex(screen_mu);
     return ok;
 }
 
@@ -193,13 +206,14 @@ static bool refresh_token(void) {
 
 /* shared query for bind calls (mu locked) */
 static char *bind_query(const char *extra) {
-    char *n = enc(name), *tok = enc(Y.token);
+    char *n = enc(name), *tok = enc(Y.token), *sec = enc(screen_secret);
     char *dev = enc("{\"brand\":\"NotaTV\",\"model\":\"NotaTV\",\"year\":0,\"os\":\"Linux\",\"osVersion\":\"\",\"chipset\":\"\","
                     "\"clientName\":\"TVHTML5\",\"dialAdditionalDataSupportLevel\":\"full\",\"mdxDialServerType\":\"MDX_DIAL_SERVER_TYPE_IN_APP\"}");
     char *q = str_printf("%s/bc/bind?device=LOUNGE_SCREEN&theme=cl&capabilities=dsp%%2Cmic%%2Cdpa&mdxVersion=2&loungeIdToken=%s"
-                         "&name=%s&app=" APP_NAME "&id=%s&deviceInfo=%s&VER=8&v=2&zx=notatv%ld&t=1%s",
-                         LOUNGE, tok, n, device_id, dev, (long)SDL_GetTicks(), extra);
-    free(n); free(tok); free(dev);
+                         "&name=%s&app=" APP_NAME "&id=%s&deviceInfo=%s&VER=8&v=2&zx=notatv%ld&t=1"
+                         "&screenIdSecret=%s&enforce_screen_id_secret_validation=true%s",
+                         LOUNGE, tok, n, device_id, dev, (long)SDL_GetTicks(), sec, extra);
+    free(n); free(tok); free(dev); free(sec);
     return q;
 }
 
@@ -538,10 +552,11 @@ static void reply(int fd, const char *status, const char *ctype, const char *ext
 
 static void register_pairing(const char *code) {
     SDL_LockMutex(mu);
-    char *n = enc(name), *sc = enc(screen_id), *c = enc(code);
-    char *body = str_printf("access_type=permanent&app=" APP_NAME "&pairing_code=%s&screen_id=%s&screen_name=%s&device_id=%s", c, sc, n, device_id);
+    char *n = enc(name), *sc = enc(screen_id), *c = enc(code), *sec = enc(screen_secret);
+    char *body = str_printf("access_type=permanent&app=" APP_NAME "&pairing_code=%s&screen_id=%s&screen_name=%s&device_id=%s"
+                            "&screenId=%s&screenIdSecret=%s&enforce_screen_id_secret_validation=true", c, sc, n, device_id, sc, sec);
     SDL_UnlockMutex(mu);
-    free(n); free(sc); free(c);
+    free(n); free(sc); free(c); free(sec);
     Buf b;
     long st = post(LOUNGE "/pairing/register_pairing_code", body, &b);
     SDL_Log("ytcast: DIAL-parring %s (%ld)", st == 200 ? "ok" : "fejlede", st);
@@ -747,10 +762,11 @@ char *ytcast_pairing_code(void) { /* blocking (background job); malloc'ed "123 4
     SDL_UnlockMutex(mu);
     if (old && !refresh_token()) return NULL;
     SDL_LockMutex(mu);
-    char *n = enc(name), *sc = enc(screen_id), *tok = enc(Y.token);
-    char *body = str_printf("access_type=permanent&app=" APP_NAME "&lounge_token=%s&screen_id=%s&screen_name=%s&device_id=%s", tok, sc, n, device_id);
+    char *n = enc(name), *sc = enc(screen_id), *tok = enc(Y.token), *sec = enc(screen_secret);
+    char *body = str_printf("access_type=permanent&app=" APP_NAME "&lounge_token=%s&screen_id=%s&screen_name=%s&device_id=%s"
+                            "&screenId=%s&screenIdSecret=%s&enforce_screen_id_secret_validation=true", tok, sc, n, device_id, sc, sec);
     SDL_UnlockMutex(mu);
-    free(n); free(sc); free(tok);
+    free(n); free(sc); free(tok); free(sec);
     Buf b;
     long st = post(LOUNGE "/pairing/get_pairing_code?ctx=pair", body, &b);
     free(body);
@@ -771,13 +787,14 @@ void ytcast_apply(void) { SDL_SetAtomicInt(&enabled, cfg_int("ytcast_enabled", 1
 /* sign out: no cast device is approved any more, and the box gets a new number, so phones linked to it are not either */
 void ytcast_forget(void) {
     cfg_set("yt_screen_id", "");
+    cfg_set("yt_screen_secret", "");
     if (!mu) return;
     SDL_LockMutex(mu);
     Y.napproved = 0;
     Y.ndenied = 0;
     Y.ask = false;
     Y.asked_t = 0;
-    screen_id[0] = 0;
+    screen_id[0] = screen_secret[0] = 0;
     explicit_bzero(Y.token, sizeof Y.token);
     Y.token_exp = 0;
     Y.connected = Y.want_play = false;
@@ -811,15 +828,27 @@ static void cast_allow_cb(void *ud, bool yes) {
     free(ip);
 }
 
+/* another player is playing: a cast video is waiting to start (not our own cast, which handles it itself) */
+static bool ytcast_waiting(void) {
+    if (!mu) return false;
+    SDL_LockMutex(mu);
+    bool wait = Y.want_play && !Y.playing_now;
+    SDL_UnlockMutex(mu);
+    return wait;
+}
+
 void ytcast_tick(void) {
     if (!started) {
         started = true;
         mu = SDL_CreateMutex();
+        screen_mu = SDL_CreateMutex();
         out_cv = SDL_CreateCondition();
         if (!*cfg_get("yt_device_id", "")) { char id[48]; new_id(id, sizeof id); cfg_set("yt_device_id", id); }
         snprintf(device_id, sizeof device_id, "%s", cfg_get("yt_device_id", ""));
         snprintf(udn, sizeof udn, "uuid:%s", device_id);
-        snprintf(screen_id, sizeof screen_id, "%s", cfg_get("yt_screen_id", ""));
+        snprintf(screen_secret, sizeof screen_secret, "%s", cfg_get("yt_screen_secret", ""));
+        /* an id from before 1.0.17 has no secret and cannot be used any more: a new one is fetched */
+        if (screen_secret[0]) snprintf(screen_id, sizeof screen_id, "%s", cfg_get("yt_screen_id", ""));
         snprintf(name, sizeof name, "%s", cfg_get("device_name", "NotaTV"));
         ytcast_apply();
         const char *nm[] = {"ytcast-lounge", "ytcast-out", "ytcast-ssdp", "ytcast-dial"};
@@ -828,6 +857,7 @@ void ytcast_tick(void) {
             SDL_Thread *t = SDL_CreateThread(fn[i], nm[i], NULL);
             if (t) SDL_DetachThread(t);
         }
+        if (cast_set_waiting) cast_set_waiting("youtube", ytcast_waiting);
         return;
     }
     SDL_LockMutex(mu);
@@ -838,7 +868,10 @@ void ytcast_tick(void) {
         Y.ask = false;
         Y.asked_t = app_time(); /* pending until answered or 60 s pass */
     }
-    if (screen_id[0] && strcmp(screen_id, cfg_get("yt_screen_id", ""))) cfg_set("yt_screen_id", screen_id); /* fixed screen id: phones remember the box */
+    if (screen_id[0] && strcmp(screen_id, cfg_get("yt_screen_id", ""))) { /* fixed screen id: phones remember the box */
+        cfg_set("yt_screen_id", screen_id);
+        cfg_set("yt_screen_secret", screen_secret);
+    }
     const char *nm = cfg_get("device_name", "NotaTV");
     if (strcmp(nm, name)) { snprintf(name, sizeof name, "%s", nm); Y.rebind = true; }
     static bool was_connected;

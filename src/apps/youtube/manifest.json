@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,9 +11,9 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "Videos shared from the NotaTV app on the phone",
+    "summary": "Casting from the YouTube app works again",
     "points": [
-      "Share a YouTube link from an Android phone to NotaTV, and it plays on the TV"
+      "YouTube changed how TVs sign in for casting in December, which stopped it. Phones linked with a TV code must be linked once more"
     ]
   }
 }
