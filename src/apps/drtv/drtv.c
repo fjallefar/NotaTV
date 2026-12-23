@@ -735,7 +735,11 @@ static void page_done(void *ud, cJSON *json, long status) {
     page_entries(v, json);
     if (v->view == V_HOME && !signed_in()) continue_row(v);
     if (!v->nrows) snprintf(v->msg, sizeof v->msg, "%s", T("Nothing here right now"));
-    if (v->want_row >= 0 && v->want_row < v->nrows) { v->row = v->want_row; v->col = v->want_col; }
+    if (v->want_row >= 0 && v->want_row < v->nrows) {
+        v->row = v->want_row;
+        int n = v->rows[v->row].n; /* 0 = its items are still to be fetched (lazy_done clamps) */
+        v->col = n && v->want_col >= n ? n - 1 : v->want_col;
+    }
     v->want_row = -1;
 }
 
@@ -851,16 +855,15 @@ static void live_done(void *ud, cJSON *json, long status) {
     v->col = keep_col < r->n ? keep_col : 0;
 }
 static void load_live(Dr *v) {
-    time_t now = time(NULL);
+    /* from an hour back, so the programme that started before this hour is there too (also just after midnight) */
+    time_t from = time(NULL) - 3600;
     struct tm g;
-    gmtime_r(&now, &g);
+    gmtime_r(&from, &g);
     char date[16];
     strftime(date, sizeof date, "%Y-%m-%d", &g);
     char ch[200] = "";
     for (int c = 0; c < N_CHANNELS; c++) { size_t l = strlen(ch); snprintf(ch + l, sizeof ch - l, "&channels=%s", CHANNELS[c].id); }
-    /* from an hour back, so the programme that started before this hour is there too */
-    int hour = g.tm_hour > 0 ? g.tm_hour - 1 : 0;
-    dr_get(str_printf(DR_API "/schedules?date=%s&hour=%d&duration=7%s", date, hour, ch), 0, live_done, v);
+    dr_get(str_printf(DR_API "/schedules?date=%s&hour=%d&duration=7%s", date, g.tm_hour, ch), 0, live_done, v);
 }
 
 /* detail page of a series (season), film or episode */
@@ -950,7 +953,12 @@ static void detail_done(void *ud, cJSON *json, long status) {
     detail_buttons(v);
     v->d_focus = v->d_nbtn > 0;
     if (!v->d_nbtn && !v->nrows) snprintf(v->msg, sizeof v->msg, "%s", T("This cannot be played right now"));
-    if (v->want_row >= 0 && v->want_row < v->nrows) { v->row = v->want_row; v->col = v->want_col; v->d_focus = false; }
+    if (v->want_row >= 0 && v->want_row < v->nrows) {
+        v->row = v->want_row;
+        int n = v->rows[v->row].n;
+        v->col = n && v->want_col >= n ? n - 1 : v->want_col;
+        v->d_focus = false;
+    }
     v->want_row = -1;
 }
 
@@ -1212,7 +1220,9 @@ static void direct_resolve(VodJob *j) {
 static SDL_AtomicInt sub_gen;   /* increased when a playback ends: an older job writes nothing */
 static SDL_AtomicInt sub_ready; /* bit i = track i of the current generation is written */
 typedef struct { int gen, n; char *pl[MAX_SUBS]; } SubJob;
-static void sub_path(char *out, size_t n, int gen, int i) { snprintf(out, n, "/tmp/notatv-drtv-sub-%d-%d.vtt", gen, i); }
+/* the name matters: mpv runs as the user media and may only read /tmp/notatv-sub-*.srt (media_share_tmp), which sign-out
+   wipes too. The content is WebVTT; mpv goes by the content */
+static void sub_path(char *out, size_t n, int gen, int i) { snprintf(out, n, "/tmp/notatv-sub-drtv-%d-%d.srt", gen, i); }
 static void sub_work(void *arg) {
     SubJob *s = arg;
     for (int i = 0; i < s->n; i++) {
@@ -1316,6 +1326,7 @@ typedef struct {
 static void play_tick(void *ud) {
     PlayCtx *c = ud;
     int ready = SDL_GetAtomicInt(&sub_ready) & ~c->added;
+    if (ready) media_share_tmp();
     for (int i = 0; ready && c->job && i < c->job->nsub; i++) {
         if (!(ready & (1 << i))) continue;
         c->added |= 1 << i;
@@ -1354,7 +1365,16 @@ static const DItem *next_after(Dr *v, const DItem *t) {
 /* Home during playback: the home screen offers to go on with it (player_set_again, NotaTV 1.0.46+) */
 static DItem again_it;
 static bool play_vod(Dr *v, const DItem *t, bool from_start);
-static void dr_again(double pos) { (void)pos; play_vod(NULL, &again_it, false); } /* prog_set has the position */
+static void drtv_row_refresh(void);
+static void dr_again(double pos) { /* prog_set has the position */
+    (void)pos;
+    if (!again_it.id) return; /* signed out since */
+    DItem t;
+    ditem_copy(&t, &again_it); /* playing makes a new again_it */
+    play_vod(NULL, &t, false);
+    ditem_free(&t);
+    drtv_row_refresh();
+}
 
 /* returns true when the video was played to the end */
 static bool play_vod(Dr *v, const DItem *t, bool from_start) {
@@ -1399,7 +1419,7 @@ static bool play_vod(Dr *v, const DItem *t, bool from_start) {
     rq.progress = play_progress;
     rq.skip_info = play_skip_info;
     rq.ud = &pc;
-    if (player_set_again && t != &again_it) { ditem_free(&again_it); ditem_copy(&again_it, t); }
+    if (player_set_again) { ditem_free(&again_it); ditem_copy(&again_it, t); }
     if (player_set_again) player_set_again("drtv", dr_again, 0);
     PlayResult res = player_run(&rq);
     SDL_AddAtomicInt(&sub_gen, 1); /* a subtitle job still running writes nothing now */
@@ -1508,7 +1528,7 @@ static void play_live(Dr *v, int idx) {
     rq.extra = extra;
     player_run(&rq);
     unlink(LIVE_M3U);
-    if (v == live) load_view(v); /* what is on may have changed */
+    if (v == live && v->view == V_LIVE) v->live_loaded = -1000; /* what is on may have changed: dr_update loads it, the focus stays */
 }
 
 /* ---------- login (DR's own login: e-mail + password) ---------- */
@@ -1747,6 +1767,7 @@ static void login_email_done(void *ud, const char *email) {
 }
 static void start_login(Dr *v) { keyboard_open(T("Your DR account's e-mail"), "", false, login_email_done, v); }
 
+static void dev_init(void);
 /* sign out / uninstall: everything about the account and what was watched goes */
 static void drtv_forget(void) {
     dr_signout++;
@@ -1760,12 +1781,14 @@ static void drtv_forget(void) {
     free(p);
     cJSON_Delete(prog);
     prog = NULL;
+    ditem_free(&again_it);
     home_clear();
     unlink(LIVE_M3U);
     if (tok_mu) tokens_clear();
     cfg_set("drtv_user", "");
     cfg_set("drtv_device", ""); /* a new anonymous device next time */
     dev_id[0] = 0;
+    if (live) dev_init(); /* the app is still open: search needs a device for the anonymous token */
     SDL_SetAtomicInt(&login_lost, 0);
     wipe_session_traces();
     if (live) { live->nback = 0; build_side(live); }
@@ -1960,7 +1983,7 @@ static void draw_rows(Dr *v, bool focus_rows) {
         Row *r = &v->rows[i];
         float h = row_h(r);
         if (y + h >= 100 && y <= UI_H) {
-            text_draw(F_BOLD, 32, x0, y, C_TEXT, AL_LEFT, r->title);
+            text_draw_clip(F_BOLD, 32, x0, y, UI_W - x0 - 60, C_TEXT, AL_LEFT, r->title);
             float cw = row_card_w(r) + GAP;
             int vis = (int)((UI_W - x0) / cw);
             if (vis < 1) vis = 1;
@@ -2031,7 +2054,7 @@ static void dr_draw(Screen *s) {
         clip_pop();
     }
     clip_push(SIDE_W, 120, UI_W, UI_H - 190); /* under the top bar, above the key bar */
-    if (v->view != V_DETAIL && v->heading[0]) text_draw(F_TITLE, 44, x0, 130 - v->scroll, C_TEXT, AL_LEFT, v->heading);
+    if (v->view != V_DETAIL && v->heading[0]) text_draw_clip(F_TITLE, 44, x0, 130 - v->scroll, UI_W - x0 - 60, C_TEXT, AL_LEFT, v->heading);
     draw_rows(v, cf && !(v->view == V_DETAIL && v->d_focus));
     clip_pop();
     if (v->loading && !v->nrows && !(v->view == V_DETAIL && v->d_title)) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
@@ -2071,10 +2094,10 @@ static bool dr_input(Screen *s, const InputEvent *ev) {
         if (v->view != V_HOME) { v->side.active = 0; go(v, V_HOME, "/", "", false); return true; }
         return false;
     }
-    /* an empty screen with a message: OK = Try again (loads the side menu's section again) */
+    /* an empty screen with a message: OK = Try again (loads the same page again) */
     if (!v->nrows && !v->d_nbtn && v->msg[0] && !v->loading && (ev->a == A_OK || ev->a == A_LEFT)) {
         if (ev->a == A_LEFT) side_open(&v->side);
-        else if (!ev->repeat) side_activate(v, v->side.active);
+        else if (!ev->repeat) load_view(v);
         return true;
     }
     /* the buttons on the detail page */
