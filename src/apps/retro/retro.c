@@ -43,7 +43,7 @@ typedef struct { char *path, *name; int sys; } Game;
 
 typedef struct {
     Game *g;
-    int n, sel, chip;
+    int n, sel, sys; /* sys: the system shown, -1 = all (the chips depend on which systems have games) */
     bool on_chips, loading;
     int vis[MAXG], nvis;
     float scroll;
@@ -72,7 +72,7 @@ static int sys_of(const char *file) {
     return -1;
 }
 
-typedef struct { Game *g; int n; char data[512]; } Scan;
+typedef struct { Game *g; int n; unsigned gen; char data[512]; } Scan;
 static void scan_dir(Scan *s, const char *dir, int depth) {
     if (depth > 4 || s->n >= MAXG) return;
     DIR *d = opendir(dir);
@@ -115,10 +115,11 @@ static void scan_work(void *arg) {
 }
 static void free_games(Game *g, int n) { for (int i = 0; i < n; i++) { free(g[i].path); free(g[i].name); } free(g); }
 static void rebuild(Retro *v);
+static unsigned scan_gen; /* an older scan (the screen was closed, or Menu pressed again) is dropped */
 static void scan_done(void *arg) {
     Scan *s = arg;
     Retro *v = live;
-    if (v) {
+    if (v && s->gen == scan_gen) {
         free_games(v->g, v->n);
         v->g = s->g; v->n = s->n;
         s->g = NULL; s->n = 0;
@@ -132,6 +133,7 @@ static void scan(Retro *v) {
     Scan *s = xcalloc(1, sizeof *s);
     snprintf(s->data, sizeof s->data, "%s", app_data(&nota_app));
     v->loading = true;
+    s->gen = ++scan_gen;
     job_submit_q(JQ_SLOW, scan_work, scan_done, s);
 }
 
@@ -145,6 +147,10 @@ static int chip_sys(int chip, const Retro *v) { /* chip 0 = All; then the system
     }
     return -1;
 }
+static int sys_chip(const Retro *v) { /* the chip of the system shown; 0 = All */
+    for (int c = 1; v->sys >= 0 && c <= NSYS; c++) if (chip_sys(c, v) == v->sys) return c;
+    return 0;
+}
 static int n_chips(const Retro *v) {
     int k = 1;
     for (int s = 0; s < NSYS; s++) {
@@ -155,7 +161,8 @@ static int n_chips(const Retro *v) {
     return k;
 }
 static void rebuild(Retro *v) {
-    int sy = chip_sys(v->chip, v);
+    if (v->sys >= 0 && !sys_chip(v)) v->sys = -1; /* its last game is gone */
+    int sy = v->sys;
     v->nvis = 0;
     for (int i = 0; i < v->n && v->nvis < MAXG; i++) if (sy < 0 || v->g[i].sys == sy) v->vis[v->nvis++] = i;
     if (v->sel >= v->nvis) v->sel = v->nvis ? v->nvis - 1 : 0;
@@ -232,7 +239,7 @@ static void retro_draw(Screen *s) {
     const char *chips[NSYS + 1];
     chips[0] = T("All");
     for (int c = 1; c < nc; c++) chips[c] = SYS[chip_sys(c, v)].name;
-    draw_chips(96, 128, chips, nc, v->on_chips ? v->chip : -1);
+    draw_chips(96, 128, chips, nc, v->on_chips ? sys_chip(v) : -1);
     if (!v->nvis) {
         if (v->loading) { draw_spinner(UI_W / 2, UI_H / 2, 30, C_TEXT); return; }
         char *msg = str_printf(T("Put your own games on a USB drive or a network drive, or in %s/roms. NES, Game Boy, Game Boy Advance and PlayStation games are found by themselves."),
@@ -273,8 +280,8 @@ static void retro_update(Screen *s, float dt) {
 static bool retro_input(Screen *s, const InputEvent *ev) {
     Retro *v = s->st;
     if (v->on_chips) {
-        int c = v->chip;
-        if (buttons_nav(&c, n_chips(v), ev)) { if (c != v->chip) { v->chip = c; v->sel = 0; rebuild(v); } return true; }
+        int c = sys_chip(v), c0 = c;
+        if (buttons_nav(&c, n_chips(v), ev)) { if (c != c0) { v->sys = chip_sys(c, v); v->sel = 0; rebuild(v); } return true; }
         if (ev->a == A_DOWN) { if (v->nvis) v->on_chips = false; return true; }
         if (ev->a == A_BACK || ev->a == A_LEFT) { app_pop(); return true; }
         return true;
@@ -306,7 +313,7 @@ static Screen *retro_screen(void) {
     if (!draw_chips || !app_run_fullscreen) { app_toast(T("Update NotaTV to use this app")); return NULL; } /* an older NotaTV */
     Screen *s = xcalloc(1, sizeof *s);
     Retro *v = xcalloc(1, sizeof *v);
-    v->on_chips = false;
+    v->sys = -1;
     s->name = "retro";
     s->st = v;
     s->enter = retro_enter;
