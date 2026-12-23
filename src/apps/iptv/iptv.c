@@ -2,6 +2,7 @@
 #include "iptv.h"
 #include "vendor/cJSON.h"
 #include <ctype.h>
+#include <glob.h>
 #include <limits.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -145,9 +146,12 @@ static bool logo_card(void) { return !img_get_logo; }
 typedef struct { char *name, *url, *logo; } Recent;
 static Recent recents[12];
 static int n_recent;
+static bool recents_loaded; /* the home screen asks in every frame: the file is only read when it has changed */
 static HomeItem recent_items[12];
 
 static void recent_load(void) {
+    if (recents_loaded) return;
+    recents_loaded = true;
     for (int i = 0; i < n_recent; i++) { free(recents[i].name); free(recents[i].url); free(recents[i].logo); }
     n_recent = 0;
     char path[512];
@@ -182,6 +186,7 @@ static void recent_add(const Channel *c) {
         w++;
     }
     fclose(f);
+    recents_loaded = false;
     recent_load();
 }
 
@@ -419,11 +424,57 @@ static char *epg_url_cfg(void) {
     return NULL;
 }
 
+/* The files from the provider (playlist, guide) belong to one source. When it changes or is signed out, the numbers below
+   are raised: a job from before may still be downloading, but it can no longer put its file in place (src_mu), and its
+   result is thrown away. */
+static SDL_Mutex *src_mu;
+static int iptv_epoch, guide_epoch; /* the playlist; the guide alone. Written on the main thread with src_mu held */
+static unsigned epg_ver;            /* raised when program data changes (see guide_row) */
+static char *src_url, *src_epg;     /* what is loaded, or being loaded (NULL = nothing yet) */
+static void src_lock(void) { /* main thread first: made before any job starts */
+    if (!src_mu) src_mu = SDL_CreateMutex();
+    SDL_LockMutex(src_mu);
+}
+static bool src_is(const int *now, int epoch) {
+    SDL_LockMutex(src_mu);
+    bool r = *now == epoch;
+    SDL_UnlockMutex(src_mu);
+    return r;
+}
+static void first_line(const char *path, char *out, size_t n) {
+    out[0] = 0;
+    FILE *f = fopen(path, "r");
+    if (!f) return;
+    if (!fgets(out, (int)n, f)) out[0] = 0;
+    fclose(f);
+    str_trim(out);
+}
+/* download url to <data>/<file> and note the address in <data>/<urlfile> - only if the source is still the same when it is
+   done. same: the file that is there came from this address (then only fetched if it changed) */
+static bool src_download(const char *url, const char *file, const char *urlfile, bool same, long timeout, const int *now, int epoch) {
+    char path[512], up[512], tmp[560];
+    snprintf(path, sizeof path, "%s/%s", data_dir(), file);
+    snprintf(up, sizeof up, "%s/%s", data_dir(), urlfile);
+    snprintf(tmp, sizeof tmp, "%s.new%d", path, epoch);
+    unlink(tmp);
+    if (same && link(path, tmp) != 0) { /* no old copy: all of it is fetched */ }
+    bool ok = http_download_ua(url, tmp, timeout, IPTV_UA);
+    SDL_LockMutex(src_mu);
+    ok = ok && *now == epoch && rename(tmp, path) == 0;
+    if (ok) {
+        FILE *f = fopen(up, "w");
+        if (f) { fchmod(fileno(f), 0600); fprintf(f, "%s\n", url); fclose(f); }
+    }
+    SDL_UnlockMutex(src_mu);
+    unlink(tmp); /* also after rename: it does nothing when both names are the same file */
+    return ok;
+}
+
 typedef struct { char *url; bool force; ParseOut out; int epoch; } LoadJob;
-static int iptv_epoch; /* raised when the account is signed out: a playlist that is still loading is thrown away */
 
 static void load_work(void *arg) {
     LoadJob *j = arg;
+    if (!src_is(&iptv_epoch, j->epoch)) return; /* waited in the queue while the source changed */
     char path[512];
     snprintf(path, sizeof path, "%s/iptv.m3u", data_dir());
     struct stat st;
@@ -431,15 +482,12 @@ static void load_work(void *arg) {
     char urlf[512];
     snprintf(urlf, sizeof urlf, "%s/iptv.url", data_dir());
     /* fetch again if the URL changed, forced or older than 12 hours */
-    char old[4096] = "";
-    FILE *uf = fopen(urlf, "r");
-    if (uf) { if (!fgets(old, sizeof old, uf)) old[0] = 0; fclose(uf); str_trim(old); }
+    char old[4096];
+    first_line(urlf, old, sizeof old);
     bool stale = !have || j->force || strcmp(old, j->url) || time(NULL) - st.st_mtime > 12 * 3600;
     if (stale) {
-        if (http_download_ua(j->url, path, 180, IPTV_UA)) {
-            uf = fopen(urlf, "w");
-            if (uf) { fprintf(uf, "%s\n", j->url); fclose(uf); }
-        } else if (!have || strcmp(old, j->url)) {
+        if (!src_download(j->url, "iptv.m3u", "iptv.url", have && !strcmp(old, j->url), 180, &iptv_epoch, j->epoch) &&
+            (!have || strcmp(old, j->url))) {
             snprintf(j->out.err, sizeof j->out.err, T("Could not download the playlist. Check the URL and network."));
             return;
         }
@@ -557,10 +605,19 @@ static void rebuild_vis(void) {
 }
 
 static void iptv_after_load(void);
+static char *m3u_epg; /* the guide the playlist itself points to (url-tvg) */
+static void guide_source(void) { /* where the program data comes from now */
+    free(D.epg_url);
+    char *cfg_epg = epg_url_cfg();
+    D.epg_url = cfg_epg ? cfg_epg : str_dup(m3u_epg);
+    int with_sid = 0;
+    for (int i = 0; i < D.n_ch; i++) with_sid += D.ch[i].sid > 0;
+    D.short_epg = !*cfg_get("iptv_epg", "") && with_sid > D.n_ch / 2;
+    D.sepg_ok = D.sepg_fail = 0;
+}
 static void load_done(void *arg) {
     LoadJob *j = arg;
-    D.loading = false;
-    if (j->epoch != iptv_epoch) { /* signed out meanwhile */
+    if (j->epoch != iptv_epoch) { /* signed out, or another playlist, meanwhile (D.loading is about the new one) */
         free_channels(j->out.ch, j->out.n);
         for (int i = 0; i < j->out.n_groups; i++) free(j->out.groups[i]);
         free(j->out.groups);
@@ -569,6 +626,7 @@ static void load_done(void *arg) {
         free(j);
         return;
     }
+    D.loading = false;
     if (j->out.err[0]) {
         /* nothing readable (or the parse ran out of memory): keep the old list and drop the partial one */
         snprintf(D.status, sizeof D.status, "%s", j->out.err);
@@ -584,19 +642,15 @@ static void load_done(void *arg) {
         D.n_ch = j->out.n;
         D.groups = j->out.groups;
         D.n_groups = j->out.n_groups;
-        free(D.epg_url);
-        char *cfg_epg = epg_url_cfg();
-        D.epg_url = cfg_epg ? cfg_epg : j->out.epg;
-        if (cfg_epg) free(j->out.epg);
+        free(m3u_epg);
+        m3u_epg = j->out.epg;
+        guide_source();
         D.status[0] = 0;
         D.gen++;
+        epg_ver++;
         build_countries();
         rebuild_vis();
         iptv_after_load();
-        int with_sid = 0;
-        for (int i = 0; i < D.n_ch; i++) with_sid += D.ch[i].sid > 0;
-        D.short_epg = !*cfg_get("iptv_epg", "") && with_sid > D.n_ch / 2;
-        D.sepg_ok = D.sepg_fail = 0;
         free(D.gcount);
         D.gcount = xcalloc(D.n_groups + 1, sizeof(int));
         { /* channels per group: one sorted copy of the group names and a binary search per channel */
@@ -629,8 +683,118 @@ static void iptv_load(bool force) {
     LoadJob *j = xcalloc(1, sizeof *j);
     j->url = url;
     j->force = force;
+    src_lock();
     j->epoch = iptv_epoch;
+    SDL_UnlockMutex(src_mu);
+    free(src_url);
+    free(src_epg);
+    src_url = str_dup(url);
+    src_epg = str_dup(cfg_get("iptv_epg", ""));
     job_submit_q(JQ_SLOW, load_work, load_done, j);
+}
+
+static void src_wipe(const char *const *files) {
+    for (int i = 0; files[i]; i++) {
+        char p[512];
+        snprintf(p, sizeof p, "%s/%s", data_dir(), files[i]);
+        wipe_file(p);
+    }
+}
+static double epg_next; /* app_time when the guide is made again */
+static bool epg_again;  /* new channels came while the guide was being made: once more */
+/* another guide: the old one goes, a job that is still working on it is ignored */
+static void guide_reset(void) {
+    static const char *const files[] = {"epg.xml", "epg.url", "epg.cache", NULL};
+    src_lock();
+    guide_epoch++;
+    src_wipe(files);
+    SDL_UnlockMutex(src_mu);
+    D.epg_loading = epg_again = false;
+    D.epg_msg[0] = 0;
+    epg_next = 0;
+}
+/* another playlist (or none): the old one's files and channels go */
+static void source_reset(void) {
+    static const char *const files[] = {"iptv.m3u", "iptv.url", NULL};
+    guide_reset();
+    src_lock();
+    iptv_epoch++;
+    src_wipe(files);
+    SDL_UnlockMutex(src_mu);
+    free(src_url);
+    free(src_epg);
+    src_url = src_epg = NULL;
+    free(m3u_epg);
+    m3u_epg = NULL;
+    free_channels(D.ch, D.n_ch);
+    D.ch = NULL;
+    D.n_ch = 0;
+    for (int i = 0; i < D.n_groups; i++) free(D.groups[i]);
+    free(D.groups);
+    D.groups = NULL;
+    D.n_groups = 0;
+    free(D.epg_url);
+    D.epg_url = NULL;
+    D.loading = false;
+    D.status[0] = 0;
+    D.gen++;
+    epg_ver++;
+    build_countries();
+    rebuild_vis();
+}
+
+/* Favorites, recent channels and reminders hold the provider's stream addresses, so every account has its own: they are
+   put aside when you change account, and are back when you return to it. cfg iptv_files = whose the files in use are */
+static const char *const acc_files[] = {"iptv-fav", "iptv-recent", "iptv-remind", NULL};
+static void acc_key(char *out, size_t n) {
+    const char *sv = cfg_get("xtream_server", ""), *us = cfg_get("xtream_user", "");
+    out[0] = 0;
+    if (*cfg_get("iptv_url", "")) snprintf(out, n, "m3u");
+    else if (*sv && *us) snprintf(out, n, "%016lx", str_hash(us) * 31 + str_hash(sv));
+}
+static void rem_forget(void);
+static void acc_follow(void) {
+    char key[32], old[32];
+    acc_key(key, sizeof key);
+    snprintf(old, sizeof old, "%s", cfg_get("iptv_files", ""));
+    if (!key[0] || !strcmp(key, old)) return;
+    if (old[0] && !strchr(old, '/')) {
+        for (int i = 0; acc_files[i]; i++) {
+            char now[512], away[560];
+            snprintf(now, sizeof now, "%s/%s.txt", data_dir(), acc_files[i]);
+            snprintf(away, sizeof away, "%s/%s.%s", data_dir(), acc_files[i], old);
+            rename(now, away);
+            snprintf(away, sizeof away, "%s/%s.%s", data_dir(), acc_files[i], key);
+            rename(away, now);
+        }
+        rem_forget();
+        recents_loaded = false;
+        favs_load();
+    }
+    cfg_set("iptv_files", key);
+}
+
+static void xacc_load(void);
+/* the settings (here, or from the phone) may name another playlist, account or guide than the one that is loaded */
+static void source_sync(void) {
+    if (*cfg_get("iptv_url", "") && *cfg_get("xtream_user", "")) { /* a playlist link takes over: the account stays in the list */
+        xacc_load();
+        cfg_set("xtream_server", "");
+        cfg_set("xtream_user", "");
+        cfg_set("xtream_pass", "");
+    }
+    acc_follow();
+    char *url = playlist_url();
+    if (!url) { if (src_url || D.n_ch) source_reset(); return; }
+    if (src_url && strcmp(src_url, url)) source_reset();
+    if (!src_url) iptv_load(false);
+    else if (strcmp(src_epg, cfg_get("iptv_epg", ""))) {
+        free(src_epg);
+        src_epg = str_dup(cfg_get("iptv_epg", ""));
+        guide_reset();
+        if (D.n_ch) { guide_source(); epg_start(); }
+    }
+    free(url);
 }
 
 /* ---------- EPG (XMLTV) ---------- */
@@ -646,7 +810,7 @@ static int idmap_cmp(const void *a, const void *b) { return strcmp(((const IdMap
 
 typedef struct {
     char *url;
-    int gen;
+    int gen, epoch;
     Channel *ch; /* copy of pointers to channel ids (read only) */
     int n_ch;
     IdMap *map;
@@ -920,7 +1084,7 @@ static bool epg_cache_load(EpgJob *j, const char *cpath, const struct stat *xs) 
 
 static void epg_cache_save(EpgJob *j, const char *cpath, const struct stat *xs) {
     char tmp[600];
-    snprintf(tmp, sizeof tmp, "%s.part", cpath);
+    snprintf(tmp, sizeof tmp, "%s.part%d", cpath, j->epoch);
     FILE *f = fopen(tmp, "wb");
     if (!f) return;
     EpgCacheHdr h = {EPG_CACHE_MAGIC, (uint32_t)j->n_ch, (int64_t)xs->st_mtime, (int64_t)xs->st_size, j->names_hash};
@@ -938,18 +1102,24 @@ static void epg_cache_save(EpgJob *j, const char *cpath, const struct stat *xs) 
             fwrite(p->title, 1, l16, f);
         }
     }
-    if (fclose(f) == 0) rename(tmp, cpath);
-    else unlink(tmp);
+    bool ok = fclose(f) == 0;
+    SDL_LockMutex(src_mu);
+    if (!ok || guide_epoch != j->epoch || rename(tmp, cpath) != 0) unlink(tmp);
+    SDL_UnlockMutex(src_mu);
 }
 
 static void epg_work(void *arg) {
     EpgJob *j = arg;
-    char path[512], cpath[512];
+    if (!src_is(&guide_epoch, j->epoch)) return;
+    char path[512], cpath[512], up[512], old[4096];
+    snprintf(up, sizeof up, "%s/epg.url", data_dir());
+    first_line(up, old, sizeof old);
+    bool same = !strcmp(old, j->url);
     snprintf(path, sizeof path, "%s/epg.xml", data_dir());
     snprintf(cpath, sizeof cpath, "%s/epg.cache", data_dir());
     struct stat st;
-    if (stat(path, &st) != 0 || time(NULL) - st.st_mtime > EPG_REFRESH) {
-        if (!http_download_ua(j->url, path, 600, IPTV_UA) && stat(path, &st) != 0) return;
+    if (stat(path, &st) != 0 || !same || time(NULL) - st.st_mtime > EPG_REFRESH) {
+        if (!src_download(j->url, "epg.xml", "epg.url", same, 600, &guide_epoch, j->epoch) && ((old[0] && !same) || stat(path, &st) != 0)) return;
     }
     j->downloaded = true;
     if (stat(path, &st) != 0) return;
@@ -1002,12 +1172,15 @@ static void epg_work(void *arg) {
     epg_cache_save(j, cpath, &st);
 }
 
-static double epg_next; /* app_time when the guide is made again */
 static void epg_done(void *arg) {
     EpgJob *j = arg;
-    D.epg_loading = false;
-    epg_next = app_time() + (j->ok ? EPG_REFRESH : 1800);
-    if (!j->downloaded) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: could not be downloaded"));
+    bool mine = j->epoch == guide_epoch; /* otherwise D.epg_* is about a newer guide */
+    if (mine) {
+        D.epg_loading = false;
+        epg_next = app_time() + (j->ok ? EPG_REFRESH : 1800);
+    }
+    if (!mine) {}
+    else if (!j->downloaded) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: could not be downloaded"));
     else if (j->oom) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: out of memory")); /* j->ok stays false: the old guide is kept */
     else if (j->total == 0) snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: no channels matched"));
     else {
@@ -1015,7 +1188,8 @@ static void epg_done(void *arg) {
         for (int i = 0; i < j->n_ch; i++) with += j->n_progs[i] > 0;
         snprintf(D.epg_msg, sizeof D.epg_msg, T("Program guide: %d of %d channels"), with, j->n_ch);
     }
-    if (j->ok && j->gen == D.gen && j->n_ch == D.n_ch) {
+    if (mine && j->ok && j->gen == D.gen && j->n_ch == D.n_ch) {
+        epg_ver++;
         for (int i = 0; i < D.n_ch; i++) {
             for (int k = 0; k < D.ch[i].n_progs; k++) free(D.ch[i].progs[k].title);
             free(D.ch[i].progs);
@@ -1041,6 +1215,7 @@ static void epg_done(void *arg) {
     free(j->cap_progs);
     free(j->url);
     free(j);
+    if (mine && epg_again) { epg_again = false; epg_start(); }
 }
 
 static char **sort_keys; /* for key_idx_cmp (qsort has no context; only used on the main thread) */
@@ -1049,10 +1224,15 @@ static int key_idx_cmp(const void *a, const void *b) { return strcmp(sort_keys[*
 static void epg_start(void) {
     if (D.short_epg) { D.epg_msg[0] = 0; return; } /* fetched per channel, see epg_want */
     if (!D.epg_url || !*D.epg_url) { snprintf(D.epg_msg, sizeof D.epg_msg, T("No program guide - add a program guide link with Menu at the bottom")); return; }
-    if (D.epg_loading || D.n_ch == 0) return;
+    if (D.n_ch == 0) return;
+    if (D.epg_loading) { epg_again = true; return; } /* made for the channels before: again for these */
+    epg_again = false;
     EpgJob *j = xcalloc(1, sizeof *j);
     j->url = xstrdup(D.epg_url);
     j->gen = D.gen;
+    src_lock();
+    j->epoch = guide_epoch;
+    SDL_UnlockMutex(src_mu);
     j->n_ch = D.n_ch;
     j->progs = xcalloc(D.n_ch, sizeof(Prog *));
     j->n_progs = xcalloc(D.n_ch, sizeof(int));
@@ -1170,6 +1350,7 @@ static bool sepg_drain(int watch) {
             free(c->progs);
             c->progs = r->p;
             c->n_progs = r->n;
+            epg_ver++;
             c->epg_busy = false;
             c->epg_t = app_time();
             if (r->ci == watch) hit = true;
@@ -1302,6 +1483,7 @@ static void iptv_enter(Screen *s) {
     v->user_moved = false;
     v->col = 1;
     v->cfg_seen = app_cfg_gen();
+    source_sync();
     if (D.n_ch == 0 || D.status[0]) iptv_load(false);
     clamp_gsel(v);
     build_list(v);
@@ -1327,7 +1509,8 @@ static void iptv_update(Screen *s, float dt) {
     epg_tick();
     if (v->cfg_seen != app_cfg_gen()) { /* new playlist from the phone */
         v->cfg_seen = app_cfg_gen();
-        iptv_load(true);
+        source_sync();
+        if (D.status[0]) iptv_load(true);
     }
     clamp_gsel(v);
     if (v->built_gen != D.gen || v->built_g != v->gsel || (v->gsel <= 1 && v->fav_count != n_favs)) build_list(v);
@@ -1414,6 +1597,50 @@ static bool guide_tile(const Prog *p, time_t a, time_t b, time_t v0, time_t v1,
     if (w > 60 && rem_has(tile_ch, p)) draw_icon(ICON_CLOCK, x + w - 22, y + h - 22, 22, RGB(255, 196, 54));
     return true;
 }
+/* a channel's programs as a row without overlaps (the provider's guide has duplicates and overlaps). Worked out when its
+   program data changes, not in every frame */
+typedef struct { const Channel *c; unsigned ver; GuideProg *run; int n; } GuideRow;
+static const GuideRow *guide_row(int row, int ci) { /* row: where it is in the list */
+    static GuideRow rows[32];
+    const Channel *c = &D.ch[ci];
+    GuideRow *r = &rows[row % 32];
+    if (r->c == c && r->ver == epg_ver) return r;
+    free(r->run);
+    *r = (GuideRow){c, epg_ver, NULL, 0};
+    if (c->n_progs <= 0) return r;
+    GuideProg *gp = xmalloc(sizeof *gp * (size_t)c->n_progs);
+    int ng = 0;
+    for (int k = 0; k < c->n_progs; k++) gp[k] = (GuideProg){c->progs[k].start, c->progs[k].stop, &c->progs[k]};
+    qsort(gp, (size_t)c->n_progs, sizeof *gp, guide_prog_cmp);
+    for (int k = 0; k < c->n_progs; k++) {
+        const Prog *p = gp[k].p;
+        if (p->stop <= p->start) continue;
+        /* a duplicate starts within 2 minutes of a program already kept */
+        if (ng > 0 && p->start - gp[ng - 1].p->start <= 120) continue;
+        gp[ng++] = (GuideProg){p->start, p->stop, p};
+    }
+    time_t *tt = xmalloc(sizeof *tt * (size_t)(2 * ng + 1));
+    int nt = 0, nu = 0;
+    for (int k = 0; k < ng; k++) {
+        tt[nt++] = gp[k].start;
+        tt[nt++] = gp[k].stop;
+    }
+    qsort(tt, (size_t)nt, sizeof *tt, guide_time_cmp);
+    for (int k = 0; k < nt; k++)
+        if (nu == 0 || tt[k] != tt[nu - 1]) tt[nu++] = tt[k];
+    r->run = xmalloc(sizeof *r->run * (size_t)(nu + 1));
+    /* each interval shows the covering program with the latest start; neighbors with the same one are joined */
+    for (int k = 0; k + 1 < nu; k++) {
+        const Prog *best = NULL;
+        for (int j = 0; j < ng && gp[j].start <= tt[k]; j++) if (gp[j].stop >= tt[k + 1]) best = gp[j].p; /* sorted by start */
+        if (!best) continue;
+        if (r->n && r->run[r->n - 1].p == best && r->run[r->n - 1].stop == tt[k]) r->run[r->n - 1].stop = tt[k + 1];
+        else r->run[r->n++] = (GuideProg){tt[k], tt[k + 1], best};
+    }
+    free(tt);
+    free(gp);
+    return r;
+}
 static void draw_guide(Iptv *v, float cx, float cy, float cw, float rh) {
     time_t now = time(NULL), v0 = v->gview, v1 = v0 + GUIDE_SPAN;
     float nw = 250, gx = cx + nw, gw = cw - nw, top = cy + 46;
@@ -1451,57 +1678,11 @@ static void draw_guide(Iptv *v, float cx, float cy, float cw, float rh) {
         snprintf(num, sizeof num, "%d", i + 1);
         text_draw(F_SEMI, 22, cx + 16, y + h / 2 - 14, row ? C_TEXT : C_TEXT3, AL_LEFT, num);
         text_draw_clip(F_SEMI, 24, cx + 58, y + h / 2 - 16, nw - 84, row ? C_TEXT : C_TEXT2, AL_LEFT, DNAME(c));
-        /* programs: build a non-overlapping row (the provider's guide has duplicates and overlaps) */
         const Prog *selp = row ? prog_at(c, v->gtime, 0) : NULL;
         tile_ch = c;
         bool any = false;
-        GuideProg *gp = c->n_progs > 0 ? xmalloc(sizeof *gp * (size_t)c->n_progs) : NULL;
-        time_t *tt = NULL;
-        int ng = 0;
-        if (gp) {
-            for (int k = 0; k < c->n_progs; k++)
-                gp[k] = (GuideProg){c->progs[k].start, c->progs[k].stop, &c->progs[k]};
-            if (c->n_progs > 1) qsort(gp, (size_t)c->n_progs, sizeof *gp, guide_prog_cmp);
-            for (int k = 0; k < c->n_progs; k++) {
-                const Prog *p = gp[k].p;
-                if (p->stop <= p->start) continue;
-                /* a duplicate starts within 2 minutes of a program already kept */
-                if (ng > 0 && p->start - gp[ng - 1].p->start <= 120) continue;
-                gp[ng++] = (GuideProg){p->start, p->stop, p};
-            }
-            if (ng > 0) tt = malloc(sizeof *tt * (size_t)(2 * ng));
-        }
-        if (tt) {
-            int nt = 0;
-            for (int k = 0; k < ng; k++) {
-                tt[nt++] = gp[k].start;
-                tt[nt++] = gp[k].stop;
-            }
-            qsort(tt, (size_t)nt, sizeof *tt, guide_time_cmp);
-            int nu = 0;
-            for (int k = 0; k < nt; k++)
-                if (nu == 0 || tt[k] != tt[nu - 1]) tt[nu++] = tt[k];
-            /* each interval shows the covering program with the latest start */
-            const Prog *runp = NULL;
-            time_t runa = 0, runb = 0;
-            for (int k = 0; k + 1 < nu; k++) {
-                time_t a = tt[k], b = tt[k + 1];
-                const Prog *best = NULL;
-                for (int j = 0; j < ng; j++) {
-                    const Prog *p = gp[j].p;
-                    if (p->start <= a && p->stop >= b && (!best || p->start > best->start)) best = p;
-                }
-                if (best != runp) {
-                    if (runp) any |= guide_tile(runp, runa, runb, v0, v1, gx, y, h, pps, now, runp == selp);
-                    runp = best;
-                    runa = a;
-                }
-                runb = b;
-            }
-            if (runp) any |= guide_tile(runp, runa, runb, v0, v1, gx, y, h, pps, now, runp == selp);
-        }
-        free(tt);
-        free(gp);
+        const GuideRow *gr = guide_row(i, v->list[i]);
+        for (int k = 0; k < gr->n; k++) any |= guide_tile(gr->run[k].p, gr->run[k].start, gr->run[k].stop, v0, v1, gx, y, h, pps, now, gr->run[k].p == selp);
         if (!any) {
             fill_rrect(gx, y, gw - 6, h, 10, RGBA(255, 255, 255, 8));
             if (row) { ui_focus_under(gx, y, gw - 6, h, 10, 1); fill_rrect(gx, y, gw - 6, h, 10, RGB(52, 60, 78)); ui_focus_over(gx, y, gw - 6, h, 10, 1); }
@@ -1882,7 +2063,11 @@ static void play_by_url(const char *url, const char *name, const char *logo) {
 void iptv_play_recent(int idx) {
     recent_load();
     if (idx < 0 || idx >= n_recent) return;
-    play_by_url(recents[idx].url, recents[idx].name, recents[idx].logo);
+    char *url = str_dup(recents[idx].url), *name = str_dup(recents[idx].name), *logo = str_dup(recents[idx].logo); /* the list changes when it plays */
+    play_by_url(url, name, logo);
+    free(url);
+    free(name);
+    free(logo);
 }
 
 /* ---------- reminders: "Remind me" on a coming program (TV guide, or the channel's program schedule) ----------
@@ -1976,6 +2161,8 @@ static void iptv_tick(void) {
     static double next;
     if (app_time() < next) return;
     next = app_time() + 5;
+    static int cfg_seen = -1;
+    if (cfg_seen != cfg_gen()) { acc_follow(); cfg_seen = cfg_gen(); } /* another account from the phone */
     rem_load();
     time_t now = time(NULL);
     for (int i = 0; i < n_rem; i++) {
@@ -2000,9 +2187,11 @@ static void url_entered(void *ud, const char *text) {
     if (!text) return;
     char *t = xstrdup(text);
     str_trim(t);
+    if (!strcmp(t, "http://")) t[0] = 0; /* only what was filled in already */
     cfg_set("iptv_url", t);
     free(t);
-    iptv_load(true);
+    source_sync();
+    if (D.status[0]) iptv_load(true); /* the same link again: another try */
 }
 
 static void epg_entered(void *ud, const char *text) {
@@ -2010,17 +2199,10 @@ static void epg_entered(void *ud, const char *text) {
     if (!text) return;
     char *t = xstrdup(text);
     str_trim(t);
+    if (!strcmp(t, "http://")) t[0] = 0;
     cfg_set("iptv_epg", t);
     free(t);
-    char path[512];
-    snprintf(path, sizeof path, "%s/epg.xml", data_dir());
-    unlink(path);
-    free(D.epg_url);
-    D.epg_url = epg_url_cfg();
-    int with_sid = 0;
-    for (int i = 0; i < D.n_ch; i++) with_sid += D.ch[i].sid > 0;
-    D.short_epg = !*cfg_get("iptv_epg", "") && with_sid > D.n_ch / 2;
-    epg_start();
+    source_sync();
 }
 
 /* ---------- Xtream accounts: the one in use (cfg xtream_*) and the others that have been added ---------- */
@@ -2085,14 +2267,16 @@ static const char *host_of(const char *srv) { const char *h = strstr(srv, "://")
 
 /* use this account: new provider, new channels and program guide */
 static void xacc_activate(const XAcc *a) {
+    /* a guide link of the provider before is not this one's (a link to somewhere else stays) */
+    const char *had = *cfg_get("iptv_url", "") ? cfg_get("iptv_url", "") : cfg_get("xtream_server", ""), *epg = cfg_get("iptv_epg", "");
+    size_t hl = strcspn(host_of(had), ":/");
+    if (hl && strlen(host_of(epg)) > hl && !strncmp(host_of(epg), host_of(had), hl) && strncmp(host_of(a->server), host_of(had), hl)) cfg_set("iptv_epg", "");
     cfg_set("xtream_server", a->server);
     cfg_set("xtream_user", a->user);
     cfg_set("xtream_pass", a->pass);
     cfg_set("iptv_url", "");
-    char path[512];
-    snprintf(path, sizeof path, "%s/epg.xml", data_dir());
-    unlink(path);
-    iptv_load(true);
+    source_sync();
+    if (D.status[0]) iptv_load(true); /* the same account again: another try */
 }
 
 /* what the settings show: the account in use and when the subscription ends (asked from the provider now and then) */
@@ -2167,7 +2351,8 @@ const char *iptv_account_line(void) {
 }
 
 /* verify the login against the provider's API before we save it. The account in use is left alone until it works. */
-typedef struct { char url[700]; long status; char msg[200]; bool ok; XAcc acc; } XtJob;
+typedef struct { char url[700]; long status; char msg[200]; bool ok; XAcc acc; int gen; } XtJob;
+static int xt_gen; /* raised on sign-out: a login still being checked is dropped */
 
 static void xt_check_work(void *arg) {
     XtJob *j = arg;
@@ -2205,6 +2390,7 @@ static void xt_check_work(void *arg) {
 
 static void xt_check_done(void *arg) {
     XtJob *j = arg;
+    if (j->gen != xt_gen) { explicit_bzero(j, sizeof *j); free(j); return; }
     app_toast("%s", j->msg);
     if (j->ok) {
         xacc_load();
@@ -2228,6 +2414,7 @@ static void xt_pass(void *ud, const char *text) {
     if (!u) { free(j); return; }
     snprintf(j->url, sizeof j->url, "%s", u);
     free(u);
+    j->gen = xt_gen;
     app_toast(T("Signing in…"));
     job_submit(xt_check_work, xt_check_done, j);
 }
@@ -2255,7 +2442,7 @@ static void switch_done(void *ud, int idx) {
 }
 void iptv_account_switch(void) {
     xacc_load();
-    if (n_xacc < 2) { app_toast(T("Only one account - add another first")); return; }
+    if (n_xacc < (xacc_active() < 0 ? 1 : 2)) { app_toast(T("Only one account - add another first")); return; }
     static char lbl[MAX_XACC][240];
     const char *items[MAX_XACC];
     for (int i = 0; i < n_xacc; i++) {
@@ -2268,35 +2455,18 @@ void iptv_account_switch(void) {
 /* what Live TV has stored from a provider: the playlist and guide (with the login in the stream addresses),
    favorites and recent channels (full stream addresses) */
 static void iptv_wipe_data(void) {
-    const char *const files[] = {"iptv.m3u", "iptv.url", "epg.xml", "epg.cache", "iptv-fav.txt", "iptv-recent.txt", "iptv-remind.txt", NULL};
+    static const char *const files[] = {"iptv-fav.txt", "iptv-recent.txt", "iptv-remind.txt", NULL};
     rem_forget();
-    for (int i = 0; files[i]; i++) {
-        char p[512];
-        snprintf(p, sizeof p, "%s/%s", data_dir(), files[i]);
-        wipe_file(p);
-    }
+    src_wipe(files);
+    cfg_set("iptv_files", "");
     for (int i = 0; i < n_favs; i++) free(favs[i]);
     free(favs);
     favs = NULL;
     n_favs = 0;
     for (int i = 0; i < n_recent; i++) { free(recents[i].name); free(recents[i].url); free(recents[i].logo); }
     n_recent = 0;
-    /* the channel list in memory */
-    iptv_epoch++;
-    free_channels(D.ch, D.n_ch);
-    D.ch = NULL;
-    D.n_ch = 0;
-    for (int i = 0; i < D.n_groups; i++) free(D.groups[i]);
-    free(D.groups);
-    D.groups = NULL;
-    D.n_groups = 0;
-    free(D.epg_url);
-    D.epg_url = NULL;
-    D.loading = false;
-    D.status[0] = 0;
-    D.gen++;
-    build_countries();
-    rebuild_vis();
+    xt_gen++;
+    source_reset(); /* the playlist, the guide and the channels in memory */
 }
 
 /* sign out of Live TV completely: all accounts, the playlist/guide links and everything above */
@@ -2311,6 +2481,13 @@ void iptv_forget_all(void) {
     cfg_set("iptv_url", "");
     cfg_set("iptv_epg", "");
     iptv_wipe_data();
+    glob_t g; /* what was put aside for the other accounts */
+    for (int f = 0; acc_files[f]; f++) {
+        snprintf(p, sizeof p, "%s/%s.*", data_dir(), acc_files[f]);
+        if (glob(p, 0, NULL, &g) != 0) continue;
+        for (size_t i = 0; i < g.gl_pathc; i++) wipe_file(g.gl_pathv[i]);
+        globfree(&g);
+    }
     acc_info.key[0] = acc_info.line[0] = 0;
     wipe_session_traces();
 }
@@ -2525,7 +2702,7 @@ static bool iptv_input(Screen *s, const InputEvent *ev) {
             if (!v->n_list) return true;
             Channel *c = &D.ch[v->list[v->csel]];
             const Prog *p = prog_at(c, v->gtime, 0);
-            if (p && prog_at(c, p->stop, 0)) v->gtime = p->stop;
+            if (p && (prog_at(c, p->stop, 0) || p->stop < time(NULL) + 6 * 3600)) v->gtime = p->stop; /* also into a gap */
             else if (!p && v->gtime < time(NULL) + 6 * 3600) v->gtime += 1800;
             return true;
         }
@@ -2592,17 +2769,21 @@ static const char *iptv_signed_out(void) { return *cfg_get("xtream_user", "") ||
 static const char *iptv_one_account(void) {
     static double next;
     static int n;
-    if (app_time() >= next) { next = app_time() + 1; xacc_load(); n = n_xacc; }
+    if (app_time() >= next) { next = app_time() + 1; xacc_load(); n = n_xacc + (xacc_active() < 0); } /* on a playlist link, one account is enough */
     return n >= 2 ? NULL : ITEM_HIDDEN;
 }
-static void apply_iptv(void) { app_toast(T("Playlist saved - open Live TV")); }
+static void apply_iptv(void) {
+    source_sync();
+    if (iptv_configured()) app_toast(T("Playlist saved - open Live TV"));
+}
+static void apply_guide(void) { if (src_url) source_sync(); else guide_reset(); }
 static const Item live_items[] = {
     {N_("Account"), IT_INFO, .value = iptv_account_line},
     {N_("Add account"), IT_ACTION, .action = act_xtream, .help = N_("Xtream Codes login from your IPTV provider. The current account stays until the new one works")},
     {N_("Switch account"), IT_ACTION, .action = iptv_account_switch, .help = N_("Choose between the accounts you have added"), .locked = iptv_one_account},
     {N_("Sign out of this account"), IT_ACTION, .action = iptv_account_signout, .locked = iptv_signed_out},
     {N_("IPTV playlist (M3U link)"), IT_TEXT, "iptv_url", "", .changed = apply_iptv},
-    {N_("IPTV program guide (XMLTV)"), IT_TEXT, "iptv_epg", ""},
+    {N_("IPTV program guide (XMLTV)"), IT_TEXT, "iptv_epg", "", .changed = apply_guide},
 };
 
 static void iptv_row_open(const HomeItem *it, int idx) { (void)idx; if (it->key && !strncmp(it->key, "iptv:", 5)) iptv_play_recent(atoi(it->key + 5)); }
