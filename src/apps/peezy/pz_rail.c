@@ -53,6 +53,7 @@ void pz_rail_set(PzRail *r, PzRow *rows, int n) {
         if (!strcmp(r->rows[k].title, keep_row)) {
             row = k;
             for (int i = 0; i < r->rows[k].n && keep_id[0]; i++) if (r->rows[k].it[i].id && !strcmp(r->rows[k].it[i].id, keep_id)) r->col[k] = i;
+            break; /* two servers may have a row with the same name: the first */
         }
     r->row = row;
 }
@@ -140,7 +141,7 @@ static void meta_line(const PzItem *it, char *m, size_t n) {
     int np = 0;
     if (*kind) parts[np++] = kind;
     if (ep[0]) parts[np++] = ep;
-    if (it->score10 > 0) { snprintf(score, sizeof score, "★ %d.%d", it->score10 / 10, it->score10 % 10); parts[np++] = score; }
+    if (it->score10 > 0) { snprintf(score, sizeof score, "★ %d.%d", it->score10 / 10, it->score10 % 10); num_text(score); parts[np++] = score; }
     if (it->rating) parts[np++] = it->rating;
     if (it->year > 0) { snprintf(year, sizeof year, "%d", it->year); parts[np++] = year; }
     for (int i = 0; i < np; i++) {
@@ -295,7 +296,7 @@ bool pz_rail_input(PzRail *r, const InputEvent *ev) {
     }
     case A_INFO: {
         PzItem *it = pz_rail_focused(r);
-        if (it && !ev->repeat) pz_watch_menu(it, NULL, NULL);
+        if (it && !ev->repeat) pz_watch_menu(it, NULL);
         return true;
     }
     default: return false;

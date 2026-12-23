@@ -32,7 +32,7 @@ static void mj_done(void *arg) {
 static void load(Manage *m) {
     MJob *j = xcalloc(1, sizeof *j);
     pz_snap(&j->sn);
-    j->gen = ++m->gen;
+    j->gen = m->gen = pz_serial();
     m->loading = true;
     job_submit_q(JQ_SLOW, mj_work, mj_done, j);
 }

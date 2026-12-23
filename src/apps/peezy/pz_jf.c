@@ -446,6 +446,18 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     int ne = 0, na = 0, nemb = 0, next = 0, aid = 0, sid = 0;
     out->hdr = 1;
     const cJSON *st;
+    if (!force && o && o->height > 0) { /* by NotaTV's languages: the transcoded stream has no tracks for the player to choose from */
+        int ra = 99, rs = 99;
+        def_s = -1;
+        cJSON_ArrayForEach(st, cJSON_GetObjectItem(ms, "MediaStreams")) {
+            const char *ty = str(st, "Type");
+            bool audio = ty && !strcmp(ty, "Audio"), subt = ty && !strcmp(ty, "Subtitle");
+            int rk = audio || subt ? pz_lang_rank(audio ? "audio_lang" : "sub_lang", str(st, "Language")) : -1;
+            if (rk < 0) continue;
+            if (audio && rk < ra) { ra = rk; def_a = (int)json_num(st, "Index"); }
+            if (subt && rk < rs && !cJSON_IsTrue(cJSON_GetObjectItem(st, "IsForced"))) { rs = rk; def_s = (int)json_num(st, "Index"); }
+        }
+    }
     /* embedded subtitles first (mpv numbers them in the file's order), files after */
     for (int pass = 0; pass < 2; pass++)
         cJSON_ArrayForEach(st, cJSON_GetObjectItem(ms, "MediaStreams")) {
@@ -475,7 +487,7 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
         int h = o->height, w = h * 16 / 9, kbps = h >= 1080 ? 10000000 : h >= 720 ? 4000000 : 1500000;
         free(out->url);
         char sub[64] = "";
-        if (force && def_s >= 0) snprintf(sub, sizeof sub, "&SubtitleStreamIndex=%d&SubtitleMethod=Encode", def_s);
+        if (def_s >= 0) snprintf(sub, sizeof sub, "&SubtitleStreamIndex=%d&SubtitleMethod=Encode", def_s);
         char aud[40] = "";
         if (def_a >= 0) snprintf(aud, sizeof aud, "&AudioStreamIndex=%d", def_a);
         out->url = str_printf("%s%s/Videos/%s/master.m3u8?MediaSourceId=%s&DeviceId=%s&PlaySessionId=%s&api_key=%s"

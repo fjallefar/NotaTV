@@ -53,9 +53,11 @@ typedef struct {
     int nhubs;
     int focus;          /* 0 = actions, 1 = rail */
     int btn, hub, col[MAX_HUBS];
+    int season;         /* the season row the focus was in last (Play plays from it) */
     float sx[MAX_HUBS], slide;
     bool loading;
     int gen, play_gen;
+    int uid, removed;   /* this page's own number (track jobs), pz_removed when it opened */
     int err, err_btn;   /* the page could not be fetched: PZE_* (the error screen) */
     PzItem trailer;     /* the first trailer among the extras (id NULL = none) */
     /* the track status of the title Play plays */
@@ -149,14 +151,20 @@ static void dj_done(void *arg) {
                 dj_free(j);
                 return;
             }
+            char keep[80] = ""; /* asked again (after playback): the focus stays on its episode */
+            int c = d->col[j->hub];
+            if (c < h->n && h->it[c].id) snprintf(keep, sizeof keep, "%s", h->it[c].id);
             pz_items_free(h->it, h->n);
             h->it = j->kids;
             h->n = j->nkids;
+            c = -1;
+            for (int i = 0; i < h->n && c < 0 && keep[0]; i++) if (h->it[i].id && !strcmp(h->it[i].id, keep)) c = i;
+            d->col[j->hub] = c < 0 ? 0 : c;
             h->loaded = true;
             h->fails = 0;
             j->kids = NULL;
             j->nkids = 0;
-            if (j->hub == d->hub) place_focus(d, j->hub);
+            if (c < 0 && j->hub == d->hub) place_focus(d, j->hub);
         }
         dj_free(j);
         return;
@@ -177,7 +185,7 @@ static void dj_done(void *arg) {
             memset(&j->kids[i], 0, sizeof j->kids[i]);
             if (d->want_season >= 0 ? h->season.season == d->want_season : (first < 0 && h->season.unwatched > 0)) first = d->nhubs - 1;
         }
-        d->hub = first < 0 ? 0 : first;
+        d->hub = d->season = first < 0 ? 0 : first;
     } else if (d->it.type == PT_FOLDER && j->nkids) { /* a collection or playlist: its titles */
         Hub *h = add_hub(d, H_ITEMS, d->it.playlist ? T("In this playlist") : T("In this collection"), false);
         h->it = j->kids;
@@ -227,7 +235,7 @@ static void load(Detail *d) {
     DJob *j = xcalloc(1, sizeof *j);
     j->s = pz_srv[d->it.srv];
     j->it = pz_item_copy(&d->it);
-    j->gen = ++d->gen;
+    j->gen = d->gen = pz_serial();
     j->hub = -1;
     d->loading = true;
     job_submit_q(JQ_SLOW, dj_work, dj_done, j);
@@ -250,7 +258,9 @@ static PzItem *play_target(Detail *d) {
     if (d->it.type != PT_SHOW) return &d->it;
     Hub *h = cur_hub(d);
     if (!h || h->kind != H_SEASON || !h->n) {
-        for (int i = 0; i < d->nhubs; i++) /* on another row: the season the focus was in */
+        Hub *l = d->season < d->nhubs ? &d->hubs[d->season] : NULL;
+        if (l && l->kind == H_SEASON && l->n) return &l->it[d->col[d->season] < l->n ? d->col[d->season] : 0];
+        for (int i = 0; i < d->nhubs; i++) /* on another row: the season the focus was in, else the first one here */
             if (d->hubs[i].kind == H_SEASON && d->hubs[i].n) return &d->hubs[i].it[d->col[i] < d->hubs[i].n ? d->col[i] : 0];
         return NULL;
     }
@@ -263,7 +273,8 @@ static void tj_work(void *arg) { TJob *j = arg; j->ok = pz_backend(j->s.kind)->t
 static void tj_done(void *arg) {
     TJob *j = arg;
     Detail *d = live;
-    if (d && j->gen == d->gen && j->ok) {
+    if (d && j->gen == d->uid && !j->ok && !strcmp(d->tr_want, j->key)) { d->tr_asked = false; d->tr_t = app_time() + 8; } /* again in a while */
+    if (d && j->gen == d->uid && j->ok) {
         TrackCache *c = NULL;
         for (int i = 0; i < d->ntc; i++) if (!strcmp(d->tc[i].key, j->key)) c = &d->tc[i];
         if (!c) {
@@ -311,7 +322,7 @@ static void tracks_update(Detail *d) {
     TJob *j = xcalloc(1, sizeof *j);
     j->s = pz_srv[t->srv];
     j->it = pz_item_copy(t);
-    j->gen = d->gen;
+    j->gen = d->uid;
     snprintf(j->key, sizeof j->key, "%s", k);
     job_submit(tj_work, tj_done, j); /* one small request: not behind the page's rows */
 }
@@ -416,14 +427,12 @@ static int cur_button(Detail *d) {
     return b[d->btn < 0 ? 0 : d->btn];
 }
 
-static void watched_changed(void *ud, bool w) {
-    (void)ud;
+/* the title that was marked, wherever it is on the page (the focus may have moved on meanwhile) */
+static void watched_changed(const PzItem *it, bool w) {
     Detail *d = live;
     if (!d) return;
-    PzItem *t = own_card(d) ? own_card(d) : &d->it;
-    t->played = w;
-    if (w) t->pos = 0;
-    pz_play_gen++;
+    pz_item_marked(&d->it, it, w);
+    for (int h = 0; h < d->nhubs; h++) for (int i = 0; i < d->hubs[h].n; i++) pz_item_marked(&d->hubs[h].it[i], it, w);
 }
 
 static void more_cb(void *ud, int idx) {
@@ -432,7 +441,7 @@ static void more_cb(void *ud, int idx) {
     if (!d || idx < 0) return;
     PzItem *t = own_card(d) ? own_card(d) : play_target(d);
     if (idx == 0) { if (t) pz_play_item(t, false); }
-    else if (idx == 1) pz_watch_menu(own_card(d) ? own_card(d) : &d->it, watched_changed, NULL);
+    else if (idx == 1) pz_watch_menu(own_card(d) ? own_card(d) : &d->it, watched_changed);
     else if (idx == 2) tracks_menu(d, 0);
     else if (idx == 3) tracks_menu(d, 1);
 }
@@ -441,7 +450,7 @@ static void press(Detail *d, int b) {
     PzItem *t = play_target(d);
     if (b == B_PLAY) { if (t) pz_play_item(t, true); else app_toast(T("Nothing to play yet")); }
     else if (b == B_TRAILER) { if (d->trailer.id) pz_play_item(&d->trailer, false); }
-    else if (b == B_WATCHED) pz_watch_menu(own_card(d) ? own_card(d) : &d->it, watched_changed, NULL);
+    else if (b == B_WATCHED) pz_watch_menu(own_card(d) ? own_card(d) : &d->it, watched_changed);
     else if (b == B_TRACKS) tracks_menu(d, -1);
     else {
         static const char *items[4];
@@ -454,19 +463,28 @@ static void press(Detail *d, int b) {
 }
 
 /* ---------- screen ---------- */
-static void d_enter(Screen *s) { live = s->st; load(s->st); }
+static void d_enter(Screen *s) {
+    Detail *d = s->st;
+    live = d;
+    d->uid = pz_serial();
+    d->removed = pz_removed;
+    load(d);
+}
+/* something was played or marked and the server knows it: positions and watched marks again (what is shown stays) */
+static void refresh(Detail *d) {
+    if (d->play_gen == pz_play_gen || d->loading || !d->have_full) return;
+    d->play_gen = pz_play_gen;
+    if (d->it.type != PT_SHOW) { load(d); return; }
+    for (int i = 0; i < d->nhubs; i++) if (d->hubs[i].kind == H_SEASON) d->hubs[i].loaded = false;
+    load_season(d, d->season);
+    load_season(d, d->hub);
+}
 static void d_resume(Screen *s) {
     Detail *d = s->st;
     live = d;
+    if (d->removed != pz_removed) return; /* update closes it */
     if (d->err && !d->have_full) { load(d); return; } /* back from "Sign in again" */
-    if (d->play_gen != pz_play_gen) { /* after playback: positions and watched marks again */
-        d->play_gen = pz_play_gen;
-        for (int i = 0; i < d->nhubs; i++) if (d->hubs[i].kind == H_SEASON) d->hubs[i].loaded = false;
-        PzItem *c = own_card(d);
-        if (c && c->id) snprintf(d->want_ep, sizeof d->want_ep, "%s", c->id);
-        if (d->it.type == PT_SHOW) load_season(d, d->hub);
-        else load(d);
-    }
+    refresh(d);
 }
 static void d_destroy(Screen *s) {
     Detail *d = s->st;
@@ -485,6 +503,11 @@ static float card_h(const Hub *h) { return h->kind == H_CAST ? CAST_W : h->wide 
 
 static void d_update(Screen *s, float dt) {
     Detail *d = s->st;
+    if (d->removed != pz_removed) { /* signed out of a server: the title may belong to it */
+        if (app_top() == s) app_pop();
+        return;
+    }
+    refresh(d);
     d->slide = anim_to(d->slide, 0, dt, 14);
     for (int h = 0; h < d->nhubs; h++) {
         float ext = card_w(&d->hubs[h]) + GAP, view = UI_W - 2 * 29 - 40, content = d->hubs[h].n * ext - GAP;
@@ -635,7 +658,7 @@ static void d_draw(Screen *s) {
         else snprintf(part, sizeof part, T("%dm"), dm);
         strcat(meta, part);
     }
-    if (info->score10 > 0) { snprintf(part, sizeof part, "%s★ %d.%d", meta[0] ? "  •  " : "", info->score10 / 10, info->score10 % 10); strcat(meta, part); }
+    if (info->score10 > 0) { snprintf(part, sizeof part, "%s★ %d.%d", meta[0] ? "  •  " : "", info->score10 / 10, info->score10 % 10); num_text(part); strcat(meta, part); }
     if (d->it.rating) { snprintf(part, sizeof part, "%s%s", meta[0] ? "  •  " : "", d->it.rating); strncat(meta, part, sizeof meta - strlen(meta) - 1); }
     if (info->year > 0) { snprintf(part, sizeof part, "%s%d", meta[0] ? "  •  " : "", info->year); strcat(meta, part); }
     y -= 37;
@@ -683,6 +706,7 @@ static void switch_hub(Detail *d, int to) {
     if (to < 0 || to >= d->nhubs || to == d->hub) return;
     d->slide = to > d->hub ? 60 : -60;
     d->hub = to;
+    if (d->hubs[to].kind == H_SEASON) d->season = to;
     load_season(d, to);
     if (d->hubs[to].loaded && d->hubs[to].kind == H_SEASON && !d->col[to]) place_focus(d, to);
 }
@@ -721,7 +745,7 @@ static bool d_input(Screen *s, const InputEvent *ev) {
         else app_push(pz_detail_screen(it));
         return true;
     }
-    case A_INFO: { PzItem *it = cur_card(d); if (it && h->kind != H_CAST && h->kind != H_EXTRAS && !ev->repeat) pz_watch_menu(it, watched_changed, NULL); return true; }
+    case A_INFO: { PzItem *it = cur_card(d); if (it && h->kind != H_CAST && h->kind != H_EXTRAS && !ev->repeat) pz_watch_menu(it, watched_changed); return true; }
     default: return false;
     }
 }
@@ -753,20 +777,27 @@ Screen *pz_detail_screen(const PzItem *it) {
 }
 
 /* ---------- watched / unwatched (shared) ---------- */
-typedef struct { PzServer s; PzItem it; bool w, ok; void (*cb)(void *, bool); void *ud; } Mark;
+typedef struct { PzServer s; PzItem it; bool w, ok; void (*cb)(const PzItem *, bool); } Mark;
+void pz_item_marked(PzItem *it, const PzItem *what, bool watched) {
+    if (!it->id || !what->id || it->srv != what->srv || strcmp(it->id, what->id)) return;
+    it->played = watched;
+    it->pos = 0;
+    if (watched) it->unwatched = 0;
+}
 static void mark_work(void *arg) { Mark *m = arg; m->ok = pz_backend(m->s.kind)->mark(&m->s, &m->it, m->w); }
 static void mark_done(void *arg) {
     Mark *m = arg;
     if (m->ok) {
         app_toast(m->w ? T("Marked as watched") : T("Marked as unwatched"));
-        if (m->cb) m->cb(m->ud, m->w);
+        if (m->cb) m->cb(&m->it, m->w);
+        pz_libview_marked(&m->it, m->w);
         pz_play_gen++;
     } else app_toast(T("The server did not answer"));
     pz_item_free(&m->it);
     explicit_bzero(&m->s, sizeof m->s);
     free(m);
 }
-static struct { PzItem it; void (*cb)(void *, bool); void *ud; bool set; } wm;
+static struct { PzItem it; void (*cb)(const PzItem *, bool); bool set; } wm;
 static void wm_cb(void *ud, int idx) {
     (void)ud;
     if (idx >= 0 && wm.set && wm.it.srv >= 0 && wm.it.srv < pz_nsrv) {
@@ -775,17 +806,15 @@ static void wm_cb(void *ud, int idx) {
         m->it = pz_item_copy(&wm.it);
         m->w = idx == 0;
         m->cb = wm.cb;
-        m->ud = wm.ud;
         job_submit(mark_work, mark_done, m);
     }
     if (wm.set) pz_item_free(&wm.it);
     wm.set = false;
 }
-void pz_watch_menu(const PzItem *it, void (*changed)(void *ud, bool watched), void *ud) {
+void pz_watch_menu(const PzItem *it, void (*changed)(const PzItem *it, bool watched)) {
     if (wm.set) pz_item_free(&wm.it);
     wm.it = pz_item_copy(it);
     wm.cb = changed;
-    wm.ud = ud;
     wm.set = true;
     static const char *items[2];
     items[0] = T("Mark as watched");

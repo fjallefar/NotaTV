@@ -34,15 +34,17 @@ static void build(PzSide *m) {
     rows[nrows++] = (Row){R_HOME, -1, -1};
     rows[nrows++] = (Row){R_LIBS, -1, -1};
     if (m->open && m->libs_open) {
-        int servers = 0, last = -2;
-        for (int i = 0; i < m->nlibs; i++) if (!m->hidden[i] && m->libs[i].srv != last) { servers++; last = m->libs[i].srv; }
-        last = -2;
-        for (int i = 0; i < m->nlibs && nrows < PZ_SIDE_MAX - 8; i++) {
-            if (m->hidden[i]) continue;
-            int s = m->libs[i].srv;
-            if (servers > 1 && s != last) rows[nrows++] = (Row){R_SERVER, -1, s};
-            last = s;
-            if (servers <= 1 || !srv_folded(m, s)) rows[nrows++] = (Row){R_LIB, i, s};
+        /* each server once, where its first library is - also when the saved order mixes the servers' libraries */
+        int srvs[PZ_MAX_SRV], servers = 0;
+        for (int i = 0; i < m->nlibs; i++) {
+            bool seen = m->hidden[i];
+            for (int k = 0; k < servers && !seen; k++) seen = srvs[k] == m->libs[i].srv;
+            if (!seen && servers < PZ_MAX_SRV) srvs[servers++] = m->libs[i].srv;
+        }
+        for (int k = 0; k < servers; k++) {
+            if (servers > 1 && nrows < PZ_SIDE_MAX - 8) rows[nrows++] = (Row){R_SERVER, -1, srvs[k]};
+            for (int i = 0; i < m->nlibs && nrows < PZ_SIDE_MAX - 8; i++)
+                if (!m->hidden[i] && m->libs[i].srv == srvs[k] && (servers <= 1 || !srv_folded(m, srvs[k]))) rows[nrows++] = (Row){R_LIB, i, srvs[k]};
         }
         int nh = 0;
         for (int i = 0; i < m->nlibs; i++) nh += m->hidden[i];

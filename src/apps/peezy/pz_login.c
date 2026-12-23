@@ -13,10 +13,11 @@ typedef struct {
     bool busy;
     char msg[200];
     int acc_fix;       /* refreshing an existing account (index), -1 = new */
+    int serial;        /* this sign-in's number: an answer to an earlier one is not for this screen */
 } Link;
 static Link *link_live;
 
-typedef struct { PzPin pin; char token[200]; bool ok; PzPlexFound f; int kind; } LinkJob; /* kind 0 new pin, 1 check, 2 servers */
+typedef struct { PzPin pin; char token[200]; bool ok; PzPlexFound f; int kind, serial; } LinkJob; /* kind 0 new pin, 1 check, 2 servers */
 static void lj_work(void *arg) {
     LinkJob *j = arg;
     if (j->kind == 0) j->ok = pz_plex_pin_new(&j->pin);
@@ -56,7 +57,7 @@ static int put_account(const char *token, const PzPlexFound *f, int acc) {
 static void link_job_done(void *arg) {
     LinkJob *j = arg;
     Link *l = link_live;
-    if (l) {
+    if (l && l->serial == j->serial) {
         l->busy = false;
         if (j->kind == 0) {
             if (j->ok) { l->pin = j->pin; l->have_pin = true; }
@@ -67,6 +68,7 @@ static void link_job_done(void *arg) {
             l->finding = true;
             LinkJob *k = xcalloc(1, sizeof *k);
             k->kind = 2;
+            k->serial = l->serial;
             snprintf(k->token, sizeof k->token, "%s", j->token);
             l->busy = true;
             job_submit_q(JQ_SLOW, lj_work, link_job_done, k);
@@ -93,6 +95,7 @@ static void link_update(Screen *s, float dt) {
         l->busy = true;
         LinkJob *j = xcalloc(1, sizeof *j);
         j->kind = 0;
+        j->serial = l->serial;
         job_submit(lj_work, link_job_done, j);
         return;
     }
@@ -101,6 +104,7 @@ static void link_update(Screen *s, float dt) {
         l->busy = true;
         LinkJob *j = xcalloc(1, sizeof *j);
         j->kind = 1;
+        j->serial = l->serial;
         j->pin = l->pin;
         job_submit(lj_work, link_job_done, j);
     }
@@ -149,6 +153,7 @@ static void link_open(int acc_fix) {
     Screen *s = xcalloc(1, sizeof *s);
     Link *l = xcalloc(1, sizeof *l);
     l->acc_fix = acc_fix;
+    l->serial = pz_serial();
     link_live = l;
     s->name = "peezy-link";
     s->st = l;
@@ -161,7 +166,7 @@ static void link_open(int acc_fix) {
 void pz_login_plex(void) { link_open(-1); }
 
 /* ---------- Jellyfin / Emby ---------- */
-typedef struct { PzServer s; char user[128], pw[256], err[200]; bool ok; int step; } JfJob; /* step 0 probe, 1 login */
+typedef struct { PzServer s; char user[128], pw[256], err[200]; bool ok; int step, forgets; Screen *from; } JfJob; /* step 0 probe, 1 login */
 static JfJob *jf_pending; /* between the keyboards */
 
 static void jf_work(void *arg) {
@@ -173,8 +178,11 @@ static void jf_work(void *arg) {
 static void jf_user_done(void *ud, const char *u);
 static void jf_job_done(void *arg) {
     JfJob *j = arg;
-    if (!j->ok) {
-        app_toast("%s", j->err);
+    /* signed out of everything meanwhile, or (before the user name) gone on to another screen: not any more */
+    bool gone = j->forgets != pz_forgets || (j->step == 0 && app_top() != j->from);
+    if (!j->ok || gone) {
+        if (!gone) app_toast("%s", j->err);
+        else if (j->ok && j->step == 1) pz_tell_logout(&j->s, 1);
         explicit_bzero(j, sizeof *j);
         free(j);
         return;
@@ -218,6 +226,8 @@ static void jf_probe(const char *url) {
     JfJob *j = xcalloc(1, sizeof *j);
     snprintf(j->s.url, sizeof j->s.url, "%s", url);
     j->step = 0;
+    j->forgets = pz_forgets;
+    j->from = app_top();
     app_toast(T("Looking for the server…"));
     job_submit_q(JQ_SLOW, jf_work, jf_job_done, j);
 }
@@ -236,8 +246,10 @@ static void found_pick(void *ud, int idx) {
     found = NULL;
     nfound = 0;
 }
+static Screen *disc_from; /* the screen that asked: no question on top of another one */
 static void disc_done(void *ud, const DiscServer *s, int n) {
     (void)ud;
+    if (app_top() != disc_from) return;
     if (n <= 0) { keyboard_open(T("Server address (e.g. 192.168.1.10:8096)"), "", false, jf_url_done, NULL); return; }
     free(found);
     found = xcalloc((size_t)n, sizeof *found);
@@ -252,8 +264,8 @@ static void disc_done(void *ud, const DiscServer *s, int n) {
     free(lbl);
 }
 /* none of a Plex server's addresses answers: ask plex.tv for the account's servers again (their addresses may have
-   changed, e.g. a new public IP). Once per account while Peezy runs; quietly - the servers come back by themselves */
-static bool refound[PZ_MAX_ACC];
+   changed, e.g. a new public IP). At most every 10 minutes per account; quietly - the servers come back by themselves */
+static double refound[PZ_MAX_ACC];
 static void refind_done(void *arg) {
     LinkJob *j = arg;
     for (int a = 0; a < pz_nacc && j->f.ok; a++)
@@ -265,8 +277,8 @@ static void refind_done(void *arg) {
     free(j);
 }
 void pz_plex_refind(int acc) {
-    if (acc < 0 || acc >= pz_nacc || refound[acc]) return;
-    refound[acc] = true;
+    if (acc < 0 || acc >= pz_nacc || (refound[acc] > 0 && app_time() - refound[acc] < 600)) return;
+    refound[acc] = app_time();
     LinkJob *k = xcalloc(1, sizeof *k);
     k->kind = 2;
     snprintf(k->token, sizeof k->token, "%s", pz_acc[acc].token);
@@ -283,6 +295,7 @@ void pz_relogin(int si) {
 
 void pz_login_jf(void) {
     app_toast(T("Looking for servers on your network…"));
+    disc_from = app_top();
     netdisc_start(DISC_JELLYFIN, disc_done, NULL);
 }
 
@@ -314,18 +327,23 @@ static void signout_cb(void *ud, bool yes) {
         pz_server_remove(acc_row.i);
     }
     pz_save();
+    pz_row_refresh(); /* the home row was emptied: the other servers' titles */
     app_toast(T("Signed out"));
     if (acc_live) acc_build(acc_live);
 }
 static void row_menu_cb(void *ud, int idx) {
     (void)ud;
     if (idx < 0) return;
-    if (acc_row.k == R_SRV && acc_row.i < pz_nsrv && pz_srv[acc_row.i].kind == PZ_PLEX) {
-        if (idx == 0) { pz_srv[acc_row.i].enabled = !pz_srv[acc_row.i].enabled; pz_save(); }
+    if (acc_row.k == R_SRV ? acc_row.i >= pz_nsrv : acc_row.i >= pz_nacc) return;
+    if (acc_row.k == R_SRV && idx == 0) { /* shown or hidden in Peezy - and on the home screen */
+        pz_srv[acc_row.i].enabled = !pz_srv[acc_row.i].enabled;
+        pz_save();
+        pz_row_clear();
+        pz_row_refresh();
         return;
     }
+    if (acc_row.k == R_SRV && pz_srv[acc_row.i].kind == PZ_PLEX) return;
     if (acc_row.k == R_ACC && idx == 0) { link_open(acc_row.i); return; } /* find the servers again (same sign-in) */
-    if (acc_row.k == R_SRV && idx == 0) { pz_srv[acc_row.i].enabled = !pz_srv[acc_row.i].enabled; pz_save(); return; }
     char t[200];
     if (acc_row.k == R_ACC) snprintf(t, sizeof t, T("Sign out of Plex (%s)?"), pz_acc[acc_row.i].name);
     else snprintf(t, sizeof t, T("Sign out of %s?"), pz_srv[acc_row.i].name);

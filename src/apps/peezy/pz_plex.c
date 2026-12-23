@@ -488,6 +488,7 @@ static int decision_channels(const cJSON *j) {
 
 /* "&X-Plex-Client-Profile-Extra=..." for this transcode, or "" (malloc'd); surround: the file has more than 2 channels */
 static char *surround_param(const PzServer *s, const char *q, bool surround) {
+    if (!surround) return str_dup(""); /* stereo: nothing to ask for, and playback starts sooner */
     int memo = -1;
     while (!SDL_CompareAndSwapAtomicInt(&surround_lock, 0, 1)) SDL_Delay(1);
     for (int i = 0; i < surround_n; i++) if (!strcmp(surround_memo[i].id, s->id)) memo = surround_memo[i].pick;
@@ -511,12 +512,23 @@ static char *surround_param(const PzServer *s, const char *q, bool surround) {
         if (ch > 2) { pick = v; free(out); out = str_printf("&X-Plex-Client-Profile-Extra=%s", e); free(e); break; }
         free(e);
     }
-    if (!known && surround) { /* only a surround file says anything about the server */
+    if (!known) {
         while (!SDL_CompareAndSwapAtomicInt(&surround_lock, 0, 1)) SDL_Delay(1);
         if (surround_n < PZ_MAX_SRV) { snprintf(surround_memo[surround_n].id, sizeof surround_memo[0].id, "%s", s->id); surround_memo[surround_n++].pick = pick; }
         SDL_SetAtomicInt(&surround_lock, 0);
     }
     return out;
+}
+
+/* Plex keeps the chosen tracks on the file's part (0 = leave that one as it is; sub -1 = off) */
+static bool put_streams(const PzServer *s, const char *part, int audio, int sub) {
+    char a[48] = "", b[48] = "";
+    if (audio > 0) snprintf(a, sizeof a, "&audioStreamID=%d", audio);
+    if (sub) snprintf(b, sizeof b, "&subtitleStreamID=%d", sub > 0 ? sub : 0);
+    char *path = str_printf("/library/parts/%s?allParts=1%s%s", part, a, b);
+    bool ok = scall(s, "PUT", path);
+    free(path);
+    return ok;
 }
 
 static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPlay *out) {
@@ -534,11 +546,18 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     /* the tracks chosen in Plex (mpv numbers the audio and the embedded subtitles from 1; files come after) */
     char **ex = xcalloc(40, sizeof *ex);
     int ne = 0, na = 0, nemb = 0, next = 0, aid = 0, sid_emb = 0, sid_ext = 0, chosen_sub = 0;
+    int plex_a = 0, plex_s = 0, chosen_a = 0; /* what Plex has saved (the transcoder uses that), and what is wanted */
+    int lang_a = 0, lang_s = 0, rank_a = 99, rank_s = 99; /* by NotaTV's languages (transcoding: mpv has no choice there) */
     out->hdr = 1;
     const cJSON *st;
     cJSON_ArrayForEach(st, cJSON_GetObjectItem(part, "Stream")) {
         int ty = (int)json_num(st, "streamType"), sid = (int)json_num(st, "id");
         bool sel = cJSON_IsTrue(cJSON_GetObjectItem(st, "selected"));
+        if (sel && ty == 2) plex_a = sid;
+        if (sel && ty == 3) plex_s = sid;
+        int rk = ty == 2 || ty == 3 ? pz_lang_rank(ty == 2 ? "audio_lang" : "sub_lang", str(st, "languageCode")) : -1;
+        if (rk >= 0 && ty == 2 && rk < rank_a) { rank_a = rk; lang_a = sid; }
+        if (rk >= 0 && ty == 3 && rk < rank_s && !cJSON_IsTrue(cJSON_GetObjectItem(st, "forced"))) { rank_s = rk; lang_s = sid; }
         /* a choice made on the detail page wins (it is also saved in Plex, but that may have failed) */
         if (pick && ty == 2 && pick->audio > 0) sel = sid == pick->audio;
         if (pick && ty == 3 && pick->sub) sel = pick->sub > 0 && sid == pick->sub;
@@ -547,7 +566,7 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
             if (trc && (!strcmp(trc, "smpte2084") || !strcmp(trc, "arib-std-b67"))) out->hdr = 2;
         } else if (ty == 2) {
             na++;
-            if (sel) aid = na;
+            if (sel) { aid = na; chosen_a = sid; }
         } else if (ty == 3) {
             if (sel) chosen_sub = sid;
             const char *k = str(st, "key");
@@ -567,7 +586,13 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
         char mp[96];
         snprintf(mp, sizeof mp, "/library/metadata/%s", it->id);
         char *ep = url_encode(mp);
-        bool burn = chosen_sub > 0 && force;
+        if (!force) { chosen_a = lang_a; chosen_sub = lang_s; }
+        /* the transcoder takes the tracks saved on the part: they must be there before it starts */
+        char pid[24];
+        snprintf(pid, sizeof pid, "%d", (int)json_num(part, "id"));
+        bool a_new = chosen_a > 0 && chosen_a != plex_a, s_new = chosen_sub > 0 && chosen_sub != plex_s;
+        if (a_new || s_new) put_streams(s, pid, a_new ? chosen_a : 0, s_new ? chosen_sub : 0);
+        bool burn = chosen_sub > 0;
         char *q = str_printf("path=%s&offset=%d&protocol=hls&mediaIndex=0&partIndex=0&directPlay=0&directStream=1&fastSeek=1"
                              "&videoResolution=%dx%d&maxVideoBitrate=%d&subtitles=%s&X-Plex-Platform=Chrome&X-Plex-Product=Peezy"
                              "&X-Plex-Client-Identifier=%s&session=peezy-%ld&X-Plex-Token=%s",
@@ -688,11 +713,7 @@ static bool p_tracks(const PzServer *s, const PzItem *it, PzTracks *t) {
 static bool p_set_tracks(const PzServer *s, const PzItem *it, const PzTracks *t) {
     (void)it;
     if (!t->part[0]) return false;
-    char *path = str_printf("/library/parts/%s?allParts=1&audioStreamID=%d&subtitleStreamID=%d", t->part,
-                            t->na ? t->a[t->asel].id : 0, t->ssel >= 0 ? t->s[t->ssel].id : 0);
-    bool ok = scall(s, "PUT", path);
-    free(path);
-    return ok;
+    return put_streams(s, t->part, t->na ? t->a[t->asel].id : 0, t->ssel >= 0 ? t->s[t->ssel].id : -1);
 }
 
 /* ---------- subtitles from the server's own search (as the Plex app; STATUS 130) ---------- */

@@ -497,3 +497,6 @@ msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forsid
 
 msgid "Less work for the graphics on pages with artwork"
 msgstr "Mindre arbejde for grafikken på sider med billeder"
+
+msgid "This is no longer available - you have signed out of its server"
+msgstr "Den er her ikke mere - du er logget ud af serveren"

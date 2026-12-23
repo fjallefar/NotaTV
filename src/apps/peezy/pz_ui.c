@@ -12,7 +12,9 @@ enum { V_HOME, V_SEARCH, V_LIBRARY };
 typedef struct {
     int view;
     PzSide side;
-    int side_gen;          /* pz_gen when the menu was built */
+    int side_gen;          /* pz_gen when the servers were asked */
+    int lib_gen, removed;  /* pz_lib_gen, pz_removed */
+    char lib_srv[96];      /* the open library's server (its id) */
     PzRail rail;
     PzLibView *lib;
     bool loading, loaded;
@@ -27,7 +29,7 @@ static Main *live; /* the open main screen (jobs check it is still there) */
 static float content_x(void) { return pz_side_w() + EDGE; }
 
 /* ---------- loading ---------- */
-typedef struct { PzSnap sn; PzRow *rows; int n; int gen; bool search; char q[200]; PzLib *libs; int nlibs; } Load;
+typedef struct { PzSnap sn; PzRow *rows; int n; int gen, accs; bool search; char q[200]; PzLib *libs; int nlibs; } Load;
 
 static void load_work(void *arg) {
     Load *l = arg;
@@ -40,7 +42,8 @@ static void load_work(void *arg) {
 static void load_done(void *arg) {
     Load *l = arg;
     Main *v = live;
-    if (!v || l->gen != v->gen) {
+    if (!v || l->gen != v->gen || l->accs != pz_gen) { /* (the servers changed meanwhile: update asks again) */
+        if (v && l->gen == v->gen) v->loading = false;
         for (int i = 0; i < l->n; i++) pz_row_free(&l->rows[i]);
         free(l->rows);
         free(l->libs);
@@ -70,7 +73,8 @@ static void load_done(void *arg) {
     v->welcome = 0;
     if (!l->search) {
         pz_side_set_libs(&v->side, l->libs, l->nlibs);
-        v->side_gen = pz_gen;
+        const PzLib *o = v->view == V_LIBRARY && v->lib ? pz_libview_lib(v->lib) : NULL;
+        for (int i = 0; o && i < v->side.nlibs; i++) if (v->side.libs[i].srv == o->srv && !strcmp(v->side.libs[i].id, o->id)) v->side.active_lib = i;
     }
     free(l->libs);
     l->libs = NULL;
@@ -82,7 +86,8 @@ static void load_done(void *arg) {
 static void load(Main *v, bool search) {
     Load *l = xcalloc(1, sizeof *l);
     pz_snap(&l->sn);
-    l->gen = ++v->gen;
+    l->gen = v->gen = pz_serial();
+    l->accs = v->side_gen = pz_gen;
     l->search = search;
     snprintf(l->q, sizeof l->q, "%s", v->query);
     v->loading = true;
@@ -121,7 +126,40 @@ static void open_lib(Main *v, int li) {
     v->view = V_LIBRARY;
     v->side.active = PZ_SIDE_LIB;
     v->side.active_lib = li;
+    int s = v->side.libs[li].srv;
+    snprintf(v->lib_srv, sizeof v->lib_srv, "%s", s >= 0 && s < pz_nsrv ? pz_srv[s].id : "");
     v->lib = pz_libview_new(&v->side.libs[li], content_x());
+}
+
+/* the open library's server is still there, in the same place, and shown */
+static bool lib_here(Main *v) {
+    int s = v->lib ? pz_libview_lib(v->lib)->srv : -1;
+    return s >= 0 && s < pz_nsrv && pz_srv[s].enabled && !strcmp(pz_srv[s].id, v->lib_srv);
+}
+
+/* something changed: libraries hidden or moved (only the menu), something was played or marked, or the servers did */
+static void refresh(Main *v) {
+    if (v->lib_gen != pz_lib_gen) {
+        v->lib_gen = pz_lib_gen;
+        int n = v->side.nlibs;
+        PzLib *l = n ? xmalloc(sizeof *l * (size_t)n) : NULL;
+        if (n) memcpy(l, v->side.libs, sizeof *l * (size_t)n);
+        pz_side_set_libs(&v->side, l, n);
+        free(l);
+    }
+    if (v->loading || (v->side_gen == pz_gen && v->play_gen == pz_play_gen)) return;
+    bool accounts = v->side_gen != pz_gen;
+    v->side_gen = pz_gen;
+    v->play_gen = pz_play_gen;
+    if (v->removed != pz_removed) { /* the servers have moved in the list: what is shown points at the old places */
+        v->removed = pz_removed;
+        pz_rail_clear(&v->rail);
+        pz_side_set_libs(&v->side, NULL, 0);
+    }
+    if (v->view == V_LIBRARY && accounts && !lib_here(v)) { go_home(v); return; }
+    if (!pz_any_server()) { pz_rail_clear(&v->rail); return; }
+    if (v->view == V_LIBRARY && !accounts) pz_libview_reload(v->lib);
+    load(v, v->view == V_SEARCH);
 }
 
 static int menu_lib = -1;
@@ -129,10 +167,8 @@ static void libmenu_cb(void *ud, int idx) {
     Main *v = ud;
     if (live != v || idx < 0 || menu_lib < 0 || menu_lib >= v->side.nlibs) return;
     if (idx == 0) {
-        bool hide = !pz_lib_hidden(&v->side.libs[menu_lib]);
-        pz_lib_set_hidden(&v->side.libs[menu_lib], hide);
-        v->side.hidden[menu_lib] = hide;
-        v->side_gen = pz_gen; /* only the menu changed */
+        pz_lib_set_hidden(&v->side.libs[menu_lib], !pz_lib_hidden(&v->side.libs[menu_lib]));
+        refresh(v);
     } else app_push(pz_manage_libs_screen());
 }
 
@@ -164,18 +200,14 @@ static void m_enter(Screen *s) {
     pz_rail_init(&v->rail, content_x(), 1);
     v->play_gen = pz_play_gen;
     v->side_gen = pz_gen;
+    v->lib_gen = pz_lib_gen;
+    v->removed = pz_removed;
     if (pz_any_server()) load(v, false);
 }
 static void m_resume(Screen *s) {
     Main *v = s->st;
     live = v;
-    if (v->side_gen != pz_gen || v->play_gen != pz_play_gen) { /* accounts changed, or something was played */
-        bool accounts = v->side_gen != pz_gen;
-        v->play_gen = pz_play_gen;
-        if (v->view == V_LIBRARY && accounts) go_home(v); /* the library may be gone */
-        else if (v->view == V_LIBRARY) { pz_libview_reload(v->lib); load(v, false); }
-        else load(v, v->view == V_SEARCH);
-    }
+    refresh(v);
 }
 static void m_destroy(Screen *s) {
     Main *v = s->st;
@@ -191,11 +223,7 @@ static void m_update(Screen *s, float dt) {
     Main *v = s->st;
     pz_side_update(&v->side, dt);
     pz_url_apply();
-    if (v->side_gen != pz_gen && !v->loading) {
-        v->side_gen = pz_gen;
-        if (v->view == V_LIBRARY) go_home(v);
-        else if (pz_any_server()) load(v, v->view == V_SEARCH);
-    }
+    refresh(v);
     if (v->view == V_LIBRARY && v->lib) pz_libview_update(v->lib, dt);
     else pz_rail_update(&v->rail, dt);
 }

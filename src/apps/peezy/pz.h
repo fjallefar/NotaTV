@@ -174,6 +174,10 @@ extern int pz_nacc;
 extern PzServer pz_srv[PZ_MAX_SRV];
 extern int pz_nsrv;
 extern int pz_gen;          /* counted up when accounts or servers change */
+extern int pz_lib_gen;      /* counted up when libraries are hidden or moved (only the menu changes) */
+extern int pz_removed;      /* counted up when a server is removed: the places in pz_srv have moved */
+extern int pz_forgets;      /* counted up by "sign out of everything": a sign-in still on its way is dropped */
+int pz_serial(void);        /* a new number every time: a job's answer belongs to the screen that asked */
 void pz_load(void);
 void pz_save(void);
 int pz_server_put(const PzServer *s); /* add or update (same kind + id): index */
@@ -249,8 +253,11 @@ void pz_jf_logout(const PzServer *s);
 bool pz_jf_plain(const char *in); /* the address is plain http on a host that is not local (warning) */
 
 /* ---------- pz_play.c ---------- */
-extern int pz_play_gen;  /* counted up after every playback (rows are fetched again) */
+extern int pz_play_gen;  /* counted up when the server knows of a playback or a watched mark (rows are fetched again) */
 void pz_play_item(const PzItem *it, bool resume);
+void pz_play_forget(void); /* a server was removed or all signed out: nothing about earlier playback is kept */
+/* the place of a language code (2 or 3 letters) in a setting ("sub_lang", "audio_lang"): 0 = first, -1 = not there */
+int pz_lang_rank(const char *key, const char *code);
 
 /* ---------- pz_home.c: the row on NotaTV's home screen ---------- */
 void pz_row_refresh(void);
@@ -304,6 +311,7 @@ void pz_libview_draw(PzLibView *v, bool focus);
 bool pz_libview_input(PzLibView *v, const InputEvent *ev); /* false: Left at the edge (side menu), Back at the top */
 void pz_libview_reload(PzLibView *v);                      /* after playback or a change */
 const PzLib *pz_libview_lib(const PzLibView *v);
+void pz_libview_marked(const PzItem *it, bool watched);    /* the open library's card shows it at once */
 
 /* ---------- pz_side.c: the side menu (Plezy's TV side navigation rail) ---------- */
 #define PZ_SIDE_MAX 160
@@ -334,7 +342,8 @@ Screen *pz_detail_screen(const PzItem *it);
 Screen *pz_accounts_screen(void);
 void pz_login_plex(void);
 void pz_login_jf(void);
-void pz_watch_menu(const PzItem *it, void (*changed)(void *ud, bool watched), void *ud);
+void pz_watch_menu(const PzItem *it, void (*changed)(const PzItem *it, bool watched)); /* changed: the title that was marked */
+void pz_item_marked(PzItem *it, const PzItem *what, bool watched); /* it, if it is that title */
 /* shared drawing */
 void pz_draw_tile(const PzItem *it, float x, float y, float w, float h, bool landscape, bool focused);
 /* on a show's own page the show's name is implied: an episode card says "Episode 3" / "S1 E3" */

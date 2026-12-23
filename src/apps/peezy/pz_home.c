@@ -12,6 +12,11 @@ void pz_row_clear(void) {
     home_row_clear(&row);
 }
 
+/* what the home screen gives back: the server and the title, not the place in the row (it may have changed since) */
+static void row_key(const PzItem *it, char *k, size_t n) {
+    snprintf(k, n, "%s|%s", it->srv >= 0 && it->srv < pz_nsrv ? pz_srv[it->srv].id : "", it->id ? it->id : "");
+}
+
 static void work(void *arg) {
     Job *j = arg;
     j->n = pz_continue(&j->sn, &j->it);
@@ -26,18 +31,20 @@ static void done(void *arg) {
         pz_row_clear();
         for (int i = 0; i < j->n && row.n < MAX_ROW; i++) {
             PzItem *it = &j->it[i];
-            char t[256], s[256], key[16];
+            char t[256], s[256], key[240];
             pz_label(it, t, sizeof t, s, sizeof s);
-            snprintf(key, sizeof key, "%d", row.n);
+            row_key(it, key, sizeof key);
             items[row.n] = *it;
             HomeItem *h = home_row_add(&row, t, s, it->backdrop ? it->backdrop : it->thumb, key, it->dur > 0 ? it->pos / it->dur : 0);
             h->logo = str_dup(it->logo);
             memset(it, 0, sizeof *it); /* moved */
         }
     }
+    bool old = j->gen != pz_gen; /* the servers changed while it was fetched */
     pz_items_free(j->it, j->n);
     explicit_bzero(&j->sn, sizeof j->sn);
     free(j);
+    if (old) pz_row_refresh();
 }
 
 void pz_row_refresh(void) {
@@ -54,6 +61,13 @@ int pz_row(HomeItem **out) {
 }
 void pz_row_open(const HomeItem *it, int idx) {
     (void)idx;
-    int i = it->key ? atoi(it->key) : -1;
-    if (i >= 0 && i < row.n) pz_play_item(&items[i], true);
+    char k[240];
+    for (int i = 0; i < row.n && it->key; i++) {
+        row_key(&items[i], k, sizeof k);
+        if (strcmp(k, it->key)) continue;
+        PzItem p = pz_item_copy(&items[i]); /* the row may be fetched again while it plays */
+        pz_play_item(&p, true);
+        pz_item_free(&p);
+        return;
+    }
 }

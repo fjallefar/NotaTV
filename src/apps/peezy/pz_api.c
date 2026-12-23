@@ -95,7 +95,10 @@ static bool same_title(const PzItem *a, const PzItem *b) {
         snprintf(g, sizeof g, "%s", a->guid);
         char *sv = NULL;
         for (char *t = strtok_r(g, "|", &sv); t; t = strtok_r(NULL, "|", &sv))
-            if (*t && strstr(b->guid, t)) return true;
+            for (const char *at = *t ? strstr(b->guid, t) : NULL; at; at = strstr(at + 1, t)) { /* the whole id: 123 is not 1234 */
+                char end = at[strlen(t)];
+                if ((at == b->guid || at[-1] == '|') && (!end || end == '|')) return true;
+            }
     }
     if (a->type == PT_EPISODE)
         return a->show && b->show && !strcasecmp(a->show, b->show) && a->season == b->season && a->episode == b->episode;
@@ -267,11 +270,8 @@ int pz_libraries_all(PzSnap *sn, PzLib **out) {
         PzLib *l = ans[i].libs;
         int k = ans[i].n;
         if (ans[i].err > sn->err[i]) sn->err[i] = ans[i].err;
-        if (k > 0) {
-            *out = xrealloc(*out, sizeof **out * (size_t)(n + k));
-            memcpy(*out + n, l, sizeof **out * (size_t)k);
-            n += k;
-        }
+        if (k > 0) *out = xrealloc(*out, sizeof **out * (size_t)(n + k));
+        for (int x = 0; x < k; x++) if (l[x].kind != PL_MUSIC) (*out)[n++] = l[x]; /* Peezy shows films and series, not music */
         free(l);
     }
     free(ans);

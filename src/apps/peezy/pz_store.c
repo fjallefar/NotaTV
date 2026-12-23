@@ -12,7 +12,8 @@ PzAccount pz_acc[PZ_MAX_ACC];
 int pz_nacc;
 PzServer pz_srv[PZ_MAX_SRV];
 int pz_nsrv;
-int pz_gen;
+int pz_gen, pz_lib_gen, pz_removed, pz_forgets;
+int pz_serial(void) { static int n; return ++n; }
 char pz_hidden[PZ_MAX_LIBKEYS][160];
 int pz_nhidden;
 char pz_order[PZ_MAX_LIBKEYS][160];
@@ -76,7 +77,7 @@ void pz_load(void) {
     pz_gen++;
 }
 
-void pz_save(void) {
+static void store(void) {
     cJSON *j = cJSON_CreateObject();
     cJSON *acc = cJSON_AddArrayToObject(j, "accounts"), *srv = cJSON_AddArrayToObject(j, "servers");
     for (int i = 0; i < pz_nacc; i++) {
@@ -129,6 +130,9 @@ void pz_save(void) {
     free(txt);
     free(p);
     free(tmp);
+}
+void pz_save(void) {
+    store();
     pz_gen++;
 }
 
@@ -161,6 +165,9 @@ static void drop_keys(char (*keys)[160], int *n, const char *srv_id) {
 void pz_server_remove(int i) {
     pz_pick_clear(); /* the choices are kept by server index */
     if (i < 0 || i >= pz_nsrv) return;
+    pz_row_clear(); /* the home row and "Continue" too */
+    pz_play_forget();
+    pz_removed++;
     bool other = false; /* the same server signed in twice (Jellyfin/Emby users): keep its keys */
     for (int k = 0; k < pz_nsrv; k++) other |= k != i && !strcmp(pz_srv[k].id, pz_srv[i].id);
     if (!other) { drop_keys(pz_hidden, &pz_nhidden, pz_srv[i].id); drop_keys(pz_order, &pz_norder, pz_srv[i].id); }
@@ -204,7 +211,10 @@ void pz_tell_logout(const PzServer *s, int n) {
 
 /* sign out of everything, then all is wiped */
 void pz_forget(void) {
+    pz_forgets++;
+    pz_removed++;
     pz_pick_clear();
+    pz_play_forget();
     pz_sub_cleanup();
     pz_tell_logout(pz_srv, pz_nsrv);
     explicit_bzero(pz_acc, sizeof pz_acc);
@@ -311,7 +321,8 @@ void pz_lib_set_hidden(const PzLib *l, bool hide) {
         memmove(pz_hidden[at], pz_hidden[at + 1], 160 * (size_t)(pz_nhidden - at - 1));
         pz_nhidden--;
     }
-    pz_save();
+    store();
+    pz_lib_gen++;
 }
 /* the saved order first; libraries never ordered keep the servers' order after them */
 static int order_of(const PzLib *l) {
@@ -332,5 +343,6 @@ void pz_lib_save_order(const PzLib *libs, int n) {
     explicit_bzero(pz_order, sizeof pz_order);
     pz_norder = 0;
     for (int i = 0; i < n && pz_norder < PZ_MAX_LIBKEYS; i++) pz_lib_key(&libs[i], pz_order[pz_norder++], 160);
-    pz_save();
+    store();
+    pz_lib_gen++;
 }

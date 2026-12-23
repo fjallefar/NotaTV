@@ -25,6 +25,7 @@ typedef struct {
     int cap, total;
     unsigned char *pg;     /* per page: 0 = not asked, 1 = loading, 2 = here */
     bool known;            /* total known after the first page */
+    bool again;            /* asked again: what is shown stays until the new pages come (the first one has the new total) */
     int err;               /* the first page failed: PZE_* (the error screen) */
     double hold;           /* a page failed: no new asks before this time (not in every frame) */
     int sel, cols, gen;
@@ -94,8 +95,15 @@ static void grid_free(Grid *g) {
     g->it = NULL;
     g->pg = NULL;
     g->cap = g->total = 0;
-    g->known = false;
+    g->known = g->again = false;
     g->err = PZE_OK;
+}
+
+/* fewer titles than before (e.g. "Unwatched only" after one was seen) */
+static void grid_shrink(Grid *g, int n) {
+    for (int i = n; i < g->cap; i++) pz_item_free(&g->it[i]);
+    if (n < g->cap) g->cap = n;
+    g->total = n;
 }
 
 static void grid_grow(Grid *g, int cap) {
@@ -140,7 +148,12 @@ static void lj_done(void *arg) {
             free(j);
             return;
         }
+        int got = j->n;
         if (!g->known) { g->known = true; g->total = j->total; }
+        else if (g->again && j->page == 0 && j->kind == K_PAGE && (got || !j->err)) {
+            g->again = false;
+            grid_shrink(g, j->total > got ? j->total : got);
+        }
         else if (j->total > g->total) g->total = j->total;
         grid_grow(g, g->total > start + j->n ? g->total : start + j->n);
         for (int i = 0; i < j->n; i++) {
@@ -150,8 +163,8 @@ static void lj_done(void *arg) {
         free(j->it);
         j->it = NULL;
         j->n = 0;
-        if (g->pg) g->pg[j->page] = j->err && !j->n ? 0 : 2; /* failed: asked again when it is on screen again */
-        if (j->err && !j->n) g->hold = app_time() + 5;
+        if (g->pg) g->pg[j->page] = j->err && !got ? 0 : 2; /* failed: asked again when it is on screen again */
+        if (j->err && !got) g->hold = app_time() + 5;
         if (j->kind == K_GENRES) tabs_build(v); /* Genres shows only when there are some */
     }
     if (j->kind == K_ROWS) for (int i = 0; i < j->n && j->rows; i++) pz_row_free(&j->rows[i]);
@@ -194,7 +207,7 @@ static void grid_need(PzLibView *v, int gi, int i) {
 static void grid_reset(PzLibView *v, int gi) {
     Grid *g = &v->g[gi];
     grid_free(g);
-    g->gen++;
+    g->gen = pz_serial();
     g->sel = 0;
     g->sy = 0;
     if (gi == G_GENRE) { v->genres_loaded = false; submit(v, K_GENRES, G_GENRE, 0, g->gen); }
@@ -202,7 +215,7 @@ static void grid_reset(PzLibView *v, int gi) {
 }
 
 static void letters_load(PzLibView *v) {
-    v->letters_gen++;
+    v->letters_gen = pz_serial();
     if (v->lib.kind == PL_MUSIC) return;
     submit(v, K_LETTERS, 0, 0, v->letters_gen);
 }
@@ -213,7 +226,7 @@ static void browse_reload(PzLibView *v) {
 }
 
 static void rec_load(PzLibView *v) {
-    v->rec_gen++;
+    v->rec_gen = pz_serial();
     v->rec_loading = true;
     submit(v, K_ROWS, 0, 0, v->rec_gen);
 }
@@ -413,18 +426,27 @@ const PzLib *pz_libview_lib(const PzLibView *v) { return &v->lib; }
 void pz_libview_reload(PzLibView *v) {
     live = v;
     if (v->rec_loaded) rec_load(v);
-    /* the grids keep their place: the loaded pages are asked again */
+    /* the grids keep their place and what they show: the pages are asked again as they are needed */
     for (int gi = 0; gi < G_GENRE; gi++) {
         Grid *g = &v->g[gi];
         if (!g->pg) continue;
-        int sel = g->sel;
-        float sy = g->sy;
-        grid_free(g);
-        g->gen++;
-        g->sel = sel;
-        g->sy = sy;
-        grid_need(v, gi, 0); /* the focused page is asked by update once the total is known */
+        if (!g->known || !g->cap) { /* nothing here yet, or empty */
+            grid_free(g);
+            g->gen = pz_serial();
+            grid_need(v, gi, 0);
+            continue;
+        }
+        g->gen = pz_serial();
+        g->again = true;
+        g->hold = 0;
+        memset(g->pg, 0, (size_t)(g->cap + PAGE - 1) / PAGE);
+        grid_need(v, gi, 0); /* the total; the pages on screen are asked by update */
     }
+}
+
+void pz_libview_marked(const PzItem *it, bool watched) {
+    for (int gi = 0; live && gi < G_GENRE; gi++)
+        for (int i = 0; i < live->g[gi].cap; i++) pz_item_marked(&live->g[gi].it[i], it, watched);
 }
 
 void pz_libview_update(PzLibView *v, float dt) {
@@ -615,7 +637,7 @@ static bool grid_input(PzLibView *v, int gi, const InputEvent *ev) {
         return true;
     }
     case A_INFO:
-        if (!ev->repeat && gi != G_GENRE && g->sel < n && g->it[g->sel].id) pz_watch_menu(&g->it[g->sel], NULL, NULL);
+        if (!ev->repeat && gi != G_GENRE && g->sel < n && g->it[g->sel].id) pz_watch_menu(&g->it[g->sel], NULL);
         return true;
     case A_BACK:
         if (g->sel >= c) { g->sel = 0; return true; }
