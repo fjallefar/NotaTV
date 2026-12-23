@@ -1,0 +1,101 @@
+raop_rtp_mirror: close the listening socket when the mirror thread exits by itself
+
+diff --git a/lib/raop_rtp_mirror.c b/lib/raop_rtp_mirror.c
+index 2efee1b..2b3cdba 100644
+--- a/lib/raop_rtp_mirror.c
++++ b/lib/raop_rtp_mirror.c
+@@ -160,6 +160,7 @@ raop_rtp_mirror_t *raop_rtp_mirror_init(logger_t *logger, raop_callbacks_t *call
+     }
+     raop_rtp_mirror->running = 0;
+     raop_rtp_mirror->joined = 1;
++    raop_rtp_mirror->mirror_data_sock = -1;
+     raop_rtp_mirror->flush = NO_FLUSH;
+ 
+     MUTEX_CREATE(raop_rtp_mirror->run_mutex);
+@@ -840,10 +841,15 @@ raop_rtp_mirror_thread(void *arg)
+         CLOSESOCKET(stream_fd);
+     }
+ 
+-    // Ensure running reflects the actual state
++    /* A client drop ends this thread on its own, where stop() would return
++     * early because running is already false, so close the listening socket here. */
+     MUTEX_LOCK(raop_rtp_mirror->run_mutex);
+-    raop_rtp_mirror->running = false;
++    if (raop_rtp_mirror->mirror_data_sock != -1) {
++        CLOSESOCKET(raop_rtp_mirror->mirror_data_sock);
++        raop_rtp_mirror->mirror_data_sock = -1;
++    }
+     MUTEX_UNLOCK(raop_rtp_mirror->run_mutex);
++
+     if (raop_rtp_mirror->callbacks.mirror_video_running) {
+         raop_rtp_mirror->callbacks.mirror_video_running(raop_rtp_mirror->callbacks.cls, false);
+     }
+@@ -854,11 +860,20 @@ raop_rtp_mirror_thread(void *arg)
+     }
+ 
+     if (unsupported_codec) {
+-        CLOSESOCKET(raop_rtp_mirror->mirror_data_sock);
+-        raop_rtp_mirror_stop(raop_rtp_mirror);
+         raop_rtp_mirror->callbacks.video_reset(raop_rtp_mirror->callbacks.cls, RESET_TYPE_RTP_SHUTDOWN);
+     }
+ 
++    /* If stop() did not ask for this exit, detach so a later start() can run
++     * without leaving an unjoined thread behind. */
++    MUTEX_LOCK(raop_rtp_mirror->run_mutex);
++    bool self_exit = raop_rtp_mirror->running;
++    raop_rtp_mirror->running = 0;
++    if (self_exit) {
++        pthread_detach(pthread_self());
++        raop_rtp_mirror->joined = 1;
++    }
++    MUTEX_UNLOCK(raop_rtp_mirror->run_mutex);
++
+     return 0;
+ }
+ 
+@@ -930,16 +945,27 @@ raop_rtp_mirror_start(raop_rtp_mirror_t *raop_rtp_mirror, unsigned short *mirror
+     }
+ 
+     THREAD_CREATE(raop_rtp_mirror->thread_mirror, raop_rtp_mirror_thread, raop_rtp_mirror);
++    if (!raop_rtp_mirror->thread_mirror) {
++        logger_log(raop_rtp_mirror->logger, LOGGER_ERR, "raop_rtp_mirror failed to create thread");
++        raop_rtp_mirror->running = 0;
++        raop_rtp_mirror->joined = 1;
++        if (raop_rtp_mirror->mirror_data_sock != -1) {
++            CLOSESOCKET(raop_rtp_mirror->mirror_data_sock);
++            raop_rtp_mirror->mirror_data_sock = -1;
++        }
++        if (raop_rtp_mirror->callbacks.mirror_video_running) {
++            raop_rtp_mirror->callbacks.mirror_video_running(raop_rtp_mirror->callbacks.cls, false);
++        }
++    }
+     MUTEX_UNLOCK(raop_rtp_mirror->run_mutex);
+ }
+ 
+ void raop_rtp_mirror_stop(raop_rtp_mirror_t *raop_rtp_mirror) {
+     assert(raop_rtp_mirror);
+ 
+-    /* Check that we are running and thread is not
+-     * joined (should never be while still running) */
++    /* joined is only set once no thread needs to be joined (also after self-exit) */
+     MUTEX_LOCK(raop_rtp_mirror->run_mutex);
+-    if (!raop_rtp_mirror->running || raop_rtp_mirror->joined) {
++    if (raop_rtp_mirror->joined) {
+         MUTEX_UNLOCK(raop_rtp_mirror->run_mutex);
+         return;
+     }
+@@ -949,13 +975,11 @@ void raop_rtp_mirror_stop(raop_rtp_mirror_t *raop_rtp_mirror) {
+     /* Join the thread */
+     THREAD_JOIN(raop_rtp_mirror->thread_mirror);
+ 
++    MUTEX_LOCK(raop_rtp_mirror->run_mutex);
+     if (raop_rtp_mirror->mirror_data_sock != -1) {
+         CLOSESOCKET(raop_rtp_mirror->mirror_data_sock);
+         raop_rtp_mirror->mirror_data_sock = -1;
+     }
+-
+-    /* Mark thread as joined */
+-    MUTEX_LOCK(raop_rtp_mirror->run_mutex);
+     raop_rtp_mirror->joined = 1;
+     MUTEX_UNLOCK(raop_rtp_mirror->run_mutex);
+ }

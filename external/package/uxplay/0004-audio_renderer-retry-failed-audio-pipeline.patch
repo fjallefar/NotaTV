@@ -1,0 +1,307 @@
+audio_renderer: drop and retry failed audio pipeline instead of ending mirroring
+
+diff --git a/renderers/audio_renderer.c b/renderers/audio_renderer.c
+index ddcd14e..5389cd4 100644
+--- a/renderers/audio_renderer.c
++++ b/renderers/audio_renderer.c
+@@ -25,6 +25,7 @@
+ #include <gst/app/gstappsrc.h>
+ #include "audio_renderer.h"
+ #define SECOND_IN_NSECS 1000000000UL
++#define AUDIO_RETRY_US 1000000  /* try a failed audio pipeline again about once a second */
+ 
+ #define NFORMATS 2     /* set to 4 to enable AAC_LD and PCM:  allowed, but  never seen in real-world use */
+ 
+@@ -48,9 +49,13 @@ typedef struct audio_renderer_s {
+     GstElement *volume;
+     GstBus *bus;
+     unsigned char ct;
++    gboolean failed;       /* pipeline error: drop audio until the next retry */
++    gboolean error_logged; /* this outage was logged once, don't flood the log */
++    gint64 retry_at;       /* monotonic time (us) for the next start attempt */
+ } audio_renderer_t ;
+ static audio_renderer_t *renderer_type[NFORMATS];
+ static audio_renderer_t *renderer = NULL;
++G_LOCK_DEFINE_STATIC(audio_renderer_lock);
+ 
+ /* GStreamer Caps strings for Airplay-defined audio compression types (ct) */
+ 
+@@ -238,14 +243,25 @@ void audio_renderer_init(logger_t *render_logger, const char* audiosink, const b
+     }
+ }
+ 
+-void audio_renderer_stop() {
++static void audio_renderer_stop_locked(void) {
+     if (renderer) {
+-        gst_app_src_end_of_stream(GST_APP_SRC(renderer->appsrc));
++        if (!renderer->failed) {
++            gst_app_src_end_of_stream(GST_APP_SRC(renderer->appsrc));
++        }
+         gst_element_set_state (renderer->pipeline, GST_STATE_NULL);
++        renderer->failed = FALSE;
++        renderer->error_logged = FALSE;
++        renderer->retry_at = 0;
+         renderer = NULL;
+     }
+ }
+ 
++void audio_renderer_stop() {
++    G_LOCK(audio_renderer_lock);
++    audio_renderer_stop_locked();
++    G_UNLOCK(audio_renderer_lock);
++}
++
+ static void get_renderer_type(unsigned char *ct, int *id) {
+     render_audio = FALSE;
+     *id = -1;
+@@ -282,45 +298,105 @@ static void get_renderer_type(unsigned char *ct, int *id) {
+     }
+ }
+ 
++static gboolean audio_renderer_play_locked(audio_renderer_t *r) {
++    GstStateChangeReturn ret = gst_element_set_state(r->pipeline, GST_STATE_PLAYING);
++    if (ret == GST_STATE_CHANGE_FAILURE) {
++        /* release the device so a later retry starts from NULL */
++        gst_element_set_state(r->pipeline, GST_STATE_NULL);
++        return FALSE;
++    }
++    gst_audio_pipeline_base_time = gst_element_get_base_time(r->appsrc);
++    return TRUE;
++}
++
++static void audio_renderer_start_locked(audio_renderer_t *r, int id) {
++    r->failed = FALSE;
++    r->error_logged = FALSE;
++    r->retry_at = 0;
++    if (!audio_renderer_play_locked(r)) {
++        logger_log(logger, LOGGER_ERR, "GStreamer audio pipeline failed to start (%s); dropping audio and retrying once a second", format[id]);
++        r->error_logged = TRUE;
++        r->failed = TRUE;
++        r->retry_at = g_get_monotonic_time() + AUDIO_RETRY_US;
++    }
++}
++
+ void  audio_renderer_start(unsigned char *ct) {
+     int id = -1;
++    G_LOCK(audio_renderer_lock);
+     get_renderer_type(ct, &id);
+     if (id >= 0 && renderer) {
+         if(*ct != renderer->ct) {
+-            gst_app_src_end_of_stream(GST_APP_SRC(renderer->appsrc));
+-            gst_element_set_state (renderer->pipeline, GST_STATE_NULL);
++            audio_renderer_t *old = renderer;
++            if (!old->failed) {
++                gst_app_src_end_of_stream(GST_APP_SRC(old->appsrc));
++            }
++            gst_element_set_state (old->pipeline, GST_STATE_NULL);
++            old->failed = FALSE;
++            old->error_logged = FALSE;
++            old->retry_at = 0;
+             logger_log(logger, LOGGER_INFO, "changed audio connection, format %s", format[id]);
+             renderer = renderer_type[id];
+-            gst_element_set_state (renderer->pipeline, GST_STATE_PLAYING);
+-            gst_audio_pipeline_base_time = gst_element_get_base_time(renderer->appsrc);
++            audio_renderer_start_locked(renderer, id);
+         }
+     } else if (id >= 0) {
+         logger_log(logger, LOGGER_INFO, "start audio connection, format %s", format[id]);
+         renderer = renderer_type[id];
+-        gst_element_set_state (renderer->pipeline, GST_STATE_PLAYING);
+-        gst_audio_pipeline_base_time = gst_element_get_base_time(renderer->appsrc);
++        audio_renderer_start_locked(renderer, id);
+     } else {
+         logger_log(logger, LOGGER_ERR, "unknown audio compression type ct = %d", *ct);
+     }
++    G_UNLOCK(audio_renderer_lock);
+ }
+ 
+ void audio_renderer_render_buffer(unsigned char* data, int *data_len, unsigned short *seqnum, uint64_t *ntp_time) {
+     GstBuffer *buffer = NULL;
++    GstElement *appsrc = NULL;
++    unsigned char ct = 0;
++    gboolean use_sync = FALSE;
++    GstClockTime base_time = GST_CLOCK_TIME_NONE;
++    GstClockTime pts = GST_CLOCK_TIME_NONE;
++
++    G_LOCK(audio_renderer_lock);
++    if (!render_audio) {    /* do nothing unless render_audio == TRUE */
++        G_UNLOCK(audio_renderer_lock);
++        return;
++    }
++    if (renderer == NULL || data_len == NULL || *data_len <= 0 || data == NULL) {
++        G_UNLOCK(audio_renderer_lock);
++        return;
++    }
++    if (renderer->failed) {
++        if (g_get_monotonic_time() >= renderer->retry_at) {
++            if (audio_renderer_play_locked(renderer)) {
++                renderer->failed = FALSE;
++                renderer->retry_at = 0;
++            } else {
++                renderer->retry_at = g_get_monotonic_time() + AUDIO_RETRY_US;
++            }
++        }
++        G_UNLOCK(audio_renderer_lock);
++        return;
++    }
+ 
+-    if (!render_audio) return;    /* do nothing unless render_audio == TRUE */
++    pts = (GstClockTime) *ntp_time ;    /* now in nsecs */
++    use_sync = sync;
++    base_time = gst_audio_pipeline_base_time;
++    ct = renderer->ct;
++    appsrc = GST_ELEMENT(gst_object_ref(renderer->appsrc));
++    G_UNLOCK(audio_renderer_lock);
+ 
+-    GstClockTime pts = (GstClockTime) *ntp_time ;    /* now in nsecs */
+     //GstClockTimeDiff latency = GST_CLOCK_DIFF(gst_element_get_current_clock_time (renderer->appsrc), pts);
+-    if (sync) {
+-        if (pts >= gst_audio_pipeline_base_time) {
+-            pts -= gst_audio_pipeline_base_time;
++    if (use_sync) {
++        if (pts >= base_time) {
++            pts -= base_time;
+         } else {
+             logger_log(logger, LOGGER_ERR, "*** invalid ntp_time < gst_audio_pipeline_base_time\n%8.6f ntp_time\n%8.6f base_time",
+-                       ((double) *ntp_time) / SECOND_IN_NSECS, ((double) gst_audio_pipeline_base_time) / SECOND_IN_NSECS);
++                       ((double) *ntp_time) / SECOND_IN_NSECS, ((double) base_time) / SECOND_IN_NSECS);
++            gst_object_unref(appsrc);
+             return;
+         }
+     }
+-    if (data_len == 0 || renderer == NULL) return;
+ 
+     /* all audio received seems to be either ct = 8 (AAC_ELD 44100/2 spf 460 ) AirPlay Mirror protocol *
+      * or ct = 2 (ALAC 44100/16/2 spf 352) AirPlay protocol.                                           *
+@@ -332,12 +408,12 @@ void audio_renderer_render_buffer(unsigned char* data, int *data_len, unsigned s
+     buffer = gst_buffer_new_allocate(NULL, *data_len, NULL);
+     g_assert(buffer != NULL);
+     //g_print("audio latency %8.6f\n", (double) latency / SECOND_IN_NSECS);
+-    if (sync) {
++    if (use_sync) {
+         GST_BUFFER_PTS(buffer) = pts;
+     }
+     gst_buffer_fill(buffer, 0, data, *data_len);
+     bool valid = false;
+-    switch (renderer->ct){
++    switch (ct){
+     case 8: /*AAC-ELD*/
+         switch (data[0]){
+         case 0x8c:
+@@ -364,28 +440,37 @@ void audio_renderer_render_buffer(unsigned char* data, int *data_len, unsigned s
+         break;
+     }
+     if (valid) {
+-        gst_app_src_push_buffer(GST_APP_SRC(renderer->appsrc), buffer);
++        gst_app_src_push_buffer(GST_APP_SRC(appsrc), buffer);
+     } else {
+-        logger_log(logger, LOGGER_ERR, "*** ERROR invalid  audio frame (compression_type %d) skipped ", renderer->ct);
++        gst_buffer_unref(buffer);
++        logger_log(logger, LOGGER_ERR, "*** ERROR invalid  audio frame (compression_type %d) skipped ", ct);
+         logger_log(logger, LOGGER_ERR, "***       first byte of invalid frame was  0x%2.2x ", (unsigned int) data[0]);
+     }
++    gst_object_unref(appsrc);
+ }
+ 
+ void audio_renderer_set_volume(double volume) {
++    G_LOCK(audio_renderer_lock);
+     if (!renderer) {
++       G_UNLOCK(audio_renderer_lock);
+        return;
+     }
+     volume = (volume > 10.0) ? 10.0 : volume;
+     volume = (volume < 0.0) ? 0.0 : volume;
+     g_object_set(renderer->volume, "volume", volume, NULL);
++    G_UNLOCK(audio_renderer_lock);
+ }
+ 
+ void audio_renderer_flush() {
+ }
+ 
+ void audio_renderer_destroy() {
+-    audio_renderer_stop();
++    G_LOCK(audio_renderer_lock);
++    audio_renderer_stop_locked();
+     for (int i = 0; i < NFORMATS ; i++ ) {
++        if (!renderer_type[i]) {
++            continue;
++        }
+         gst_object_unref (renderer_type[i]->bus);
+         renderer_type[i]->bus = NULL;
+         gst_object_unref (renderer_type[i]->volume);
+@@ -395,26 +480,57 @@ void audio_renderer_destroy() {
+         gst_object_unref (renderer_type[i]->pipeline);
+         renderer_type[i]->pipeline = NULL;
+         free(renderer_type[i]);
++        renderer_type[i] = NULL;
+     }
++    G_UNLOCK(audio_renderer_lock);
+ }
+ 
+-static gboolean gstreamer_audio_pipeline_bus_callback(GstBus *bus, GstMessage *message, void *loop) {
++static gboolean gstreamer_audio_pipeline_bus_callback(GstBus *bus, GstMessage *message, void *data) {
++    int id = GPOINTER_TO_INT(data);
++    (void) bus;
+     switch (GST_MESSAGE_TYPE(message)) {
+     case GST_MESSAGE_ERROR: {
+         GError *err = NULL;
+         gchar *debug = NULL;
+         gst_message_parse_error (message, &err, &debug);
+-        logger_log(logger, LOGGER_INFO, "GStreamer error (audio): %s %s", GST_MESSAGE_SRC_NAME(message),err->message);
+-        g_error_free(err);
+-        g_free(debug);
+-        if (renderer->appsrc) {
+-            gst_app_src_end_of_stream (GST_APP_SRC(renderer->appsrc));
++        G_LOCK(audio_renderer_lock);
++        if (id >= 0 && id < NFORMATS && renderer == renderer_type[id]) {
++            if (!renderer->error_logged) {
++                logger_log(logger, LOGGER_ERR, "GStreamer error (audio): %s %s; dropping audio and retrying once a second",
++                           GST_MESSAGE_SRC_NAME(message), err ? err->message : "unknown");
++                renderer->error_logged = TRUE;
++            }
++            if (!renderer->failed) {
++                renderer->failed = TRUE;
++                renderer->retry_at = g_get_monotonic_time() + AUDIO_RETRY_US;
++                /* tear down only the audio pipeline; video and connection stay alive */
++                gst_element_set_state (renderer->pipeline, GST_STATE_NULL);
++            }
++        } else {
++            logger_log(logger, LOGGER_DEBUG, "GStreamer error on inactive audio pipeline: %s %s",
++                       GST_MESSAGE_SRC_NAME(message), err ? err->message : "unknown");
+         }
+-        gst_bus_set_flushing(bus, TRUE);
+-        gst_element_set_state (renderer->pipeline, GST_STATE_READY);
+-        g_main_loop_quit( (GMainLoop *) loop);
++        G_UNLOCK(audio_renderer_lock);
++        if (err) {
++            g_error_free(err);
++        }
++        g_free(debug);
+ 	break;
+     }
++    case GST_MESSAGE_STATE_CHANGED: {
++        GstState old_state, new_state, pending;
++        gst_message_parse_state_changed(message, &old_state, &new_state, &pending);
++        if (new_state == GST_STATE_PLAYING) {
++            G_LOCK(audio_renderer_lock);
++            if (id >= 0 && id < NFORMATS && renderer == renderer_type[id] && !renderer->failed
++                && renderer->error_logged && GST_MESSAGE_SRC(message) == GST_OBJECT_CAST(renderer->pipeline)) {
++                logger_log(logger, LOGGER_INFO, "GStreamer audio pipeline recovered, format %s", format[id]);
++                renderer->error_logged = FALSE;
++            }
++            G_UNLOCK(audio_renderer_lock);
++        }
++        break;
++    }
+     case GST_MESSAGE_EOS:
+         logger_log(logger, LOGGER_INFO, "GStreamer: End-Of-Stream (audio)");
+         break;
+@@ -432,6 +548,7 @@ static gboolean gstreamer_audio_pipeline_bus_callback(GstBus *bus, GstMessage *m
+ 
+ unsigned int audio_renderer_listen(void *loop, int id) {
+     g_assert(id >= 0 && id < NFORMATS);
++    (void) loop; /* audio errors are handled here now, they must not quit the main loop */
+     return (unsigned int) gst_bus_add_watch(renderer_type[id]->bus,(GstBusFunc)
+-                                            gstreamer_audio_pipeline_bus_callback, (gpointer) loop); 
++                                            gstreamer_audio_pipeline_bus_callback, GINT_TO_POINTER(id)); 
+ }
