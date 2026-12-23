@@ -1,6 +1,6 @@
 {
   "id": "drtv",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "api": 2,
   "name": "DRTV",
   "desc": "DR's live channels and programmes - free, no account needed",
@@ -11,11 +11,11 @@
   "order": 36,
   "default": false,
   "changes": {
-    "summary": "Subtitles work again",
+    "summary": "Signing out, going back and Play work better",
     "points": [
-      "Subtitles in films and series can be read again",
-      "The guide shows what is on just after midnight UTC",
-      "Try again loads the same page"
+      "Signing out during a slow request no longer freezes DRTV",
+      "Back to the front page returns to the same row and programme when signed in",
+      "Play on a series starts the episode you watched last, or the next one if you finished it"
     ]
   }
 }

@@ -224,3 +224,15 @@ msgstr "Programoversigten viser, hvad der sendes lige efter midnat UTC"
 
 msgid "Try again loads the same page"
 msgstr "Prøv igen henter den samme side"
+
+msgid "Signing out, going back and Play work better"
+msgstr "Log ud, tilbage og Afspil virker bedre"
+
+msgid "Signing out during a slow request no longer freezes DRTV"
+msgstr "Log ud under en langsom forespørgsel fryser ikke længere DRTV"
+
+msgid "Back to the front page returns to the same row and programme when signed in"
+msgstr "Tilbage til forsiden lander på samme række og program, når du er logget ind"
+
+msgid "Play on a series starts the episode you watched last, or the next one if you finished it"
+msgstr "Afspil på en serie starter det afsnit, du så sidst, eller det næste, hvis du blev færdig med det"

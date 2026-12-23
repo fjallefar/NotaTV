@@ -157,15 +157,34 @@ static void rand_bytes(uint8_t *b, size_t n) {
 /* ---------- tokens ----------
  * DR's API wants two tokens: "UserAccount" (playback) and "UserProfile" (search, live, lists). Without an account
  * they come from anonymous-sso; with an account from the login (refresh token in <data>/apps/drtv/login). They
- * last about 12 hours and live in memory only. Fetched by the worker threads under tok_mu. */
+ * last about 12 hours and live in memory only. fetch_mu serialises the network work in worker threads; tok_mu only
+ * protects the tok_* strings and tok_exp, and is never held across network or file I/O. */
 static SDL_Mutex *tok_mu;
+static SDL_Mutex *fetch_mu; /* worker threads only: the UI thread must never wait for a token fetch */
+static SDL_Mutex *login_mu; /* the login file and login_lost against sign-out on the UI thread */
 static char tok_account[4096], tok_profile[4096];
 static time_t tok_exp;
 static SDL_AtomicInt login_lost; /* a worker found the saved login rejected by DR */
 static SDL_AtomicInt signout_a;  /* increased on sign-out: a login that finishes afterwards is not saved */
 static char dev_id[40];
 
-static bool tokens_parse(cJSON *arr) {
+static void login_lock(void) { if (login_mu) SDL_LockMutex(login_mu); }
+static void login_unlock(void) { if (login_mu) SDL_UnlockMutex(login_mu); }
+static void signout_bump(void) { /* the sign-out and the login wipe are one step for token workers */
+    login_lock();
+    SDL_AddAtomicInt(&signout_a, 1);
+    char *p = app_file("login");
+    wipe_file(p);
+    free(p);
+    login_unlock();
+}
+static void login_lost_set(int sg) {
+    login_lock();
+    if (SDL_GetAtomicInt(&signout_a) == sg) SDL_SetAtomicInt(&login_lost, 1);
+    login_unlock();
+}
+
+static bool tokens_parse(cJSON *arr, int sg) {
     if (!cJSON_IsArray(arr)) return false;
     char acc[4096] = "", prof[4096] = "";
     time_t exp = 0;
@@ -179,14 +198,24 @@ static bool tokens_parse(cJSON *arr) {
         if (e && (!exp || e < exp)) exp = e;
     }
     if (!acc[0]) return false;
+    SDL_LockMutex(tok_mu);
+    if (SDL_GetAtomicInt(&signout_a) != sg) { /* signed out while the request was in flight */
+        SDL_UnlockMutex(tok_mu);
+        return false;
+    }
     snprintf(tok_account, sizeof tok_account, "%s", acc);
     snprintf(tok_profile, sizeof tok_profile, "%s", prof[0] ? prof : acc);
     tok_exp = exp ? exp : time(NULL) + 3600;
+    SDL_UnlockMutex(tok_mu);
     return true;
 }
 
-static bool tokens_anonymous(void) {
-    char *body = str_printf("{\"deviceId\":\"%s\",\"scopes\":[\"Catalog\"],\"optout\":false}", dev_id);
+static bool tokens_anonymous(int sg) {
+    char dev[40];
+    login_lock();
+    snprintf(dev, sizeof dev, "%s", dev_id);
+    login_unlock();
+    char *body = str_printf("{\"deviceId\":\"%s\",\"scopes\":[\"Catalog\"],\"optout\":false}", dev);
     static const char *const h[] = {"Content-Type: application/json", "Accept: application/json", NULL};
     HttpBuf b;
     memset(&b, 0, sizeof b);
@@ -194,7 +223,7 @@ static bool tokens_anonymous(void) {
     if (http_request("POST", DR_API "/authorization/anonymous-sso?device=web_browser&ff=idp,ldp,rpt&lang=da&supportFallbackToken=true",
                      h, body, &b, 15) && b.status == 200 && b.data) {
         cJSON *j = cJSON_Parse(b.data);
-        ok = tokens_parse(j);
+        ok = tokens_parse(j, sg);
         cJSON_Delete(j);
     }
     if (!ok) tlog("drtv: anonymous token failed (%ld)", b.status);
@@ -204,7 +233,7 @@ static bool tokens_anonymous(void) {
 }
 
 /* DR's login tokens (OIDC) -> the API's tokens */
-static bool tokens_exchange(cJSON *oidc) {
+static bool tokens_exchange(cJSON *oidc, int sg) {
     const char *at = jv(oidc, "access_token"), *it = jv(oidc, "id_token");
     if (!at || !it) return false;
     cJSON *o = cJSON_CreateObject();
@@ -222,7 +251,7 @@ static bool tokens_exchange(cJSON *oidc) {
     bool ok = false;
     if (http_request("POST", DR_API "/authorization/exchange", h, body, &b, 15) && b.status == 200 && b.data) {
         cJSON *j = cJSON_Parse(b.data);
-        ok = tokens_parse(j);
+        ok = tokens_parse(j, sg);
         cJSON_Delete(j);
     }
     if (!ok) tlog("drtv: token exchange failed (%ld)", b.status);
@@ -245,31 +274,48 @@ static cJSON *oidc_token(const char *form, long *status) {
 }
 
 static char *login_read(void) {
-    char *p = app_file("login"), *s = file_read_all(p, 16384);
+    char *p = app_file("login");
+    login_lock();
+    char *s = file_read_all(p, 16384);
+    login_unlock();
     free(p);
     if (s) str_trim(s);
     if (s && !*s) { free(s); s = NULL; }
     return s;
 }
-static void login_write(const char *rt) {
-    ensure_dir();
-    char *p = app_file("login"), *tmp = str_printf("%s.tmp", p);
-    FILE *f = fopen(tmp, "w");
-    if (f) {
-        fchmod(fileno(f), 0600);
-        fprintf(f, "%s\n", rt);
-        fclose(f);
-        rename(tmp, p);
+/* false when a sign-out happened before it could be written */
+static bool login_write(const char *rt, int sg) {
+    bool ok = false;
+    login_lock();
+    if (SDL_GetAtomicInt(&signout_a) == sg) {
+        ensure_dir();
+        char *p = app_file("login"), *tmp = str_printf("%s.tmp", p);
+        FILE *f = fopen(tmp, "w");
+        if (f) {
+            fchmod(fileno(f), 0600);
+            fprintf(f, "%s\n", rt);
+            if (fclose(f) == 0 && rename(tmp, p) == 0) ok = true;
+            else unlink(tmp);
+        }
+        free(tmp);
+        free(p);
     }
-    free(tmp);
+    login_unlock();
+    return ok;
+}
+static void login_wipe(void) {
+    char *p = app_file("login");
+    login_lock();
+    wipe_file(p);
+    login_unlock();
     free(p);
 }
 
 /* 1 = signed in again, 0 = no connection (try later), -1 = DR no longer accepts the login */
-static int tokens_login_refresh(void) {
+static int tokens_login_refresh(int sg) {
     char *rt = login_read();
     if (!rt) return -1;
-    int sg = SDL_GetAtomicInt(&signout_a);
+    if (SDL_GetAtomicInt(&signout_a) != sg) { free(rt); return 0; }
     char *enc = url_encode(rt), *form = str_printf("client_id=%s&refresh_token=%s&grant_type=refresh_token", DR_CLIENT_ID, enc);
     long st = 0;
     cJSON *t = oidc_token(form, &st);
@@ -278,8 +324,9 @@ static int tokens_login_refresh(void) {
     free(rt);
     if (!t) return st >= 400 && st < 500 ? -1 : 0;
     const char *nrt = jv(t, "refresh_token");
-    if (nrt && *nrt && sg == SDL_GetAtomicInt(&signout_a)) login_write(nrt); /* it may be replaced on every use */
-    int r = tokens_exchange(t) ? 1 : 0;
+    if (nrt && *nrt) login_write(nrt, sg); /* it may be replaced on every use */
+    if (SDL_GetAtomicInt(&signout_a) != sg) { cJSON_Delete(t); return 0; }
+    int r = tokens_exchange(t, sg) ? 1 : 0;
     cJSON_Delete(t);
     return r;
 }
@@ -287,26 +334,69 @@ static int tokens_login_refresh(void) {
 /* kind 1 = UserAccount, 2 = UserProfile. Worker threads only (may make network calls). */
 static bool tokens_get(int kind, char *out, size_t n) {
     SDL_LockMutex(tok_mu);
-    if (!tok_account[0] || time(NULL) > tok_exp - 600) {
-        tok_account[0] = tok_profile[0] = 0;
-        char *saved = can_login() ? login_read() : NULL;
-        if (saved) {
-            free(saved);
-            int r = tokens_login_refresh();
-            if (r < 0) { SDL_SetAtomicInt(&login_lost, 1); tokens_anonymous(); }
-            /* r == 0: no connection - do not quietly continue without the account */
-        } else {
-            tokens_anonymous();
+    if (tok_account[0] && time(NULL) <= tok_exp - 600) {
+        snprintf(out, n, "%s", kind == 2 ? tok_profile : tok_account);
+        SDL_UnlockMutex(tok_mu);
+        return out[0] != 0;
+    }
+    SDL_UnlockMutex(tok_mu);
+
+    SDL_LockMutex(fetch_mu);
+    /* another worker may have refreshed while we waited for fetch_mu */
+    SDL_LockMutex(tok_mu);
+    if (tok_account[0] && time(NULL) <= tok_exp - 600) {
+        snprintf(out, n, "%s", kind == 2 ? tok_profile : tok_account);
+        SDL_UnlockMutex(tok_mu);
+        SDL_UnlockMutex(fetch_mu);
+        return out[0] != 0;
+    }
+    tok_account[0] = tok_profile[0] = 0;
+    tok_exp = 0;
+    SDL_UnlockMutex(tok_mu);
+
+    int sg = SDL_GetAtomicInt(&signout_a);
+    char *saved = can_login() ? login_read() : NULL;
+    if (SDL_GetAtomicInt(&signout_a) != sg) { free(saved); SDL_UnlockMutex(fetch_mu); return false; }
+    if (saved) {
+        free(saved);
+        int r = tokens_login_refresh(sg);
+        if (SDL_GetAtomicInt(&signout_a) != sg) { SDL_UnlockMutex(fetch_mu); return false; }
+        if (r < 0) {
+            login_lost_set(sg);
+            if (SDL_GetAtomicInt(&signout_a) != sg) { SDL_UnlockMutex(fetch_mu); return false; }
+            tokens_anonymous(sg);
         }
+        /* r == 0: no connection - do not quietly continue without the account */
+    } else {
+        tokens_anonymous(sg);
+    }
+    if (SDL_GetAtomicInt(&signout_a) != sg) { SDL_UnlockMutex(fetch_mu); return false; }
+    SDL_LockMutex(tok_mu);
+    if (SDL_GetAtomicInt(&signout_a) != sg || !tok_account[0]) {
+        out[0] = 0;
+        SDL_UnlockMutex(tok_mu);
+        SDL_UnlockMutex(fetch_mu);
+        return false;
     }
     snprintf(out, n, "%s", kind == 2 ? tok_profile : tok_account);
     SDL_UnlockMutex(tok_mu);
+    SDL_UnlockMutex(fetch_mu);
     return out[0] != 0;
 }
 static void tokens_clear(void) {
     SDL_LockMutex(tok_mu);
     tok_account[0] = tok_profile[0] = 0;
     tok_exp = 0;
+    SDL_UnlockMutex(tok_mu);
+}
+/* only clear the token that was turned down: another worker may have fetched a newer one */
+static void tokens_clear_used(int kind, const char *used) {
+    SDL_LockMutex(tok_mu);
+    const char *cur = kind == 2 ? tok_profile : tok_account;
+    if (used && used[0] && !strcmp(cur, used)) {
+        tok_account[0] = tok_profile[0] = 0;
+        tok_exp = 0;
+    }
     SDL_UnlockMutex(tok_mu);
 }
 
@@ -345,7 +435,7 @@ static void dreq_work(void *arg) {
         }
         http_free(&b);
         if (r->status != 401 || !r->auth) break;
-        tokens_clear(); /* the token was turned down: get a new one and try once more */
+        tokens_clear_used(r->auth, tok); /* the token was turned down: get a new one and try once more */
     }
 }
 static void dreq_done(void *arg) {
@@ -427,22 +517,38 @@ static void prog_save(void) {
     else if (f) fclose(f);
     free(s); free(tmp); free(p);
 }
-static double prog_pos(const char *id) {
+static cJSON *prog_entry(const char *id) {
     prog_load();
-    cJSON *e = id ? cJSON_GetObjectItem(prog, id) : NULL;
-    return e ? json_num(e, "pos") : 0;
+    return id ? cJSON_GetObjectItem(prog, id) : NULL;
+}
+static bool prog_done(const cJSON *e) { /* finished entries stay only for their watch time */
+    double pos = json_num(e, "pos"), dur = json_num(e, "dur");
+    return dur > 0 && pos > dur - 60;
+}
+static double prog_pos(const char *id) {
+    cJSON *e = prog_entry(id);
+    return e && !prog_done(e) ? json_num(e, "pos") : 0;
 }
 static double prog_frac(const char *id) {
-    prog_load();
-    cJSON *e = id ? cJSON_GetObjectItem(prog, id) : NULL;
-    double d = e ? json_num(e, "dur") : 0;
+    cJSON *e = prog_entry(id);
+    if (!e || prog_done(e)) return 0;
+    double d = json_num(e, "dur");
     return d > 0 ? json_num(e, "pos") / d : 0;
+}
+static double prog_time(const char *id) {
+    cJSON *e = prog_entry(id);
+    return e ? json_num(e, "t") : 0;
+}
+static bool prog_finished(const char *id) {
+    cJSON *e = prog_entry(id);
+    return e && prog_done(e);
 }
 static void prog_set(const DItem *t, double pos, double dur) {
     if (!t->id) return;
     prog_load();
     cJSON_DeleteItemFromObject(prog, t->id);
-    if (pos < 30 || (dur > 0 && pos > dur - 60)) return; /* barely started or watched to the end: no resume */
+    bool done = dur > 0 && pos > dur - 60;
+    if (pos < 30 && !done) return; /* barely started: no resume */
     cJSON *e = cJSON_AddObjectToObject(prog, t->id);
     cJSON_AddNumberToObject(e, "pos", (int)pos);
     cJSON_AddNumberToObject(e, "dur", (int)dur);
@@ -463,7 +569,7 @@ static int prog_sorted(cJSON ***out) {
     prog_load();
     int n = cJSON_GetArraySize(prog), k = 0;
     cJSON **e = xcalloc((size_t)n + 1, sizeof *e), *x;
-    cJSON_ArrayForEach(x, prog) if (id_ok(x->string)) e[k++] = x;
+    cJSON_ArrayForEach(x, prog) if (id_ok(x->string) && !prog_done(x)) e[k++] = x;
     for (int i = 1; i < k; i++)
         for (int j = i; j > 0 && json_num(e[j], "t") > json_num(e[j - 1], "t"); j--) { cJSON *t = e[j]; e[j] = e[j - 1]; e[j - 1] = t; }
     *out = e;
@@ -519,20 +625,29 @@ static bool item_parse(cJSON *o, DItem *t, bool big) {
 
 /* ---------- rows ---------- */
 typedef struct {
-    char *title;
-    char *next;     /* where the (rest of the) items are, "/lists/<id>?...": fetched when the row or its end comes near */
-    unsigned uid;   /* rows move and go while a list is on its way: the answer finds its row by this */
+    char *id, *title; /* id/title/type identify the row when the list changes under the cursor */
+    char *next;       /* where the (rest of the) items are, "/lists/<id>?...": fetched when the row or its end comes near */
+    unsigned uid;     /* rows move and go while a list is on its way: the answer finds its row by this */
     double retry_at;
     DItem *it;
     int n, cap, off;
     bool big, loading, episodes;
 } Row;
 
+/* where the cursor was: row and item by identity, plus the index as fallback */
+typedef struct {
+    int row, col;
+    char row_id[32], row_title[200];
+    int row_type;
+    char item_id[32], item_title[200];
+    int item_kind;
+} Focus;
+
 enum { V_HOME, V_LIVE, V_BROWSE, V_DETAIL, V_SEARCH, V_MYLIST };
 typedef struct {
     int view;
     char path[512], heading[200];
-    int row, col;
+    Focus focus;
 } BackStep;
 
 typedef struct {
@@ -540,7 +655,9 @@ typedef struct {
     char heading[200], path[512], msg[240];
     bool loading;
     Row rows[MAX_ROWS];
-    int nrows, row, col, want_row, want_col;
+    int nrows, row, col;
+    Focus restore; /* pending until the user presses a key, so late rows can still find the old row */
+    bool restoring;
     float scroll;
     /* detail page */
     bool d_focus; /* focus on the buttons */
@@ -564,6 +681,7 @@ static void load_view(Dr *v);
 static void row_free(Row *r) {
     for (int i = 0; i < r->n; i++) ditem_free(&r->it[i]);
     free(r->it);
+    free(r->id);
     free(r->title);
     free(r->next);
     memset(r, 0, sizeof *r);
@@ -596,6 +714,52 @@ static void row_remove(Dr *v, int i) {
     v->nrows--;
     if (v->row > i || v->row >= v->nrows) { v->row = v->row > 0 ? v->row - 1 : 0; v->col = 0; }
     else if (v->row == i) v->col = 0; /* the focused row went: the next one takes its place */
+}
+static void row_set_id(Row *r, const char *id) {
+    free(r->id);
+    r->id = id && *id ? str_dup(id) : NULL;
+}
+static void focus_capture(Focus *f, const Dr *v) {
+    memset(f, 0, sizeof *f);
+    f->row = v->row;
+    f->col = v->col;
+    if (v->row < 0 || v->row >= v->nrows) return;
+    const Row *r = &v->rows[v->row];
+    snprintf(f->row_id, sizeof f->row_id, "%s", r->id ? r->id : "");
+    snprintf(f->row_title, sizeof f->row_title, "%s", r->title ? r->title : "");
+    f->row_type = (r->episodes ? 1 : 0) | (r->big ? 2 : 0);
+    if (v->col < 0 || v->col >= r->n) return;
+    const DItem *t = &r->it[v->col];
+    snprintf(f->item_id, sizeof f->item_id, "%s", t->id ? t->id : "");
+    snprintf(f->item_title, sizeof f->item_title, "%s", t->title ? t->title : "");
+    f->item_kind = t->kind;
+}
+static bool row_same(const Row *r, const Focus *f) {
+    if (f->row_id[0] && r->id && !strcmp(r->id, f->row_id)) return true;
+    if (!f->row_title[0] || !r->title || strcmp(r->title, f->row_title)) return false;
+    return ((r->episodes ? 1 : 0) | (r->big ? 2 : 0)) == f->row_type;
+}
+static bool item_same(const DItem *t, const Focus *f) {
+    if (f->item_id[0] && t->id && !strcmp(t->id, f->item_id) && t->kind == f->item_kind) return true;
+    if (!f->item_title[0] || !t->title || strcmp(t->title, f->item_title)) return false;
+    return t->kind == f->item_kind;
+}
+static bool focus_apply(Dr *v) {
+    if (!v->restoring || !v->nrows) return false;
+    int ri = -1;
+    for (int i = 0; i < v->nrows; i++) if (row_same(&v->rows[i], &v->restore)) { ri = i; break; }
+    if (ri < 0) ri = v->restore.row < 0 ? 0 : v->restore.row;
+    if (ri >= v->nrows) ri = v->nrows - 1;
+    v->row = ri;
+    Row *r = &v->rows[ri];
+    int ci = -1;
+    if (v->restore.item_id[0] || v->restore.item_title[0]) {
+        for (int k = 0; k < r->n; k++) if (item_same(&r->it[k], &v->restore)) { ci = k; break; }
+    }
+    if (ci < 0) ci = v->restore.col < 0 ? 0 : v->restore.col;
+    if (r->n && ci >= r->n) ci = r->n - 1;
+    v->col = ci;
+    return true;
 }
 static DItem *row_push(Row *r) {
     if (r->n == r->cap) { r->cap = r->cap ? r->cap * 2 : 24; r->it = xrealloc(r->it, sizeof(DItem) * r->cap); }
@@ -645,6 +809,9 @@ static void page_entries(Dr *v, cJSON *page) {
         Row *r = row_add(v, hero ? T("Recommended") : title);
         if (!r) break;
         r->big = hero;
+        char *lid = jid(l, "id");
+        row_set_id(r, lid);
+        free(lid);
         row_items(r, cJSON_GetObjectItem(l, "items"));
         row_set_next(r, l);
         if (row_empty(r)) row_remove(v, v->nrows - 1);
@@ -673,6 +840,7 @@ static void lazy_done(void *ud, cJSON *json, long status) {
         if (r->n == had) { free(r->next); r->next = NULL; }
         if (!r->n) row_remove(v, i);
         else if (i == v->row && v->col >= r->n) v->col = r->n - 1;
+        if (v->restoring) focus_apply(v);
         break;
     }
 }
@@ -707,6 +875,7 @@ static void continue_row(Dr *v) { /* local resume positions, newest first */
             Row *r = &v->rows[0];
             memset(r, 0, sizeof *r);
             r->title = str_dup(T("Continue watching"));
+            row_set_id(r, "continue");
             for (int i = 0; i < k && i < 20; i++) {
                 DItem *t = row_push(r);
                 t->kind = K_EPISODE;
@@ -735,12 +904,7 @@ static void page_done(void *ud, cJSON *json, long status) {
     page_entries(v, json);
     if (v->view == V_HOME && !signed_in()) continue_row(v);
     if (!v->nrows) snprintf(v->msg, sizeof v->msg, "%s", T("Nothing here right now"));
-    if (v->want_row >= 0 && v->want_row < v->nrows) {
-        v->row = v->want_row;
-        int n = v->rows[v->row].n; /* 0 = its items are still to be fetched (lazy_done clamps) */
-        v->col = n && v->want_col >= n ? n - 1 : v->want_col;
-    }
-    v->want_row = -1;
+    if (v->restoring) focus_apply(v);
 }
 
 /* DR's own lists when signed in (Continue watching, My list) */
@@ -769,10 +933,12 @@ static void account_done(void *ud, cJSON *json, long status) {
     Row *r = &v->rows[at];
     memset(r, 0, sizeof *r);
     r->title = str_dup(mylist ? T("My list") : T("Continue watching"));
+    row_set_id(r, mylist ? "mylist" : "continue");
     row_items(r, items);
-    if (!r->n) { row_remove(v, at); return; }
+    if (!r->n) { row_remove(v, at); if (v->restoring) focus_apply(v); return; }
+    if (v->restoring) focus_apply(v);
     /* keep the focus on what it was on - unless it has not moved yet (then the new row gets it) */
-    if (v->nrows > 1 && (v->row > 0 || v->col > 0) && v->row >= at) v->row++;
+    else if (v->nrows > 1 && (v->row > 0 || v->col > 0) && v->row >= at) v->row++;
 }
 static void account_rows(Dr *v, bool cont, bool mylist) {
     if (mylist) {
@@ -812,6 +978,7 @@ static void live_done(void *ud, cJSON *json, long status) {
     v->nrows = 0;
     Row *r = row_add(v, T("Live now"));
     r->big = true;
+    row_set_id(r, "live");
     time_t now = time(NULL);
     for (int c = 0; c < N_CHANNELS; c++) {
         DItem *t = row_push(r);
@@ -852,7 +1019,7 @@ static void live_done(void *ud, cJSON *json, long status) {
         if (!t->sub) t->sub = str_dup(T("Live"));
     }
     if (status != 200) snprintf(v->msg, sizeof v->msg, "%s", T("The programme guide could not be loaded"));
-    v->col = keep_col < r->n ? keep_col : 0;
+    if (!v->restoring || !focus_apply(v)) v->col = keep_col < r->n ? keep_col : 0;
 }
 static void load_live(Dr *v) {
     /* from an hour back, so the programme that started before this hour is there too (also just after midnight) */
@@ -864,6 +1031,23 @@ static void load_live(Dr *v) {
     char ch[200] = "";
     for (int c = 0; c < N_CHANNELS; c++) { size_t l = strlen(ch); snprintf(ch + l, sizeof ch - l, "&channels=%s", CHANNELS[c].id); }
     dr_get(str_printf(DR_API "/schedules?date=%s&hour=%d&duration=7%s", date, g.tm_hour, ch), 0, live_done, v);
+}
+
+/* the episode Play starts: the newest watched one, or the next if it was finished */
+static int pick_episode(const Row *r) {
+    if (!r || r->n <= 0) return -1;
+    int best = -1;
+    double newest = 0;
+    for (int i = 0; i < r->n; i++) {
+        double t = prog_time(r->it[i].id);
+        if (t > newest) { newest = t; best = i; }
+    }
+    if (best >= 0) {
+        if (prog_finished(r->it[best].id) && best + 1 < r->n) best++;
+        return best;
+    }
+    for (int i = 0; i < r->n; i++) if (prog_pos(r->it[i].id) > 30) return i; /* no watch times yet */
+    return 0;
 }
 
 /* detail page of a series (season), film or episode */
@@ -913,6 +1097,7 @@ static void detail_done(void *ud, cJSON *json, long status) {
         Row *r = row_add(v, T("Episodes"));
         if (r) {
             r->episodes = true;
+            row_set_id(r, "episodes");
             row_items(r, cJSON_GetObjectItem(cJSON_GetObjectItem(it, "episodes"), "items"));
             for (int i = 0; i < r->n; i++) { /* "Matador: Den rejsende" -> "1. Den rejsende" */
                 DItem *t = &r->it[i];
@@ -921,9 +1106,8 @@ static void detail_done(void *ud, cJSON *json, long status) {
                              : str_printf(T("Episode %d"), t->num > 0 ? t->num : i + 1); /* only the series' name */
                 if (nt) { free(t->title); t->title = nt; }
             }
-            /* Play: the first episode that is started and not finished, otherwise the first one */
-            int pick = 0;
-            for (int i = 0; i < r->n; i++) if (prog_pos(r->it[i].id) > 30) { pick = i; break; }
+            int pick = pick_episode(r);
+            if (pick < 0) pick = 0;
             if (r->n) { ditem_copy(&v->d_play, &r->it[pick]); v->d_has_play = true; }
             if (!r->n) row_remove(v, v->nrows - 1);
         }
@@ -931,6 +1115,7 @@ static void detail_done(void *ud, cJSON *json, long status) {
         if (cJSON_GetArraySize(seasons) > 1) {
             Row *s = row_add(v, T("Seasons"));
             if (s) {
+                row_set_id(s, "seasons");
                 cJSON *o;
                 cJSON_ArrayForEach(o, seasons) {
                     DItem t;
@@ -953,13 +1138,7 @@ static void detail_done(void *ud, cJSON *json, long status) {
     detail_buttons(v);
     v->d_focus = v->d_nbtn > 0;
     if (!v->d_nbtn && !v->nrows) snprintf(v->msg, sizeof v->msg, "%s", T("This cannot be played right now"));
-    if (v->want_row >= 0 && v->want_row < v->nrows) {
-        v->row = v->want_row;
-        int n = v->rows[v->row].n;
-        v->col = n && v->want_col >= n ? n - 1 : v->want_col;
-        v->d_focus = false;
-    }
-    v->want_row = -1;
+    if (v->restoring && focus_apply(v)) v->d_focus = false;
 }
 
 /* search: series, films and episodes */
@@ -975,10 +1154,12 @@ static void search_done_http(void *ud, cJSON *json, long status) {
     for (int g = 0; g < 3; g++) {
         Row *r = row_add(v, T(groups[g].title));
         if (!r) break;
+        row_set_id(r, groups[g].key);
         row_items(r, cJSON_GetObjectItem(cJSON_GetObjectItem(json, groups[g].key), "items"));
         if (!r->n) row_remove(v, v->nrows - 1);
     }
     if (!v->nrows) snprintf(v->msg, sizeof v->msg, "%s", T("Nothing found"));
+    if (v->restoring) focus_apply(v);
 }
 
 static void load_view(Dr *v) {
@@ -1015,15 +1196,14 @@ static void go(Dr *v, int view, const char *path, const char *heading, bool push
         b->view = v->view;
         snprintf(b->path, sizeof b->path, "%s", v->path);
         snprintf(b->heading, sizeof b->heading, "%s", v->heading);
-        b->row = v->row;
-        b->col = v->col;
+        focus_capture(&b->focus, v);
     } else if (!push) {
         v->nback = 0;
     }
     v->view = view;
     snprintf(v->path, sizeof v->path, "%s", path ? path : "");
     snprintf(v->heading, sizeof v->heading, "%s", heading ? heading : "");
-    v->want_row = -1;
+    v->restoring = false;
     load_view(v);
 }
 static bool go_back(Dr *v) {
@@ -1033,8 +1213,8 @@ static bool go_back(Dr *v) {
     snprintf(v->path, sizeof v->path, "%s", b->path);
     snprintf(v->heading, sizeof v->heading, "%s", b->heading);
     load_view(v);
-    v->want_row = b->row;
-    v->want_col = b->col;
+    v->restore = b->focus;
+    v->restoring = true;
     return true;
 }
 
@@ -1458,8 +1638,8 @@ static void play_item(Dr *v, const DItem *start, bool from_start) {
         for (int i = 0; i < v->nrows; i++) {
             Row *r = &v->rows[i];
             if (!r->episodes) continue;
-            for (int k = 0; k < r->n; k++)
-                if (prog_pos(r->it[k].id) > 30) { ditem_free(&v->d_play); ditem_copy(&v->d_play, &r->it[k]); break; }
+            int k = pick_episode(r);
+            if (k >= 0) { ditem_free(&v->d_play); ditem_copy(&v->d_play, &r->it[k]); }
         }
         detail_buttons(v);
         if (v->d_btn >= v->d_nbtn) v->d_btn = 0;
@@ -1696,21 +1876,26 @@ static void login_run(Blk *bb) {
     free(form);
     if (!t) { login_fail(j, T("DR's login did not answer as expected")); goto out; }
     /* signed out or Back pressed meanwhile (F16, audit 9/11): the new tokens are never used or saved */
-    SDL_LockMutex(tok_mu);
-    bool gone = j->signout != SDL_GetAtomicInt(&signout_a);
-    bool ok = !gone && tokens_exchange(t);
-    SDL_UnlockMutex(tok_mu);
-    if (gone) goto out;
-    const char *rt = jv(t, "refresh_token");
-    if (!ok) { login_fail(j, T("DR's login did not answer as expected")); goto out; }
-    if (rt && *rt) login_write(rt);
-    if (j->signout != SDL_GetAtomicInt(&signout_a)) { /* Back in the moment between: undo it */
-        char *lp = app_file("login");
-        wipe_file(lp);
-        free(lp);
-        tokens_clear();
+    SDL_LockMutex(fetch_mu);
+    int sg = SDL_GetAtomicInt(&signout_a);
+    bool gone = j->signout != sg;
+    bool ok = false;
+    if (!gone) {
+        ok = tokens_exchange(t, sg);
+        const char *rt = jv(t, "refresh_token");
+        if (ok && rt && *rt) login_write(rt, sg);
+        if (j->signout != SDL_GetAtomicInt(&signout_a)) gone = true;
+    }
+    if (gone) { /* Back in the moment between: undo what this job stored */
+        if (ok) {
+            login_wipe();
+            tokens_clear();
+        }
+        SDL_UnlockMutex(fetch_mu);
         goto out;
     }
+    SDL_UnlockMutex(fetch_mu);
+    if (!ok) { login_fail(j, T("DR's login did not answer as expected")); goto out; }
     j->ok = true;
 out:
     memset(j->pw, 0, sizeof j->pw);
@@ -1738,7 +1923,7 @@ static void login_pw_done(void *ud, const char *pw) {
     free(a);
     if (!blk_wait(&j->b, T("Signing in to DR…"))) {
         /* Back: the login still running must not finish in the background (signed in while the menu says not) */
-        SDL_AddAtomicInt(&signout_a, 1);
+        signout_bump();
         app_toast("%s", T("Sign-in cancelled"));
         return;
     }
@@ -1775,11 +1960,8 @@ static void dev_init(void);
 static void drtv_forget(void) {
     dr_signout++;
     dr_gen++;
-    SDL_AddAtomicInt(&signout_a, 1);
-    char *p = app_file("login");
-    wipe_file(p);
-    free(p);
-    p = app_file("progress.json");
+    signout_bump();
+    char *p = app_file("progress.json");
     wipe_file(p);
     free(p);
     cJSON_Delete(prog);
@@ -1790,9 +1972,11 @@ static void drtv_forget(void) {
     if (tok_mu) tokens_clear();
     cfg_set("drtv_user", "");
     cfg_set("drtv_device", ""); /* a new anonymous device next time */
+    login_lock();
     dev_id[0] = 0;
-    if (live) dev_init(); /* the app is still open: search needs a device for the anonymous token */
     SDL_SetAtomicInt(&login_lost, 0);
+    login_unlock();
+    if (live) dev_init(); /* the app is still open: search needs a device for the anonymous token */
     wipe_session_traces();
     if (live) { live->nback = 0; build_side(live); }
 }
@@ -1884,17 +2068,21 @@ static void open_item(Dr *v, const DItem *t) {
 static void drtv_init(void);
 static void dev_init(void) {
     if (!dev_id[0]) {
+        char id[40];
         const char *d = cfg_get("drtv_device", "");
-        if (strlen(d) == 36) snprintf(dev_id, sizeof dev_id, "%s", d);
+        if (strlen(d) == 36) snprintf(id, sizeof id, "%s", d);
         else {
             uint8_t r[16];
             rand_bytes(r, sizeof r);
             r[6] = (r[6] & 0x0f) | 0x40;
             r[8] = (r[8] & 0x3f) | 0x80;
-            snprintf(dev_id, sizeof dev_id, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+            snprintf(id, sizeof id, "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
                      r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7], r[8], r[9], r[10], r[11], r[12], r[13], r[14], r[15]);
-            cfg_set("drtv_device", dev_id);
+            cfg_set("drtv_device", id);
         }
+        login_lock();
+        snprintf(dev_id, sizeof dev_id, "%s", id);
+        login_unlock();
     }
 }
 static void dr_enter(Screen *s) {
@@ -1903,7 +2091,7 @@ static void dr_enter(Screen *s) {
     drtv_init();
     side_init(&v->side, "DRTV", ICON_TV, DR_RED);
     build_side(v);
-    v->want_row = -1;
+    v->restoring = false;
     go(v, V_HOME, "/", "", false);
 }
 static void dr_resume(Screen *s) { live = s->st; }
@@ -1936,10 +2124,10 @@ static void dr_update(Screen *s, float dt) {
     lazy_tick(v);
     if (v->view == V_LIVE && !v->loading && app_time() - v->live_loaded > 60) { v->loading = true; dr_gen++; load_live(v); }
     if (SDL_GetAtomicInt(&login_lost)) {
+        login_lock();
         SDL_SetAtomicInt(&login_lost, 0);
-        char *p = app_file("login");
-        wipe_file(p);
-        free(p);
+        login_unlock();
+        login_wipe();
         cfg_set("drtv_user", "");
         build_side(v);
         app_toast("%s", T("Your DR login has expired - sign in again"));
@@ -2080,6 +2268,7 @@ static void dr_draw(Screen *s) {
 static bool dr_input(Screen *s, const InputEvent *ev) {
     Dr *v = s->st;
     int act;
+    v->restoring = false; /* the user has taken over: late rows must not move the cursor */
     if (side_input(&v->side, ev, &act)) {
         if (act >= 0) side_activate(v, act);
         return true;
@@ -2175,6 +2364,8 @@ static Screen *drtv_screen(void) {
 /* ---------- the app (see NotaApp in tv.h) ---------- */
 static void drtv_init(void) {
     if (!tok_mu) tok_mu = SDL_CreateMutex();
+    if (!fetch_mu) fetch_mu = SDL_CreateMutex();
+    if (!login_mu) login_mu = SDL_CreateMutex();
     dev_init();
 }
 
