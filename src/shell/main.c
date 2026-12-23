@@ -1019,7 +1019,7 @@ static void push_key_list(char *val) {
 /* ---------- what the phone page asks for besides keys (_cmd.<n>, libexec/notatv/phone/set) ----------
    "seek:<s>", "sub:<id>", "audio:<id>" (0 = none), "timer:<min>", "app:<id>", "yt:<video>[:<s>]". Opening something waits until
    what plays has been left the way Home leaves it (the player has its own loop, see player.c). */
-static struct { char what; char arg[64]; double t, idle; bool left; } phone_next; /* what: 0 = nothing, 'a' app, 'y' video */
+static struct { char what; char arg[64]; double t, idle, pushed; bool left; } phone_next; /* what: 0 = nothing, 'a' app, 'y' video, 'c' cast */
 static void phone_cmd(const char *val) {
     char v[80];
     snprintf(v, sizeof v, "%s", val);
@@ -1042,28 +1042,34 @@ static void phone_cmd(const char *val) {
         player_phone(v, arg);
     }
 }
-static void phone_next_tick(bool playing) {
-    if (!phone_next.what) return;
+/* true = still waiting to leave: Home was pushed, and until playback has ended and the player's own Home has
+   been handled (0.4 s), nothing else may start a new player */
+static bool phone_next_tick(bool playing) {
+    if (!phone_next.what) return false;
     double now = app_time();
-    if (now - phone_next.t > 15) { phone_next.what = 0; return; } /* could not be left */
+    if (now - phone_next.t > 15) { phone_next.what = 0; return false; } /* could not be left */
     if (playing) {
-        if (!phone_next.left) input_push(A_HOME, 0, false);
-        phone_next.left = true;
+        if (!phone_next.left || now - phone_next.pushed > 4) {
+            input_push(A_HOME, 0, false);
+            phone_next.left = true;
+            phone_next.pushed = now;
+        }
         phone_next.idle = 0;
-        return;
+        return true;
     }
     if (!phone_next.idle) phone_next.idle = now;
-    if (phone_next.left && now - phone_next.idle < 0.4) return; /* the player's own Home is handled first */
+    if (phone_next.left && now - phone_next.idle < 0.4) return true; /* the player's own Home is handled first */
     char what = phone_next.what, arg[64];
     snprintf(arg, sizeof arg, "%s", phone_next.arg);
     phone_next.what = 0; /* before anything is opened: a video plays inside this call */
+    if (what == 'c') return false; /* cast: the services start it now */
     if (what == 'a') {
         const NotaApp *a = app_find(arg);
-        if (!a || !app_installed(a) || !a->open) return;
+        if (!a || !app_installed(a) || !a->open) return false;
         again_forget(NULL);
         app_home();
         Screen *sc = a->open();
-        if (!sc) return;
+        if (!sc) return false;
         stats_app_enter(a->id);
         app_push(sc);
     } else if (!app_on("youtube")) app_toast("%s", T("Install YouTube from the App Store on the TV first"));
@@ -1072,6 +1078,39 @@ static void phone_next_tick(bool playing) {
         app_home();
         if (!apps_inbox("_ytplay", arg)) app_toast("%s", T("Update YouTube in the App Store first"));
     }
+    return false;
+}
+
+#define CAST_WAIT_MAX 8
+static struct { char id[33]; bool (*fn)(void); } cast_wait[CAST_WAIT_MAX];
+
+/* what is new to play while something else plays (an app or a service): asked on the main thread during
+   playback only, cheaply and without consuming anything. Same id replaces; NULL removes. */
+void cast_set_waiting(const char *app_id, bool (*waiting)(void)) {
+    if (!app_id || !*app_id || strlen(app_id) >= sizeof cast_wait[0].id) return;
+    int i, free_i = -1;
+    for (i = 0; i < CAST_WAIT_MAX; i++) {
+        if (cast_wait[i].fn && !strcmp(cast_wait[i].id, app_id)) break;
+        if (!cast_wait[i].fn && free_i < 0) free_i = i;
+    }
+    if (i == CAST_WAIT_MAX) {
+        if (!waiting || free_i < 0) return;
+        i = free_i;
+    }
+    if (!waiting) { memset(&cast_wait[i], 0, sizeof cast_wait[i]); return; }
+    snprintf(cast_wait[i].id, sizeof cast_wait[i].id, "%s", app_id);
+    cast_wait[i].fn = waiting;
+}
+
+/* an uninstalled package stays loaded until restart, but its check must not run */
+static bool cast_waiting(void) {
+    for (int i = 0; i < CAST_WAIT_MAX; i++) {
+        if (!cast_wait[i].fn) continue;
+        const NotaApp *a = app_find(cast_wait[i].id);
+        if (a && !app_installed(a)) continue;
+        if (cast_wait[i].fn()) return true;
+    }
+    return false;
 }
 
 static void inbox_check(void) {
@@ -1142,7 +1181,8 @@ static void inbox_check(void) {
 
 /* what runs every frame besides the screens - also from the playback loop (playing = true), which has its own loop.
    During playback the apps' services (cast etc.), DLNA, AirPlay and the update reminder wait: they may start
-   playback or open screens, and the playing app controls its own cast (rq->tick). */
+   playback or open screens, and the playing app controls its own cast (rq->tick). A new cast asks to take over
+   through cast_set_waiting, and the playback is left as for the phone page. */
 void app_background_tick(bool playing) {
     jobs_pump();
     inbox_check();
@@ -1154,7 +1194,13 @@ void app_background_tick(bool playing) {
     idle_sleep_tick(playing); /* automatic sleep - also while a video plays ("Are you still watching?") */
     power_warn_tick(); /* too weak power supply: one notification per start (also during video) */
     phone_state_tick(); /* the phone page's view of the TV - only while a phone asks */
-    phone_next_tick(playing); /* an app or a video chosen on the phone */
+    if (playing && cast_waiting() && !phone_next.what) {
+        memset(&phone_next, 0, sizeof phone_next);
+        phone_next.what = 'c'; /* a new cast takes over: leave the playback, then the services start it */
+        phone_next.t = app_time();
+        input_touch();
+    }
+    if (phone_next_tick(playing)) return; /* still leaving playback, or waiting for its own Home */
     if (playing) return;
     dlna_tick();
     mirror_tick();

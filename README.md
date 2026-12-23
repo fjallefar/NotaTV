@@ -43,7 +43,7 @@ NotaTV is its own Linux distribution (Buildroot) with its own user interface, wr
 - **Weather**, **Electricity price** and **Tesla** (all your cars from your own TeslaMate)
 - **Experimental apps**: **Immich** photos (also in the screensaver), **Home Assistant**, **Cameras** (Home Assistant, Synology Surveillance Station, Reolink, RTSP - found on the network) with a doorbell
   view, **Channels** (your own TV channels from Plex/Jellyfin) and **Retro games**
-- **Casting**: DLNA, YouTube cast, Jellyfin "Play On", AirPlay screen mirroring
+- **Casting**: Plex cast, DLNA, YouTube cast, Jellyfin "Play On", AirPlay and Android screen mirroring (with the NotaTV app)
 - **Media player** for USB drives, SMB and NFS shares
 - **HDMI-CEC**: your TV remote controls the box
 - A **phone page** for typing, remote control and setup, connected with a QR code and encrypted - also as an [Android app](android/README.md)

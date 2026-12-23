@@ -100,6 +100,15 @@ msgstr "AirPlay (musik fra telefonen)"
 msgid "AirPlay screen mirroring"
 msgstr "AirPlay-skærmspejling"
 
+msgid "Android screen mirroring"
+msgstr "Android-skærmspejling"
+
+msgid "Android phones can mirror the screen and sound to the TV with the NotaTV app. Encrypted with the phone page's QR code, so it needs no code or confirmation"
+msgstr "Android-telefoner kan spejle skærm og lyd til TV'et med NotaTV-appen. Krypteret med telefon-sidens QR-kode, så det kræver ingen kode eller bekræftelse"
+
+msgid "Mirror this phone to the TV"
+msgstr "Spejl denne telefon til TV'et"
+
 msgid "All settings, logins and playlists will be deleted, and the box will restart."
 msgstr "Alle indstillinger, logins og playlister slettes, og boksen genstarter."
 
@@ -2295,6 +2304,9 @@ msgstr "I telefonens kontrolpanel"
 
 msgid "Quick button: TV on/off"
 msgstr "Hurtigknap: TV til/fra"
+
+msgid "Quick button: Mirror to the TV"
+msgstr "Hurtigknap: Spejl til TV'et"
 
 msgid "Show the tips again"
 msgstr "Vis tips igen"

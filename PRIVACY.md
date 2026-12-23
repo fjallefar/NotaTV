@@ -10,11 +10,13 @@ The one opt-in exception: apps that need a closed module to play (DRM, e.g. TV 2
 
 **What stays on the box:** the logs are kept on the box's SD card and never sent anywhere by themselves - you download them from the phone page when you want to. The phone page (from 1.0.25) encrypts what it sends with a key from a QR code on the TV, which never travels over the network, so logins and YouTube cookies cannot be read by others on your network; its web server runs without root.
 
+**Android screen mirroring** stays on the local network: the phone sends an encrypted MPEG-TS stream (XSalsa20-Poly1305 with the QR code's key) straight to the box on port 7400. It only starts when you press the mirror button or quick settings tile and grant screen capture; the notification shows it is on, with Stop. Sound capture uses the playback-capture permission (not the microphone) and only on Android 10+ when RECORD_AUDIO is allowed. Nothing is stored by the box or sent anywhere else.
+
 The box only contacts outside services when you use a feature, with one exception: the anonymous usage count (one version number a day, can be turned off). Apps only do so when they are installed:
 
 | Service | When |
 |---|---|
-| plex.tv and your Plex servers | Plex |
+| plex.tv and your Plex servers | Plex (including Plex cast: registers the box at plex.tv and polls your own server for commands) |
 | Your Jellyfin server | Jellyfin, "Play On" |
 | plex.tv and your Plex, Jellyfin and Emby servers | Peezy (sign-in, your libraries, playback progress; the logins are kept in the app's own folder, readable only by the system, and deleted when you sign out or uninstall) |
 | YouTube (via yt-dlp) | YouTube, YouTube cast |

@@ -3,9 +3,10 @@
  * The page asks the box (libexec/notatv/phone/state, a long poll of at most 20 s) and gets one small JSON:
  *   {"g":7,"name":"Stue","kb":{"id":3,"title":"Search","pw":false},"play":{"t":"Film","s":"S1 E2","pos":12,
  *    "dur":3600,"paused":false,"live":false,"seek":true,"art":2,"sub":[{"id":1,"l":"Dansk","on":true}],"audio":[]},
- *    "timer":30,"apps":[{"id":"plex","n":"Plex","c":"e5a00d"}]}
+ *    "timer":30,"apps":[{"id":"plex","n":"Plex","c":"e5a00d"}],"mirror":true}
  * kb = the on-screen keyboard is open (the page then shows its own text field), play = something plays. seek, art, sub,
- * audio, timer (minutes left, 0 = off) and apps (home screen order) also tell the page what this box can do: a page
+ * audio, timer (minutes left, 0 = off), apps (home screen order) and mirror (this box can receive screen mirroring
+ * from the Android app: Android screen mirroring is on) also tell the page what this box can do: a page
  * or app newer than the box simply does not show what is missing here.
  * art = the poster is ready as <dir>/phone-art.jpg (libexec/notatv/phone/art); the number is a new one per picture.
  * It is made in a thread, and only while a phone looks.
@@ -227,6 +228,7 @@ void phone_state_tick(void) {
     cJSON_AddNumberToObject(o, "timer", sleep_timer_left());
     const char *apps = apps_json();
     if (apps) cJSON_AddRawToObject(o, "apps", apps);
+    if (cfg_int("android_mirror", 1)) cJSON_AddBoolToObject(o, "mirror", true);
     char *key = cJSON_PrintUnformatted(o); /* what is compared: everything but the position */
     if (key && (jump || !last_json || strcmp(key, last_json))) {
         if (pl) {

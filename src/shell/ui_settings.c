@@ -635,6 +635,7 @@ static const Item cast_items[] = {
     {N_("AirPlay (music from phone)"), IT_TOGGLE, "airplay_enabled", "1", onoff, .changed = restart_music, .help = N_("iPhone, iPad and Mac can play music on the TV. Local network only")},
     {N_("AirPlay screen mirroring"), IT_TOGGLE, "airplay_mirror", "1", onoff, .changed = mirror_apply, .help = N_("iPhone/iPad/Mac can mirror the screen to the TV (shown as \"<name> (screen)\"). The first time, the phone asks for the code below")},
     {N_("AirPlay code"), IT_INFO, .value = airplay_pin, .locked = airplay_off},
+    {N_("Android screen mirroring"), IT_TOGGLE, "android_mirror", "1", onoff, .help = N_("Android phones can mirror the screen and sound to the TV with the NotaTV app. Encrypted with the phone page's QR code, so it needs no code or confirmation")},
     {N_("DLNA (send from apps)"), IT_TOGGLE, "dlna_enabled", "1", onoff, .changed = dlna_apply, .help = N_("Apps like BubbleUPnP and \"Cast to Device\" in Windows can send video, music and pictures. Local network only")},
     {N_("Network drive"), IT_TEXT, "media_share", "", .changed = share_changed, .help = N_("For the Media app: smb://user:password@server/share or nfs://server/path")},
     {N_("Network drive login"), IT_ACTION, .action = act_share_login, .locked = share_login_off},

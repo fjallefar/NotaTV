@@ -17,6 +17,16 @@ The box's phone page as an app: scan the QR code once, and the phone stays conne
 - What works without the page (quick buttons `Tiles.kt`, lock screen `ControlService.kt`, Share `ShareActivity.kt`) uses
   `BoxClient.kt`, which makes the same encrypted requests as the page (`SecretBox.kt`, checked against the page's
   tweetnacl in `SecretBoxTest`).
+- **Screen mirroring** (`MirrorService.kt`, `MirrorEngine.kt`, `TsMuxer.kt`, `MirrorProtocol.kt`): from the button on
+  the remote tab (only shown when the box says it can) or the **Mirror to the TV** quick settings tile. MediaProjection
+  draws into a fixed 16:9 VirtualDisplay (1920x1080, 1280x720 if the encoder refuses), MediaCodec makes H.264, and on
+  Android 10+ AudioPlaybackCapture + MediaCodec make AAC (without RECORD_AUDIO, or on Android 8-9, it mirrors picture
+  only). A small MPEG-TS muxer (`TsMuxer.kt`, also runs on the JVM) sends PAT/PMT, PES with PTS, PCR, AUD and
+  SPS/PPS before each keyframe. The stream is encrypted with the QR code's key (`MirrorProtocol.kt`): a sealed hello
+  with time, fresh keys and phone name, then counter-nonce XSalsa20-Poly1305 frames; the box's answer is sealed too.
+  The page code alone cannot mirror (it has no key): the app asks for the QR code instead. The service stops on the
+  notification's Stop, the tile, the status bar chip, screen lock, the box closing the connection, or no Wi-Fi after
+  one short retry; a Wi-Fi lock keeps the connection awake.
 - A box older than the app: the page shows only what the box says it can do (see `phone_state.c`).
 
 ## Build

@@ -146,6 +146,7 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .vol .key{flex:1;height:52px;flex-direction:row;gap:8px;font-size:13px}
 .typebtn{width:100%;margin-top:14px;display:flex;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:16px;color:var(--dim);text-align:left}
 .typebtn svg{color:var(--text)}
+.mirrorbtn{margin-top:12px}
 
 /* ---------- apps ---------- */
 .apps{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:4px}
@@ -362,6 +363,7 @@ nav button.on{color:var(--accent)}
     <button class="key" data-k="volup" data-rep><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM16 12h5M18.5 9.5v5"/></svg><span data-t>Louder</span></button>
   </div>
   <button class="typebtn" id="typebtn"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span data-t>Type on the TV</span></button>
+  <button class="btn wide hide mirrorbtn" id="mirrorbtn" data-t>Mirror this phone to the TV</button>
   </div>
 </div>
 
@@ -474,6 +476,7 @@ nav button.on{color:var(--accent)}
     <button class="row hide" id="s-lock" data-app><span class="tx"><b data-t>Control from the lock screen</b><small data-t>While something plays. Uses a little more battery</small></span><i class="sw"></i></button>
     <button class="row hide" id="s-tileplay" data-app><span class="tx"><b data-t>Quick button: play/pause</b><small class="tileinfo" data-t>In the phone's quick settings</small></span><svg class="chev" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="row hide" id="s-tilepower" data-app><span class="tx"><b data-t>Quick button: TV on/off</b><small class="tileinfo" data-t>In the phone's quick settings</small></span><svg class="chev" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="row hide" id="s-tilemirror" data-app><span class="tx"><b data-t>Quick button: Mirror to the TV</b><small class="tileinfo" data-t>In the phone's quick settings</small></span><svg class="chev" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
     <button class="row" id="s-tips"><span class="tx"><b data-t>Show the tips again</b></span></button>
   </div>
   <p class="note hide" data-app data-t>To play a YouTube video on the TV: choose Share in the YouTube app, then NotaTV.</p>
@@ -795,7 +798,8 @@ setMode(PREFS.mode=='dpad'?'dpad':'touch');
     var b=$(p[0]);b.classList.toggle('on',PREFS[p[1]]);
     b.onclick=function(){PREFS[p[1]]=!PREFS[p[1]];b.classList.toggle('on',PREFS[p[1]]);savePrefs();awake()};
   });
-  $('s-tileplay').onclick=function(){APP.tile('play')};$('s-tilepower').onclick=function(){APP.tile('power')};
+  $('s-tileplay').onclick=function(){APP.tile('play')};$('s-tilepower').onclick=function(){APP.tile('power')};$('s-tilemirror').onclick=function(){APP.tile('mirror')};
+  $('mirrorbtn').onclick=function(){if(APP)APP.mirror()};
   $('s-tips').onclick=function(){view('remote');openTips()};
 })();
 /* the app keeps the screen on while the remote is in front */
@@ -960,6 +964,7 @@ function applyTV(t){
   tv=t||null;
   if(t&&t.name)$('devname').textContent=t.name;
   showTimer();showApps(t&&t.apps);
+  $('mirrorbtn').classList.toggle('hide',!(APP&&t&&t.mirror));
   var p=t&&t.play;
   $('v-remote').classList.toggle('playing',!!p);
   $('np').classList.toggle('hide',!p);$('vol').classList.toggle('hide',!p);

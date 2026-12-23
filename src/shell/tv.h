@@ -441,6 +441,10 @@ const char *app_ip(void);
 /* the phone page's address for a QR code, with the key that lets the phone send logins (encrypted). part = where on
    the page ("youtube" = Add a YouTube account) or NULL. false: no address (the page is off, no network) */
 NOTA_NEW bool phone_page_url(char *out, size_t n, const char *part);
+/* something new to play (an app or a service): waiting is asked on the main thread during playback only,
+   must be cheap and consume nothing; true = leave the playback so it can start. Check it is not NULL (older
+   NotaTV has no symbol). Same app_id replaces; waiting = NULL removes. */
+NOTA_NEW void cast_set_waiting(const char *app_id, bool (*waiting)(void));
 float app_boot_time(void);
 int app_cfg_gen(void); /* counted up when the configuration is changed from outside (phone) */
 void app_cfg_changed(void); /* count it up (e.g. an app saved something that came from the phone) */

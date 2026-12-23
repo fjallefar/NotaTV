@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **YouTube 1.0.17:** casting from the YouTube app works again. In December YouTube began to require a secret together with the TV's number, and refused boxes
+  without it. Phones linked with a TV code must be linked once more.
+- **Plex 1.0.19:** Plex cast is back, in the Plex app and on app.plex.tv. The commands come through your own Plex server, so the box opens no port.
+- **Android screen mirroring:** the NotaTV app shows the phone's screen on the TV, with sound on Android 10 or newer. It is encrypted with the key from the TV's QR code.
+  Needs the new version of the app.
+- **AirPlay screen mirroring:** a dropped connection no longer blocks the next mirroring, a busy sound output no longer ends it, about one in 256 codes was
+  refused although it was right, and a device that skips the code is turned away.
+- **Casting while something plays:** the new cast takes over (YouTube, DLNA, AirPlay, Android, Plex and Jellyfin 1.0.17). Before, it waited until you left what was playing.
+- **DRTV 1.0.9:** signing out during a slow request no longer freezes, Back lands on the same row, and *Play* on a series picks the episode you saw last.
+
 ## 1.0.48
 
 > **In short:** The phone remote does more, and there is now an Android app for it.

@@ -590,6 +590,8 @@ static void jf_again(double pos) {
     jf_play_chain(&again_it, true, NULL);
 }
 
+static bool jf_playing; /* Jellyfin's own player handles a new "Play" itself */
+
 /* true = played to the end (or "Next episode" was pressed). watched (optional): counted as watched. next (optional):
    receives the next episode when it is known, also when playback was stopped early. */
 static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
@@ -644,7 +646,9 @@ static bool jf_play(JItem *j, bool resume, bool *watched, JItem *next) {
         again_it = k;
         player_set_again("jellyfin", jf_again, 0);
     }
+    jf_playing = true;
     PlayResult res = player_run(&rq);
+    jf_playing = false;
     jsub_clear(); /* the player has waited for its subtitle thread */
     /* the video never started (could not be loaded, or Back while loading): report the position it had, never 0 -
        0 would make the server forget where you were, and the item would drop out of "Continue watching" */
@@ -2327,6 +2331,16 @@ static bool rpop(RMsg *m, bool (*want)(const char *)) {
 }
 static void rfree(RMsg *m) { free(m->type); cJSON_Delete(m->data); }
 
+/* another player is playing: a "Play" from "Play on" is queued (Jellyfin's own playback quits itself) */
+static bool jf_waiting(void) {
+    if (jf_playing || !rmu) return false;
+    bool play = false;
+    SDL_LockMutex(rmu);
+    for (int i = 0; i < rq_n && !play; i++) play = !strcmp(rq_msgs[i].type, "Play");
+    SDL_UnlockMutex(rmu);
+    return play;
+}
+
 static void ws_handle(const char *txt) {
     cJSON *o = cJSON_Parse(txt);
     cJSON *t = cJSON_GetObjectItem(o, "MessageType");
@@ -2506,7 +2520,10 @@ static void rlist_play(void) {
 /* called every frame from the main loop */
 static double next_conf;
 void jellyfin_remote_tick(void) {
-    if (!rmu) rmu = SDL_CreateMutex();
+    if (!rmu) {
+        rmu = SDL_CreateMutex();
+        if (cast_set_waiting) cast_set_waiting("jellyfin", jf_waiting);
+    }
     if (app_time() >= next_conf) { /* login changed / turned on/off: give the thread a new snapshot */
         next_conf = app_time() + 3;
         bool on = cfg_int("jf_cast", 1) && app_on("jellyfin") && *jf_url() && *jf_token();

@@ -1,6 +1,6 @@
 {
   "id": "jellyfin",
-  "version": "1.0.16",
+  "version": "1.0.17",
   "api": 2,
   "name": "Jellyfin",
   "desc": "Movies and shows from your Jellyfin server",
@@ -11,9 +11,9 @@
   "order": 30,
   "default": false,
   "changes": {
-    "summary": "A server that does not answer is shown",
+    "summary": "\"Play on\" takes over playback",
     "points": [
-      "You get a message and Try again, not an empty list"
+      "A title chosen under \"Play on\" in the Jellyfin app starts, also while something else plays"
     ]
   }
 }

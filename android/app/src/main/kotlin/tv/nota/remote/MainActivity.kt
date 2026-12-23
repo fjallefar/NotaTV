@@ -1,11 +1,15 @@
 package tv.nota.remote
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.StatusBarManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.drawable.Icon
+import android.media.projection.MediaProjectionManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -80,6 +84,12 @@ class MainActivity : ComponentActivity() {
                 toast(if (ok) R.string.saved else R.string.not_saved)
             }
         }
+    private val mirrorConsent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        if (r.resultCode == RESULT_OK && r.data != null && !MirrorService.start(this, r.resultCode, r.data!!)) toast(R.string.mirror_failed)
+    }
+    private val mirrorPerms = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        launchMirrorConsent()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
@@ -108,6 +118,13 @@ class MainActivity : ComponentActivity() {
         makeWeb()
         box = store.current()
         show(box?.host ?: NO_BOX)
+        if (savedInstanceState == null && intent?.action == ACTION_MIRROR) root.post { startMirror() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == ACTION_MIRROR) startMirror()
     }
 
     override fun onStart() {
@@ -319,16 +336,49 @@ class MainActivity : ComponentActivity() {
     /** Android 13+ can ask right away; before that the button is dragged in by hand (the page says how) */
     private fun addTile(which: String) {
         if (Build.VERSION.SDK_INT < 33) return
-        val play = which == "play"
+        val cls = when (which) {
+            "play" -> PlayTile::class.java
+            "mirror" -> MirrorTile::class.java
+            else -> PowerTile::class.java
+        }
+        val label = when (which) {
+            "play" -> R.string.play_pause
+            "mirror" -> R.string.tile_mirror
+            else -> R.string.tile_power
+        }
+        val icon = when (which) {
+            "play" -> R.drawable.ic_tile_play
+            "mirror" -> R.drawable.ic_tile_mirror
+            else -> R.drawable.ic_tile_power
+        }
         getSystemService(StatusBarManager::class.java).requestAddTileService(
-            ComponentName(this, if (play) PlayTile::class.java else PowerTile::class.java),
-            getString(if (play) R.string.play_pause else R.string.tile_power),
-            Icon.createWithResource(this, if (play) R.drawable.ic_tile_play else R.drawable.ic_tile_power),
-            mainExecutor
+            ComponentName(this, cls), getString(label), Icon.createWithResource(this, icon), mainExecutor
         ) {}
     }
 
     private fun toast(id: Int) = Toast.makeText(this, id, Toast.LENGTH_SHORT).show()
+
+    // ---------- mirror the screen (button on the phone page, quick settings tile) ----------
+
+    private fun startMirror() {
+        val b = store.current() ?: return toast(R.string.not_set_up)
+        if (store.login(b)?.key == null) return toast(R.string.mirror_scan)
+        val perms = ArrayList<String>()
+        if (Build.VERSION.SDK_INT >= 29 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+            perms.add(Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        if (perms.isEmpty()) launchMirrorConsent() else mirrorPerms.launch(perms.toTypedArray())
+    }
+
+    private fun launchMirrorConsent() {
+        try {
+            val mpm = getSystemService(MediaProjectionManager::class.java)
+            mirrorConsent.launch(mpm.createScreenCaptureIntent())
+        } catch (_: Exception) {
+            toast(R.string.mirror_failed)
+        }
+    }
 
     /** What the page can ask the app for (window.NotaApp). Called on a thread of the WebView. */
     private inner class Bridge {
@@ -347,6 +397,8 @@ class MainActivity : ComponentActivity() {
             playing = on
             if (on) lockControl()
         }
+
+        @JavascriptInterface fun mirror() = runOnUiThread { this@MainActivity.startMirror() }
 
         @JavascriptInterface fun forget() = runOnUiThread {
             box?.let { store.remove(it.id) }
@@ -436,11 +488,12 @@ class MainActivity : ComponentActivity() {
         mapOf("Cache-Control" to "no-store", "Content-Security-Policy" to CSP), ByteArrayInputStream(data)
     )
 
-    private companion object {
-        const val NO_BOX = "notatv.invalid" // no box yet: the page's connect screen
-        const val CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"
-        val QR = Regex("""http://([0-9A-Za-z.\-]+|\[[0-9A-Fa-f:]+])/#k=([A-Za-z0-9_-]{43})((?:&[a-z]+)?)""")
-        val ART = Regex("/art/thumb-[a-z0-9_-]+\\.jpg")
-        val LANG = Regex("/lang/[a-z]{2}\\.po")
+    companion object {
+        const val ACTION_MIRROR = "tv.nota.remote.MIRROR"
+        private const val NO_BOX = "notatv.invalid" // no box yet: the page's connect screen
+        private const val CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:"
+        private val QR = Regex("""http://([0-9A-Za-z.\-]+|\[[0-9A-Fa-f:]+])/#k=([A-Za-z0-9_-]{43})((?:&[a-z]+)?)""")
+        private val ART = Regex("/art/thumb-[a-z0-9_-]+\\.jpg")
+        private val LANG = Regex("/lang/[a-z]{2}\\.po")
     }
 }

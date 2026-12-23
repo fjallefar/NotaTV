@@ -19,4 +19,19 @@
     <string name="tile_power">TV on/off</string>
     <string name="back10">Back 10 s</string>
     <string name="forward10">Forward 10 s</string>
+    <string name="mirror_channel">Screen mirroring</string>
+    <string name="mirror_notif">Mirroring to the TV</string>
+    <string name="mirror_stop">Stop</string>
+    <string name="tile_mirror">Mirror to the TV</string>
+    <string name="mirror_on">Mirroring</string>
+    <string name="mirror_off">Off</string>
+    <string name="mirror_scan">Scan the QR code on the TV first to mirror</string>
+    <string name="mirror_limits">Some apps block sound capture, and protected video is black</string>
+    <string name="mirror_stopped">Stopped on the TV</string>
+    <string name="mirror_replaced">Another phone took over the TV</string>
+    <string name="mirror_disabled">Screen mirroring is turned off on the TV</string>
+    <string name="mirror_bad_key">The TV's QR code has changed - scan the new one</string>
+    <string name="mirror_clock">The phone's and the TV's clocks differ</string>
+    <string name="mirror_busy">The TV is busy - try again</string>
+    <string name="mirror_failed">Could not mirror to the TV</string>
 </resources>

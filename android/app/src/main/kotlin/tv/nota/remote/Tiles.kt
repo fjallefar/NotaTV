@@ -1,5 +1,7 @@
 package tv.nota.remote
 
+import android.app.PendingIntent
+import android.content.Intent
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -63,5 +65,40 @@ class PowerTile : BoxTile() {
         val sleeps = state.optBoolean("sleep")
         t.state = if (sleeps) Tile.STATE_INACTIVE else Tile.STATE_ACTIVE
         subtitle(t, getString(if (sleeps) R.string.off else R.string.on))
+    }
+}
+
+/** "Mirror to the TV" in the quick settings: opens the app for the screen capture consent, or stops a running mirror */
+class MirrorTile : TileService() {
+    override fun onStartListening() {
+        val t = qsTile ?: return
+        val on = MirrorService.active
+        t.state = if (on) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        if (Build.VERSION.SDK_INT >= 29) t.subtitle = getString(if (on) R.string.mirror_on else R.string.mirror_off)
+        t.updateTile()
+    }
+
+    override fun onClick() {
+        if (MirrorService.active) {
+            MirrorService.stop(this)
+            qsTile?.apply {
+                state = Tile.STATE_INACTIVE
+                if (Build.VERSION.SDK_INT >= 29) subtitle = getString(R.string.mirror_off)
+                updateTile()
+            }
+            return
+        }
+        val i = Intent(this, MainActivity::class.java)
+            .setAction(MainActivity.ACTION_MIRROR)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                val pi = PendingIntent.getActivity(this, 0, i, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                startActivityAndCollapse(pi)
+            } else {
+                @Suppress("DEPRECATION")
+                startActivityAndCollapse(i)
+            }
+        } catch (_: Exception) { }
     }
 }

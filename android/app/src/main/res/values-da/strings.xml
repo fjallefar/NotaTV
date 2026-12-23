@@ -19,4 +19,19 @@
     <string name="tile_power">TV til/fra</string>
     <string name="back10">10 sek. tilbage</string>
     <string name="forward10">10 sek. frem</string>
+    <string name="mirror_channel">Skærmspejling</string>
+    <string name="mirror_notif">Spejler til TV'et</string>
+    <string name="mirror_stop">Stop</string>
+    <string name="tile_mirror">Spejl til TV'et</string>
+    <string name="mirror_on">Spejler</string>
+    <string name="mirror_off">Fra</string>
+    <string name="mirror_scan">Scan QR-koden på TV'et først for at spejle</string>
+    <string name="mirror_limits">Nogle apps blokerer lydoptagelse, og beskyttet video er sort</string>
+    <string name="mirror_stopped">Stoppet på TV'et</string>
+    <string name="mirror_replaced">En anden telefon overtog TV'et</string>
+    <string name="mirror_disabled">Skærmspejling er slået fra på TV'et</string>
+    <string name="mirror_bad_key">TV'ets QR-kode er ændret - scan den nye</string>
+    <string name="mirror_clock">Telefonens og TV'ets ure går ikke ens</string>
+    <string name="mirror_busy">TV'et er optaget - prøv igen</string>
+    <string name="mirror_failed">Kunne ikke spejle til TV'et</string>
 </resources>

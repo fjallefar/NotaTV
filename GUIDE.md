@@ -84,7 +84,8 @@ Without the QR code the page asks for the code (set in the setup guide, *Setting
 **Android app:** the same page as an app ([`android/`](android/README.md)). Choose *Scan the QR code* in it once; the key is then kept encrypted on the phone until you choose *Disconnect this phone* or make a new QR code on the TV. The phone page code works too: type it, and the app finds the box on the network by itself (with the same limits as on the page: keys and text only, not encrypted). The app finds the box again when it gets a new address, and the phone's volume keys are the TV's while something plays. It works on the home network only, like the page. Only in the app (*More*):
 - **Keep the screen on** while the remote is open.
 - **Control from the lock screen:** what plays on the TV is in the phone's media controls, with the volume keys. Off by default. It starts when something plays while the app is open, and stops by itself when nothing plays.
-- **Quick buttons** in the phone's quick settings: play/pause and TV on/off.
+- **Mirror the screen and sound** to the TV (Android 10+ for sound): the button on the remote tab (shown when the box can receive it), or the **Mirror to the TV** quick settings tile. It needs the QR code's key, not the page code. A fixed 16:9 stream (1080p, 720p on smaller encoders) is encrypted with the same key as the phone page and sent to the box on port 7400. Stop it with **Stop** in the notification, the tile, or Back on the TV. Locking the phone stops it too. Some apps do not allow their sound to be captured, and protected video (Netflix etc.) is shown black.
+- **Quick buttons** in the phone's quick settings: play/pause, TV on/off and Mirror to the TV.
 - **Several TVs:** *Add a TV*, and change between them by tapping the name at the top.
 - **Share to the TV** (from 1.0.48): choose *Share* in the YouTube app, then NotaTV. Needs YouTube 1.0.16 on the TV.
 
@@ -102,7 +103,7 @@ M3U playlist or Xtream Codes login (live channels only). Channels are grouped by
 
 ### Plex
 
-Sign in via `plex.tv/link`. Several servers, hubs, libraries, "Continue watching" and direct play. Search covers all servers. Two home styles: *hero* or *focus*. When the server has to convert a film with 5.1 sound (720p/1080p, trailers, HDR conversion), the app asks the server for surround audio instead of stereo.
+Sign in via `plex.tv/link`. Several servers, hubs, libraries, "Continue watching" and direct play. Search covers all servers. Two home styles: *hero* or *focus*. When the server has to convert a film with 5.1 sound (720p/1080p, trailers, HDR conversion), the app asks the server for surround audio instead of stereo. **Plex cast:** the box appears in the cast list in the Plex app on your phone and in app.plex.tv while you are signed in to Plex here; the phone can start films, episodes, extras and music and control playback. It can be turned off under *Settings → Apps → Plex → Plex cast*.
 
 ### Jellyfin
 
@@ -181,13 +182,18 @@ Google Cast/Chromecast cannot be built as open source, because phones require a 
 | **AirPlay** audio (shairport-sync) | iPhone, iPad, Mac: any app, including Spotify |
 | **Bluetooth** audio (BlueZ + bluez-alsa) | Any phone: any app, including Spotify |
 | **DLNA** receiver (libupnp) | BubbleUPnP, "Cast to Device" in Windows, VLC … |
+| **Plex cast** | The Plex app on your phone and app.plex.tv (signed in to Plex on the TV) |
 | **Jellyfin "Play On"** | The Jellyfin app |
 | **YouTube cast** (DIAL + YouTube lounge) | The YouTube app: Cast, or "Link with TV code" |
 | **AirPlay screen mirroring** (UxPlay) | iPhone, iPad, Mac (shown as "NotaTV (screen)") |
+| **Android screen mirroring** (NotaTV app) | Android phones with the app: screen, and sound on Android 10 or newer |
 
-- **YouTube cast** goes through YouTube's servers because the protocol requires it. **DLNA** stays on the local network and only plays addresses there (http, https, rtsp).
-- The first time a phone or PC wants to play through DLNA or YouTube cast, the TV asks whether it may. **AirPlay screen mirroring** asks for the box's 4-digit code the first time (shown on the TV and under *Settings → Cast and sharing*).
-- **Firewall:** the box's services (phone page, AirPlay, cast, DLNA, SSH) only answer devices on the local network. If the box cannot work out its own network, it answers the usual private home networks (such as 192.168.x.x and 10.x.x.x) and nobody else.
+- **YouTube cast** goes through YouTube's servers because the protocol requires it. **Plex cast** goes through your Plex server, which relays the commands to the box; the box opens no port. **DLNA** stays on the local network and only plays addresses there (http, https, rtsp).
+- **Plex cast** only takes commands from your own Plex account (through your server) and only plays from servers the box already knows. It never asks on the TV. **AirPlay screen mirroring** asks for the box's 4-digit code the first time (shown on the TV and under *Settings → Cast and sharing*).
+- **Android screen mirroring** stays on the local network and is encrypted with the key from the TV's QR code, so the phone must have scanned it in the app; the TV asks nothing. A second phone replaces the first, and Back on the TV stops it. Turn it off under *Settings → Cast and sharing*.
+- The first time a phone or PC wants to play through DLNA or YouTube cast, the TV asks whether it may. The first YouTube cast from a new phone fails while the TV asks: choose Allow, then cast again.
+- A new cast takes over from what is playing.
+- **Firewall:** the box's services (phone page, AirPlay, Android mirroring, cast, DLNA, SSH) only answer devices on the local network. If the box cannot work out its own network, it answers the usual private home networks (such as 192.168.x.x and 10.x.x.x) and nobody else.
 
 **Bluetooth pairing:** *Settings → Remotes and devices → Pair a phone* makes the TV visible for 3 minutes. The phone and the TV show the same code, and you confirm it on the TV, so nobody can pair without that confirmation. Otherwise the TV is only visible while Music is open. *Pair a controller or keyboard* finds controllers, keyboards and mice in pairing mode; a keyboard that needs a code shows it on the TV.
 

@@ -15,7 +15,7 @@ override CFLAGS += -DTV_VERSION=\"$(if $(TV_VER),$(TV_VER),dev)\"
 LIBS = $(shell $(PKG_CONFIG) --libs sdl3 libcurl libdrm egl glesv2 gbm dbus-1 libupnp mpv) -lz -lm -lpthread
 
 SRCS = main.c i18n.c drm_util.c kms_present.c subs.c gfx.c input.c util.c player.c widgets.c ui_home.c again.c vview.c \
-       ui_net.c bt.c dlna.c mirror.c moon.c ui_settings.c netdisc.c apps.c ui_appstore.c appcat.c update_notice.c usage_ping.c phone_state.c report.c tz.c ui_setup.c quick.c screensaver.c stats.c ui_stats.c notify.c power_warn.c stb_impl.c vendor/cJSON.c vendor/qrcodegen.c
+       ui_net.c bt.c dlna.c mirror.c moon.c ui_settings.c netdisc.c apps.c ui_appstore.c appcat.c update_notice.c usage_ping.c phone_state.c report.c tz.c ui_setup.c quick.c screensaver.c stats.c ui_stats.c notify.c power_warn.c stb_impl.c vendor/cJSON.c vendor/qrcodegen.c vendor/tweetnacl.c
 OBJS = $(SRCS:.c=.o)
 
 all: tvshell notasplash mediarun cecd phonebox
@@ -27,7 +27,7 @@ tvshell: $(OBJS)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 stb_impl.o: override CFLAGS += -Wno-unused-function -Wno-sign-compare
-vendor/cJSON.o vendor/qrcodegen.o: override CFLAGS += -Wno-all -Wno-extra
+vendor/cJSON.o vendor/qrcodegen.o vendor/tweetnacl.o: override CFLAGS += -Wno-all -Wno-extra
 
 # boot animation (only libdrm; see splash.c)
 notasplash: splash.c vendor/stb_truetype.h

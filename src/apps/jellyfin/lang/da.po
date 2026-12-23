@@ -293,3 +293,9 @@ msgstr "Det vises, når serveren ikke svarer"
 
 msgid "You get a message and Try again, not an empty list"
 msgstr "Du får en besked og Prøv igen, ikke en tom liste"
+
+msgid "\"Play on\" takes over playback"
+msgstr "\"Afspil på\" overtager afspilningen"
+
+msgid "A title chosen under \"Play on\" in the Jellyfin app starts, also while something else plays"
+msgstr "En titel valgt under \"Afspil på\" i Jellyfin-appen starter nu, også mens noget andet afspiller"

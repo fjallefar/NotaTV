@@ -66,7 +66,8 @@ static void push(int cmd, double arg) {
  * Like YouTube cast: the first time a phone/PC sends something to play (or controls playback), the TV asks
  * "Allow ...?". The UPnP thread waits for the answer (up to WAIT_S), so the phone's request simply succeeds once
  * it is allowed. Allowed devices are remembered until tvshell restarts; a "Deny" holds for 10 minutes.
- * Only the main thread can ask (not during playback): a new device is turned away meanwhile. */
+ * Only the main thread can ask: during playback the question waits (and is shown in the player's on-screen
+   message) for playback to end. */
 #define MAX_PEERS 16
 #define WAIT_S 25
 static struct {
@@ -77,7 +78,6 @@ static struct {
     char ask_ip[64];
     bool ask;           /* the main thread should ask about ask_ip */
     double asked_t;     /* the question is on screen (0 = none) */
-    double tick_t;      /* the main thread was here: it can ask (not during playback) */
 } P;
 
 static void peer_ip(UpnpActionRequest *req, char *ip, size_t n) {
@@ -107,7 +107,6 @@ static bool peer_allowed(const char *ip) {
     if (!ip[0]) return false;
     SDL_LockMutex(mu);
     int st = peer_state(ip);
-    if (st == 0 && app_time() - P.tick_t > 2) st = -1; /* something plays: nobody would be asked, so answer now */
     if (st == 0 && !P.ask && !P.asked_t) { snprintf(P.ask_ip, sizeof P.ask_ip, "%s", ip); P.ask = true; }
     SDL_UnlockMutex(mu);
     for (int i = 0; st == 0 && i < WAIT_S * 10; i++) {
@@ -142,7 +141,6 @@ static void peer_tick(void) { /* main thread, outside playback */
     SDL_LockMutex(mu);
     static char asked[64]; /* the question on screen is about this one */
     bool ask = P.ask, late = false;
-    P.tick_t = app_time();
     char ip[64];
     snprintf(ip, sizeof ip, "%s", P.ask_ip);
     if (ask) { P.ask = false; P.asked_t = app_time(); }
@@ -664,8 +662,29 @@ static bool address_gone(void) {
     return other && !found; /* no address at all: the network is only away for a moment */
 }
 
+/* during another player: an allowed peer's Play is queued (leave the playback for it), and a new peer's
+   question is shown in the player while it waits for the dialog after playback */
+static bool dlna_waiting(void) {
+    if (!mu || playing_now) return false;
+    static char shown[64];
+    char ask[64] = "";
+    SDL_LockMutex(mu);
+    bool play = false;
+    for (int i = 0; i < S.qn && !play; i++) play = S.q[i].cmd == C_PLAY;
+    if (P.ask) snprintf(ask, sizeof ask, "%s", P.ask_ip);
+    SDL_UnlockMutex(mu);
+    if (ask[0] && strcmp(ask, shown)) {
+        char msg[200];
+        snprintf(msg, sizeof msg, T("Allow %s to play on the TV (DLNA)?"), ask);
+        player_osd(msg, 5000);
+        snprintf(shown, sizeof shown, "%s", ask);
+    } else if (!ask[0]) shown[0] = 0;
+    return play;
+}
+
 void dlna_tick(void) {
     if (!mu) mu = SDL_CreateMutex();
+    if (cast_set_waiting) cast_set_waiting("dlna", dlna_waiting);
     if (up) peer_tick();
     if (!up) {
         if (!cfg_int("dlna_enabled", 1) || app_time() < next_try) return;
