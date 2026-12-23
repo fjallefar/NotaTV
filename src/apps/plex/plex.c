@@ -240,6 +240,7 @@ static void pitem_parse(PItem *it, cJSON *m, int si) {
     it->key = jstr(m, "key");
     it->type = jstr(m, "type");
     it->title = jstr(m, "title");
+    if (!it->title) it->title = jstr(m, "tag"); /* people and genres in a search */
     it->summary = jstr(m, "summary");
     it->year = jstr(m, "year");
     it->rating = jstr(m, "contentRating");
@@ -549,6 +550,7 @@ static HomeItem deck[12];
 static int n_deck;
 static char *deck_strs[64];
 static int n_deck_strs;
+static bool deck_again; /* something changed while the row was being fetched: fetch it once more */
 
 static void deck_rebuild(void) {
     for (int i = 0; i < n_deck_strs; i++) free(deck_strs[i]);
@@ -575,20 +577,24 @@ static void deck_cb(void *ud, Req *r) {
     if ((intptr_t)ud != deck_gen) return;
     deck_pending--;
     cJSON *mc = mc_of(r);
-    if (!mc) return;
-    PItem *items;
-    int n = parse_items(mc, &items, r->srv);
-    deck_items = xrealloc(deck_items, sizeof(PItem) * (n_deck_items + n + 1));
-    memcpy(deck_items + n_deck_items, items, sizeof(PItem) * n);
-    n_deck_items += n;
-    free(items);
-    deck_rebuild();
+    if (mc) {
+        PItem *items;
+        int n = parse_items(mc, &items, r->srv);
+        deck_items = xrealloc(deck_items, sizeof(PItem) * (n_deck_items + n + 1));
+        memcpy(deck_items + n_deck_items, items, sizeof(PItem) * n);
+        n_deck_items += n;
+        free(items);
+        deck_rebuild();
+    }
+    if (!deck_pending && deck_again) plex_refresh_ondeck();
 }
 
 void plex_refresh_ondeck(void) {
     plex_client_id();
     srv_load();
-    if (!*cfg_get("plex_token", "") || deck_pending > 0) return;
+    if (!*cfg_get("plex_token", "")) return;
+    if (deck_pending > 0) { deck_again = true; return; }
+    deck_again = false;
     for (int i = 0; i < n_deck_items; i++) pitem_free(&deck_items[i]);
     n_deck_items = 0;
     deck_gen++;
@@ -727,13 +733,13 @@ static void psub_clear(void) {
     explicit_bzero(&psub, sizeof psub); /* the server address and token */
 }
 
-static cJSON *psub_req(const char *method, const char *path, HttpBuf *raw) {
+static cJSON *psub_req(const char *method, const char *path, HttpBuf *raw, long timeout) {
     char *url = str_printf("%s%s%sX-Plex-Token=%s", psub.uri, path, strchr(path, '?') ? "&" : "?", psub.token);
     Hdrs H;
     HttpBuf b;
     memset(&b, 0, sizeof b);
     cJSON *j = NULL;
-    bool ok = http_request(method, url, plex_headers(&H, psub.token), method[0] == 'P' ? "" : NULL, &b, 15) && b.status / 100 == 2;
+    bool ok = http_request(method, url, plex_headers(&H, psub.token), method[0] == 'P' ? "" : NULL, &b, timeout) && b.status / 100 == 2;
     if (ok && b.data) j = cJSON_Parse(b.data);
     if (raw) *raw = b; else http_free(&b);
     explicit_bzero(url, strlen(url));
@@ -742,11 +748,11 @@ static cJSON *psub_req(const char *method, const char *path, HttpBuf *raw) {
 }
 
 /* the file's subtitle streams that the server has as files (key "/library/streams/N") */
-static int psub_streams(char ***out) {
+static int psub_streams(char ***out, long timeout) {
     *out = NULL;
     char path[64];
     snprintf(path, sizeof path, "/library/metadata/%s", psub.rk);
-    cJSON *j = psub_req("GET", path, NULL);
+    cJSON *j = psub_req("GET", path, NULL, timeout);
     cJSON *m = cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetObjectItem(j, "MediaContainer"), "Metadata"), 0);
     cJSON *part = cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(m, "Media"), 0), "Part"), 0);
     int n = 0;
@@ -785,13 +791,13 @@ static int plex_sub_search(void *ud, char ***labels) {
         snprintf(psub.uri, sizeof psub.uri, "%s", S[p->srv].uri);
         snprintf(psub.token, sizeof psub.token, "%s", S[p->srv].token);
         snprintf(psub.rk, sizeof psub.rk, "%s", it->rating_key);
-        psub.n_known = psub_streams(&psub.known);
+        psub.n_known = psub_streams(&psub.known, 8);
         char langs[2][4];
         int nl = psub_langs(langs);
         for (int l = 0; l < nl; l++) {
             char path[128];
             snprintf(path, sizeof path, "/library/metadata/%s/subtitles?language=%s&hearingImpaired=0&forced=0", psub.rk, langs[l]);
-            cJSON *j = psub_req("GET", path, NULL);
+            cJSON *j = psub_req("GET", path, NULL, 15);
             cJSON *st;
             cJSON_ArrayForEach(st, cJSON_GetObjectItem(cJSON_GetObjectItem(j, "MediaContainer"), "Stream")) {
                 const char *k = cJSON_GetStringValue(cJSON_GetObjectItem(st, "key"));
@@ -837,16 +843,16 @@ static char *plex_sub_fetch(void *ud, int idx) {
     char *e = url_encode(psub.key[idx]), *path = str_printf("/library/metadata/%s/subtitles?key=%s", psub.rk, e);
     free(e);
     HttpBuf raw;
-    cJSON_Delete(psub_req("PUT", path, &raw));
+    cJSON_Delete(psub_req("PUT", path, &raw, 15));
     int status = raw.status;
     http_free(&raw);
     free(path);
     if (status / 100 != 2) { SDL_Log("plex: the server could not take the subtitle (%d)", status); return NULL; }
     char *got = NULL;
-    for (int t = 0; t < 15 && !got; t++) {
+    for (Uint64 until = SDL_GetTicks() + 15000; SDL_GetTicks() < until && !got;) {
         SDL_Delay(1000);
         char **now;
-        int nn = psub_streams(&now);
+        int nn = psub_streams(&now, 4);
         for (int i = 0; i < nn; i++) {
             bool old = false;
             for (int k = 0; k < psub.n_known && !old; k++) old = !strcmp(now[i], psub.known[k]);
@@ -860,7 +866,7 @@ static char *plex_sub_fetch(void *ud, int idx) {
     psub.known = xrealloc(psub.known, sizeof *psub.known * (psub.n_known + 1));
     psub.known[psub.n_known++] = str_dup(got);
     char *url = str_printf("%s%s?X-Plex-Token=%s", psub.uri, got, psub.token);
-    char *file = str_printf("/tmp/notatv-plexsub-%s-%d.srt", psub.rk, idx);
+    char *file = str_printf("/tmp/notatv-sub-plex-%s-%d.srt", psub.rk, idx);
     bool ok = http_download(url, file, 30);
     explicit_bzero(url, strlen(url));
     free(url);
@@ -1178,6 +1184,14 @@ static bool plex_play(PItem *it, double start, bool *watched, PItem *next) {
             bool w = res.eof || plex_watched(&pu, pos, dur);
             it->offset = w ? 0 : pos;
             if (w) { it->view_count++; if (watched) *watched = true; }
+            if (res.eof && !plex_watched(&pu, pos, dur)) { /* "Next episode" early on: done with this one, on the server too */
+                char *tl = str_printf("/:/timeline?ratingKey=%s&key=/library/metadata/%s&state=stopped&time=%d&duration=%d",
+                                      it->rating_key, it->rating_key, (int)(dur * 1000), (int)(dur * 1000));
+                char *sc = str_printf("/:/scrobble?identifier=com.plexapp.plugins.library&key=%s", it->rating_key);
+                srv_ping_end(it->srv, tl, sc);
+                free(tl);
+                free(sc);
+            }
         }
         ended = res.dur > 0 && res.eof; /* a video that never started has not ended (no jump to the next episode) */
         break;
@@ -1960,6 +1974,8 @@ typedef struct {
     unsigned char *sgrp; /* index in SGROUPS; SG_TITLE set = the title matches the search */
     int gen;             /* play_gen when the rows were fetched: after a playback the rows are fetched again */
     bool restore;        /* after a reload: put the focus back on want_row/want_col */
+    bool miss;           /* a server did not answer */
+    double retry_at;     /* nothing came: asked again by itself at this time */
     int want_row, want_col;
 } Browse;
 
@@ -2021,6 +2037,12 @@ static int hero_items(Browse *b, PItem **out, int max) {
             if (!dup) out[n++] = it;
         }
     return n;
+}
+
+/* the hero is there: the style is chosen, and there is a title to show in it (not with only music or photos) */
+static bool hero_shown(Browse *b) {
+    PItem *h[1];
+    return hero_on(b) && hero_items(b, h, 1) > 0;
 }
 
 static void build_side(Browse *b);
@@ -2101,7 +2123,7 @@ static void hubs_cb(void *ud, Req *r) {
     Browse *b = ud;
     untrack(b, r);
     cJSON *mc = mc_of(r);
-    if (!mc) { if (b->n_rows == 0 && b->pending == 0) b->failed = true; return; }
+    if (!mc) { b->miss = true; return; }
     cJSON *hub;
     cJSON_ArrayForEach(hub, cJSON_GetObjectItem(mc, "Hub")) {
         cJSON *sec = cJSON_GetObjectItem(hub, "librarySectionID");
@@ -2122,7 +2144,7 @@ static void libs_cb(void *ud, Req *r) {
     Browse *b = ud;
     untrack(b, r);
     cJSON *mc = mc_of(r);
-    if (!mc) return;
+    if (!mc) { b->miss = true; return; }
     cJSON *arr = cJSON_GetObjectItem(mc, "Directory");
     int n = cJSON_GetArraySize(arr);
     b->libs = xrealloc(b->libs, sizeof(PItem) * (b->n_libs + n + 1));
@@ -2230,7 +2252,7 @@ static void list_cb(void *ud, Req *r) {
     Browse *b = ud;
     untrack(b, r);
     cJSON *mc = mc_of(r);
-    if (!mc) { if (b->n_rows == 0 && b->pending == 0) b->failed = true; return; }
+    if (!mc) { b->miss = true; return; }
     if (b->query && cJSON_GetObjectItem(mc, "Hub")) {
         cJSON *hub;
         cJSON_ArrayForEach(hub, cJSON_GetObjectItem(mc, "Hub")) {
@@ -2295,22 +2317,27 @@ static void browse_enter(Screen *s) {
    and keep the focus where it was */
 static void browse_reload(Browse *b) {
     b->gen = play_gen;
-    if (b->query || (!b->is_home && !b->path[0])) return;
+    if (!b->is_home && !b->path[0]) return;
     for (int i = 0; i < b->n_reqs; i++) if (b->reqs[i]) b->reqs[i]->cancelled = true;
+    for (int i = 0; i < b->n_sres; i++) pitem_free(&b->sres[i]);
+    b->n_sres = 0;
     b->n_reqs = 0;
     b->pending = 0;
     b->want_row = b->row;
     b->want_col = b->col;
     b->restore = true;
     browse_free_rows(b);
-    b->failed = false;
+    b->failed = b->miss = false;
     if (b->is_home) {
-        for (int i = 0; i < nS; i++)
-            if (S[i].enabled) track(b, srv_get(i, "/hubs?count=14&includeImages=1", hubs_cb, b));
+        for (int i = 0; i < nS; i++) {
+            if (!S[i].enabled) continue;
+            track(b, srv_get(i, "/hubs?count=14&includeImages=1", hubs_cb, b));
+            if (!b->n_libs) track(b, srv_get(i, "/library/sections", libs_cb, b)); /* the server did not answer at first */
+        }
     } else if (b->srv < 0) {
         for (int i = 0; i < nS; i++) if (S[i].enabled) track(b, srv_get(i, b->path, list_cb, b));
     } else track(b, srv_get(b->srv, b->path, list_cb, b));
-    if (b->pending == 0) b->restore = false;
+    if (b->pending == 0) { b->restore = false; b->failed = true; }
 }
 
 static void browse_leave(Screen *s) {
@@ -2379,6 +2406,10 @@ static RowLayout row_layout(const Browse *b, int r) {
 static void browse_update(Screen *s, float dt) {
     Browse *b = s->st;
     if (b->gen != play_gen) browse_reload(b);
+    if (b->miss && !b->pending && !b->n_rows) b->failed = true;
+    if (!b->failed || b->pending || b->n_rows) b->retry_at = 0; /* a server that starts later than the box: ask again */
+    else if (!b->retry_at) b->retry_at = app_time() + 20;
+    else if (app_time() > b->retry_at) { b->retry_at = 0; browse_reload(b); }
     bool restoring = b->restore && b->pending == 0;
     if (restoring) {
         b->restore = false;
@@ -2403,7 +2434,8 @@ static void browse_update(Screen *s, float dt) {
         }
         b->scroll_x[r] = restoring ? target : anim_to(b->scroll_x[r], target, dt, 12);
     }
-    if (hero_on(b)) {
+    if (b->hero && b->n_rows && !b->pending && !hero_shown(b)) b->hero = false;
+    if (hero_shown(b)) {
         ty = b->hero ? 0 : HERO_H + ty;
         if (b->hero && !b->side.open && app_time() - b->hero_t > 12) { b->hero_idx++; b->hero_t = app_time(); b->hero_fade = 0; }
         b->hero_fade = anim_to(b->hero_fade, 1, dt, 6);
@@ -2453,8 +2485,8 @@ static void browse_draw(Screen *s) {
     /* focus style: the backdrop covers the whole screen */
     bool bg_in_layer = focus_on(b) && b->row < b->n_rows && b->col < b->rows[b->row].n;
     if (!bg_in_layer) draw_background();
-    if (b->is_home) draw_topbar(NULL);
-    else draw_topbar(b->title);
+    if (!b->is_home) draw_topbar(b->title);
+    else if (!b->n_rows) draw_topbar(NULL); /* otherwise after the backdrop */
     float cx = b->is_home ? b->x0 + (UI_W - b->x0) / 2 : UI_W / 2;
     if (b->pending > 0 && b->n_rows == 0) { draw_spinner(cx, UI_H / 2, 34, C_TEXT); if (b->is_home) side_draw(&b->side); return; }
     if (b->n_rows == 0) {
@@ -2468,7 +2500,7 @@ static void browse_draw(Screen *s) {
     bool multi = n_enabled() > 1;
     bool rail = b->is_home && b->side.open;
     float y = (b->is_home ? 150 : GRID_TOP) - b->scroll_y;
-    if (hero_on(b)) {
+    if (hero_shown(b)) {
         PItem *hs[8];
         int nh = hero_items(b, hs, 8);
         if (nh && b->scroll_y < HERO_H + 100) {
@@ -2523,6 +2555,7 @@ static void browse_draw(Screen *s) {
         if (!rail) draw_info(h, b->x0, 130, 1, 2, true);
         y += FOCUS_H;
     }
+    if (b->is_home) draw_topbar(NULL);
     /* focus style: the rows must not scroll up over the info text */
     float clip_y = focus_on(b) ? 150 + FOCUS_H - 20 : 140;
     clip_push(b->is_home ? SIDE_W : 0, clip_y, UI_W, UI_H - clip_y);
@@ -2563,8 +2596,10 @@ static void open_item(PItem *it) {
         app_push(browse_screen(it->title, p, true, it->srv));
         free(p);
     } else if (!strcmp(it->type, "track")) {
-        plex_play(it, 0, NULL, NULL);
-    }
+        plex_play_chain(it, 0, NULL); /* a copy: the row can be replaced while it plays */
+    } else if (it->key && it->key[0] == '/' && !it->part && (strcmp(it->type, "photo") || strstr(it->key, "/children"))) {
+        app_push(browse_screen(it->title, it->key, true, it->srv)); /* a collection, a playlist, a person or a genre */
+    } else app_toast(T("NotaTV can't show this from Plex"));
 }
 
 /* sign out: the login, the servers (with their tokens), what is shown on the home screen and the leftovers in memory and /tmp */
@@ -2584,7 +2619,11 @@ void plex_forget(void) {
     memset(S, 0, sizeof S);
     nS = 0;
     for (int i = 0; i < n_deck_items; i++) pitem_free(&deck_items[i]);
-    n_deck_items = n_deck = 0;
+    n_deck_items = 0;
+    deck_rebuild(); /* the texts and image addresses (they hold the token) go too */
+    deck_again = false;
+    pitem_free(&again_it);
+    memset(&again_it, 0, sizeof again_it);
     deck_gen++; /* answers on their way are ignored */
     deck_pending = 0; /* ... and not waited for: the next login must fetch the row */
     for (int i = 0; i < IMGU_N; i++) { free(imgu[i].path); free(imgu[i].url); }
@@ -2668,7 +2707,7 @@ static bool browse_input(Screen *s, const InputEvent *ev) {
         case A_INFO: if (h && !ev->repeat) watch_menu(h, false); return true;
         case A_PLAYPAUSE: case A_PLAY:
             if (h && !ev->repeat) {
-                if (h->part) play_with_resume(h, h);
+                if (h->part) play_with_resume(h, NULL);
                 else if (h->type && (!strcmp(h->type, "show") || !strcmp(h->type, "season"))) play_show(h);
                 else open_item(h);
             }
@@ -2678,7 +2717,7 @@ static bool browse_input(Screen *s, const InputEvent *ev) {
     }
     switch (ev->a) {
     case A_UP:
-        if (b->row == 0 && hero_on(b)) { b->hero = true; b->hero_t = app_time(); return true; }
+        if (b->row == 0 && hero_shown(b)) { b->hero = true; b->hero_t = app_time(); return true; }
         if (b->row > 0) { b->row--; int l = row_len(b, b->row); if (!b->grid) b->col = 0; else if (b->col >= l) b->col = l - 1; }
         return true;
     case A_DOWN:
@@ -2690,17 +2729,17 @@ static bool browse_input(Screen *s, const InputEvent *ev) {
         return true;
     case A_RIGHT: if (nr && b->col < row_len(b, b->row) - 1) b->col++; return true;
     case A_BACK:
-        if (hero_on(b) && !b->hero) { b->hero = true; b->row = b->col = 0; return true; }
+        if (hero_shown(b) && !b->hero) { b->hero = true; b->row = b->col = 0; return true; }
         if (b->is_home && (b->row > 0 || b->col > 0)) { b->row = b->col = 0; return true; }
         return false;
     case A_OK:
-        if (!nr) return true;
+        if (!nr) { if (b->failed && !b->pending && !ev->repeat) browse_reload(b); return true; }
         open_item(&b->rows[b->row].items[b->col]);
         return true;
     case A_PLAYPAUSE: case A_PLAY:
         if (nr) {
             PItem *it = &b->rows[b->row].items[b->col];
-            if (it->part) play_with_resume(it, it);
+            if (it->part) play_with_resume(it, NULL);
             else if (it->type && (!strcmp(it->type, "show") || !strcmp(it->type, "season"))) play_show(it);
             else open_item(it);
         }
@@ -3242,8 +3281,11 @@ static void show_draw(Screen *s) {
         } else draw_info(info, x, 90, 1, 3, false);
     }
     if (!sh->loaded) {
-        if (sh->failed) text_draw(F_REG, 30, x, SHOW_PILL_Y, C_TEXT2, AL_LEFT, T("Could not load from Plex"));
-        else draw_spinner(UI_W / 2, SHOW_EP_Y + 60, 30, C_TEXT2);
+        if (sh->failed) {
+            const char *b[1] = {T("Try again")};
+            text_draw(F_REG, 30, x, 500, C_TEXT2, AL_LEFT, T("Could not load from Plex"));
+            draw_buttons(x + (text_width(F_SEMI, 28, b[0]) + 90 > 260 ? text_width(F_SEMI, 28, b[0]) + 90 : 260) / 2, 570, b, 1, 0);
+        } else draw_spinner(UI_W / 2, SHOW_EP_Y + 60, 30, C_TEXT2);
         return;
     }
     /* buttons */
@@ -3315,7 +3357,11 @@ static void show_draw(Screen *s) {
 
 static bool show_input(Screen *s, const InputEvent *ev) {
     Show *sh = s->st;
-    if (!sh->loaded) return false;
+    if (!sh->loaded) {
+        if (!sh->failed || ev->a != A_OK) return false;
+        if (!ev->repeat) { sh->failed = false; show_fetch(sh); }
+        return true;
+    }
     BtnKind k[MAX_BTNS];
     int nb = show_buttons(sh, k);
     switch (ev->a) {
@@ -3402,6 +3448,7 @@ static const Item plex_items[] = {
 static void plex_row_open(const HomeItem *it, int idx) { (void)idx; if (it->key) plex_play_key(it->key); }
 static void plex_app_apply(void) {
     plex_client_id(); /* made here on the main thread, never first from a worker */
+    srv_load();       /* Channels asks for the servers without Plex having been opened */
 }
 /* ---------- the whole library for Channels (LibraryIface, runs in a job) ---------- */
 static cJSON *lib_get(const PSrv *sv, const char *path) {

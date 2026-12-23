@@ -383,3 +383,6 @@ msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forsid
 
 msgid "Less work for the graphics on pages with artwork"
 msgstr "Mindre arbejde for grafikken på sider med billeder"
+
+msgid "NotaTV can't show this from Plex"
+msgstr "NotaTV kan ikke vise dette fra Plex"
