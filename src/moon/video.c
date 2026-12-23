@@ -93,15 +93,24 @@ static uint32_t prop_id(uint32_t obj, uint32_t type, const char *name, const cha
     return id;
 }
 
+/* the UI's 4K60 on a TV with only HDMI 1.4 speed: packed YCbCr 4:2:0, which only the UI's own output can fill
+   (display_is_y420 in drm_util.c). Such a TV cannot take the faster modes either */
+#define HDMI14_MAX_KHZ 340000
+static bool is_packed(const drmModeModeInfo *m) { return m->hdisplay == 1920 && m->vdisplay == 2160 && m->clock == 297000; }
+
 static bool pick_mode(drmModeConnector *cn, drmModeCrtc *crtc) {
     int want_w = 0, want_h = 0, want_r = 60;
     if (V.opts.mode) sscanf(V.opts.mode, "%dx%d@%d", &want_w, &want_h, &want_r);
     /* without a request: keep the mode the display is in (usually the UI's 4K60) - no switch on the TV */
-    if (!want_w && crtc && crtc->mode_valid) { V.mode = crtc->mode; return true; }
+    bool packed = crtc && crtc->mode_valid && is_packed(&crtc->mode);
+    if (!want_w && crtc && crtc->mode_valid && !packed) { V.mode = crtc->mode; return true; }
     int best = -1, best_score = -1;
+again:
+    if (packed && !want_w) { want_w = 1920; want_h = 1080; want_r = 60; }
     for (int i = 0; i < cn->count_modes; i++) {
         drmModeModeInfo *m = &cn->modes[i];
         int score = 0;
+        if (packed && (m->clock > HDMI14_MAX_KHZ || m->vrefresh < 50)) continue; /* (4K at 30 Hz is no good for games) */
         if (want_w) {
             if (m->hdisplay != want_w || m->vdisplay != want_h) continue;
         } else if (m->type & DRM_MODE_TYPE_PREFERRED) score += 4;
@@ -111,7 +120,8 @@ static bool pick_mode(drmModeConnector *cn, drmModeCrtc *crtc) {
         if (score > best_score) { best = i; best_score = score; }
     }
     if (best < 0) {
-        if (crtc && crtc->mode_valid) { V.mode = crtc->mode; return true; }
+        if (crtc && crtc->mode_valid && !packed) { V.mode = crtc->mode; return true; }
+        if (packed && (want_w != 1920 || want_h != 1080)) { want_w = 0; goto again; }
         return false;
     }
     V.mode = cn->modes[best];
@@ -251,6 +261,12 @@ void video_set_hdr(bool on) {
     pthread_mutex_unlock(&V.mu);
 }
 
+static void count_err(void) {
+    pthread_mutex_lock(&V.mu);
+    V.n_err++;
+    pthread_mutex_unlock(&V.mu);
+}
+
 static void shown_free(Shown *s) {
     if (s->fb) drmModeRmFB(V.fd, s->fb);
     av_frame_free(&s->frame);
@@ -331,6 +347,7 @@ static void commit(Shown *s) {
     drmModeAtomicAddProperty(rq, V.plane, V.p_ch, dh);
     overlay_commit(rq);
     int r = drmModeAtomicCommit(V.fd, rq, flags, NULL);
+    overlay_committed(r == 0);
     drmModeAtomicFree(rq);
     if (hdrblob) drmModeDestroyPropertyBlob(V.fd, hdrblob);
     if (r) {
@@ -353,6 +370,7 @@ static void commit(Shown *s) {
 static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec, void *ud) {
     pthread_mutex_lock(&V.mu);
     V.flip_pending = false;
+    overlay_flipped();
     if (V.ov_only) { /* only the overlay changed: the same video frame is still shown */
         V.ov_only = false;
         if (V.next.frame) commit(&V.next);
@@ -378,7 +396,9 @@ static void on_flip(int fd, unsigned seq, unsigned sec, unsigned usec, void *ud)
 static void commit_overlay_only(void) {
     drmModeAtomicReq *rq = drmModeAtomicAlloc();
     overlay_commit(rq);
-    if (drmModeAtomicCommit(V.fd, rq, DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, NULL) == 0) {
+    bool ok = drmModeAtomicCommit(V.fd, rq, DRM_MODE_ATOMIC_NONBLOCK | DRM_MODE_PAGE_FLIP_EVENT, NULL) == 0;
+    overlay_committed(ok);
+    if (ok) {
         V.flip_pending = true;
         V.ov_only = true;
     }
@@ -500,9 +520,9 @@ static void dr_cleanup(void) {
 
 static void hand_off(AVFrame *f) {
     int idx = (int)(f->pts & 255);
+    pthread_mutex_lock(&V.mu);
     if (f->pts != AV_NOPTS_VALUE && V.t_submit[idx]) V.sum_dec_ms += (LiGetMicroseconds() - V.t_submit[idx]) / 1000.0;
     V.n_dec++;
-    pthread_mutex_lock(&V.mu);
     if (V.next.frame) { shown_free(&V.next); V.n_skip++; } /* the display did not reach the previous one: skip */
     V.next.frame = f;
     V.next.recv_us = f->pts != AV_NOPTS_VALUE ? V.t_recv[idx] : 0;
@@ -527,14 +547,17 @@ static int drain(void) {
 static int dr_submit(PDECODE_UNIT du) {
     static bool rt;
     if (!rt) { rt = true; set_rt(10); } /* directly from the receive thread: keep it ahead of everything else */
+    pthread_mutex_lock(&V.mu);
     V.n_rx++;
     V.bytes += (uint64_t)du->fullLength;
     if (du->frameHostProcessingLatency) { V.sum_host_ms += du->frameHostProcessingLatency / 10.0; V.n_host++; }
+    pthread_mutex_unlock(&V.mu);
     size_t need = (size_t)du->fullLength + AV_INPUT_BUFFER_PADDING_SIZE;
     if (need > V.cap) {
-        free(V.buf);
+        uint8_t *b = realloc(V.buf, need * 2);
+        if (!b) { count_err(); return DR_NEED_IDR; }
+        V.buf = b;
         V.cap = need * 2;
-        V.buf = malloc(V.cap);
     }
     size_t off = 0;
     for (PLENTRY e = du->bufferList; e; e = e->next) {
@@ -557,12 +580,12 @@ static int dr_submit(PDECODE_UNIT du) {
         usleep(1000);
     }
     if (r < 0) {
-        V.n_err++;
+        count_err();
         static int errs;
         if (errs++ < 10) tlog("video: send_packet: %s - beder om nyt nøglebillede", av_err2str(r));
         return DR_NEED_IDR;
     }
-    if (drain() < 0) { V.n_err++; return DR_NEED_IDR; }
+    if (drain() < 0) { count_err(); return DR_NEED_IDR; }
     return DR_OK;
 }
 

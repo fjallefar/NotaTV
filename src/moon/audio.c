@@ -1,22 +1,23 @@
 /* tvmoon - audio: Opus (multistream) from the host -> PCM -> ALSA "default" (HDMI, via NotaTV' audio setup).
  *
- * The buffer is kept short (~40 ms). If more than that builds up in the queue (e.g. after a network hiccup),
- * packets are dropped, so the audio does not lag behind the picture for the rest of the session.
+ * The buffer is kept short (~40 ms). If more than that builds up in the queue of packets waiting for it (e.g. after a
+ * network hiccup), packets are dropped, so the audio does not lag behind the picture for the rest of the session.
  */
 #include "tvmoon.h"
 #include <alsa/asoundlib.h>
 #include <opus/opus_multistream.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-#define MAX_QUEUED_MS 60
+#define MAX_QUEUED_MS 30 /* packets waiting while the buffer is full */
 
 static struct {
     OpusMSDecoder *dec;
     snd_pcm_t *pcm;
     int ch, rate, frame;
     int16_t *pcmbuf;
-    int n_pkt, n_drop, n_xrun;
+    atomic_int n_pkt, n_drop, n_xrun, delay_ms; /* read by the main thread; the PCM itself belongs to the audio thread */
 } A;
 
 static int ar_init(int cfg, const POPUS_MULTISTREAM_CONFIGURATION oc, void *ctx, int flags) {
@@ -60,7 +61,8 @@ static void ar_play(char *data, int len) {
     A.n_pkt++;
     /* too much in the queue: drop this packet, so the latency goes down again */
     snd_pcm_sframes_t delay = 0;
-    if (snd_pcm_delay(A.pcm, &delay) == 0 && delay > (snd_pcm_sframes_t)A.rate * MAX_QUEUED_MS / 1000) {
+    if (snd_pcm_delay(A.pcm, &delay) == 0 && A.rate) A.delay_ms = (int)(delay * 1000 / A.rate);
+    if (LiGetPendingAudioDuration() > MAX_QUEUED_MS) {
         A.n_drop++;
         return;
     }
@@ -74,11 +76,8 @@ static void ar_play(char *data, int len) {
 }
 
 void audio_stats(char *out, size_t n) {
-    snd_pcm_sframes_t delay = 0;
-    if (A.pcm) snd_pcm_delay(A.pcm, &delay);
-    snprintf(out, n, "lyd %d pk, smidt %d, xrun %d, buffer %.0f ms", A.n_pkt, A.n_drop, A.n_xrun,
-             A.rate ? delay * 1000.0 / A.rate : 0);
-    A.n_pkt = A.n_drop = A.n_xrun = 0;
+    int pkt = atomic_exchange(&A.n_pkt, 0), drop = atomic_exchange(&A.n_drop, 0), xrun = atomic_exchange(&A.n_xrun, 0);
+    snprintf(out, n, "lyd %d pk, smidt %d, xrun %d, buffer %d ms", pkt, drop, xrun, atomic_load(&A.delay_ms));
 }
 
 AUDIO_RENDERER_CALLBACKS audio_callbacks = {

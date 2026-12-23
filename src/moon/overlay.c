@@ -34,6 +34,9 @@ static struct {
     DumbBuf buf[2];
     int front;             /* the buffer being shown / to be shown */
     bool want, shown;      /* wanted visible / last sent visible */
+    bool sent, was_shown;  /* part of the commit just made; what shown was before it */
+    bool pending;          /* sent, but not on the screen yet: the other buffer is still being shown */
+    int fails;
     bool dirty;            /* a new buffer or changed visibility must go into the next commit */
     pthread_mutex_t mu;
     unsigned char *ttf;
@@ -162,6 +165,12 @@ static void draw_text(DumbBuf *b, int x, int y, float px, uint8_t lum, const cha
 void overlay_set_text(const char *const *lines, int n, int highlight, bool hdr) {
     if (!O.plane || !O.font_ok) return;
     pthread_mutex_lock(&O.mu);
+    /* the last update must be on the screen first: until then the buffer drawn into here is the one being shown */
+    for (int i = 0; i < 20 && O.shown && (O.dirty || O.pending); i++) {
+        pthread_mutex_unlock(&O.mu);
+        usleep(4000);
+        pthread_mutex_lock(&O.mu);
+    }
     DumbBuf *b = &O.buf[!O.front];
     pthread_mutex_unlock(&O.mu);
     /* the same dark glass as NotaTV's panels: a dark blue-grey with rounded corners (premultiplied alpha) */
@@ -225,7 +234,10 @@ void overlay_commit(void *req) {
     drmModeAtomicReq *rq = req;
     if (!O.plane) return;
     pthread_mutex_lock(&O.mu);
+    O.sent = false;
     if (O.dirty || O.want != O.shown) {
+        O.sent = true;
+        O.was_shown = O.shown;
         if (O.want) {
             drmModeAtomicAddProperty(rq, O.plane, O.p_fb, O.buf[O.front].fb);
             drmModeAtomicAddProperty(rq, O.plane, O.p_crtc, O.crtc);
@@ -244,6 +256,20 @@ void overlay_commit(void *req) {
         O.shown = O.want;
         O.dirty = false;
     }
+    pthread_mutex_unlock(&O.mu);
+}
+
+void overlay_committed(bool ok) {
+    pthread_mutex_lock(&O.mu);
+    if (O.sent && ok) { O.pending = true; O.fails = 0; }
+    else if (O.sent && ++O.fails < 3) { O.shown = O.was_shown; O.dirty = true; } /* again with the next one (not for ever: it takes the video with it) */
+    else if (O.sent) O.fails = 0;
+    O.sent = false;
+    pthread_mutex_unlock(&O.mu);
+}
+void overlay_flipped(void) {
+    pthread_mutex_lock(&O.mu);
+    O.pending = false;
     pthread_mutex_unlock(&O.mu);
 }
 

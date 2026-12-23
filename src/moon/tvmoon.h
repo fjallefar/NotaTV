@@ -40,6 +40,8 @@ void overlay_show(bool on);
 bool overlay_visible(void);
 bool overlay_dirty(void);
 void overlay_commit(void *atomic_req);
+void overlay_committed(bool ok); /* that commit was accepted or not */
+void overlay_flipped(void);      /* the last commit is on the screen */
 void overlay_quit(void);
 extern volatile bool stats_toggle; /* set by input (Green) */
 

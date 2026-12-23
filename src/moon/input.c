@@ -43,6 +43,8 @@ typedef struct {
     bool mouse; /* relative pointer: movement, buttons and wheel are forwarded */
     short mdx, mdy; /* movement collected since the last SYN_REPORT */
     signed char wheel, hwheel;
+    unsigned char held[32]; /* keyboard: the keys held down (one bit per evdev code), let go of when it is unplugged */
+    unsigned char btns;     /* mouse: the buttons held down (1 << BUTTON_*) */
     struct input_absinfo abs[0x40];
     bool has_abs[0x40];
     bool bt_xbox; /* triggers on ABS_BRAKE/ABS_GAS, right stick on ABS_Z/ABS_RZ */
@@ -66,7 +68,7 @@ static Pad pads[MAX_PADS];
 static int ino = -1;
 static pthread_t th;
 static volatile bool running;
-static char k_mods; /* MODIFIER_* currently held on the keyboard */
+static char k_mods; /* MODIFIER_* currently held, on any keyboard */
 static int remote_pad = -1; /* controller number for the remote (created on the first press) */
 static pthread_mutex_t pad_lock = PTHREAD_MUTEX_INITIALIZER; /* Pad.fd/ff_id: rumble comes from another thread */
 
@@ -279,7 +281,34 @@ static void open_dev(const char *name) {
     n_devs++;
 }
 
+static bool held(const Dev *d, int code) { return d->held[code >> 3] >> (code & 7) & 1; }
+static void mods_update(void) {
+    char m = 0;
+    for (int i = 0; i < n_devs; i++) {
+        const Dev *d = &devs[i];
+        if (held(d, KEY_LEFTSHIFT) || held(d, KEY_RIGHTSHIFT)) m |= MODIFIER_SHIFT;
+        if (held(d, KEY_LEFTCTRL) || held(d, KEY_RIGHTCTRL)) m |= MODIFIER_CTRL;
+        if (held(d, KEY_LEFTALT) || held(d, KEY_RIGHTALT)) m |= MODIFIER_ALT;
+        if (held(d, KEY_LEFTMETA) || held(d, KEY_RIGHTMETA)) m |= MODIFIER_META;
+    }
+    k_mods = m;
+}
+/* unplugged (or out of battery) with something held down: the host must not think it still is */
+static void let_go(Dev *d) {
+    for (int c = 0; c < (int)sizeof d->held * 8; c++) {
+        if (!held(d, c)) continue;
+        d->held[c >> 3] &= (unsigned char)~(1 << (c & 7));
+        mods_update();
+        short vk = c < (int)(sizeof vk_codes / sizeof vk_codes[0]) ? vk_codes[c] : 0;
+        if (vk) LiSendKeyboardEvent(vk, KEY_ACTION_UP, k_mods);
+    }
+    for (int b = BUTTON_LEFT; b <= BUTTON_X2; b++)
+        if (d->btns >> b & 1) LiSendMouseButtonEvent(BUTTON_ACTION_RELEASE, b);
+    d->btns = 0;
+}
+
 static void close_dev(int i) {
+    let_go(&devs[i]);
     if (devs[i].pad >= 0) {
         pthread_mutex_lock(&pad_lock);
         pads[devs[i].pad].rumble = false;
@@ -407,7 +436,7 @@ static bool is_mouse_btn(short code) {
     return code == BTN_LEFT || code == BTN_MIDDLE || code == BTN_RIGHT || code == BTN_SIDE || code == BTN_EXTRA;
 }
 
-static void mouse_key(const struct input_event *e) {
+static void mouse_key(Dev *d, const struct input_event *e) {
     int b = 0;
     switch (e->code) {
     case BTN_LEFT: b = BUTTON_LEFT; break;
@@ -417,6 +446,8 @@ static void mouse_key(const struct input_event *e) {
     case BTN_EXTRA: b = BUTTON_X2; break;
     default: return;
     }
+    if (e->value) d->btns |= (unsigned char)(1 << b);
+    else d->btns &= (unsigned char)~(1 << b);
     LiSendMouseButtonEvent(e->value ? BUTTON_ACTION_PRESS : BUTTON_ACTION_RELEASE, b);
 }
 
@@ -467,16 +498,10 @@ static void key_event(Dev *d, const struct input_event *e) {
     }
     if (!d->kbd) return;
 
-    char m = 0;
-    switch (e->code) {
-    case KEY_LEFTSHIFT: case KEY_RIGHTSHIFT: m = MODIFIER_SHIFT; break;
-    case KEY_LEFTCTRL: case KEY_RIGHTCTRL: m = MODIFIER_CTRL; break;
-    case KEY_LEFTALT: case KEY_RIGHTALT: m = MODIFIER_ALT; break;
-    case KEY_LEFTMETA: case KEY_RIGHTMETA: m = MODIFIER_META; break;
-    }
-    if (m) {
-        if (down) k_mods |= m;
-        else k_mods &= (char)~m;
+    if (e->code < (int)sizeof d->held * 8) {
+        if (down) d->held[e->code >> 3] |= (unsigned char)(1 << (e->code & 7));
+        else d->held[e->code >> 3] &= (unsigned char)~(1 << (e->code & 7));
+        mods_update();
     }
 
     /* quit: Ctrl + Alt + Shift + Q (the Q itself is not sent to the game) */
@@ -543,7 +568,7 @@ static void *input_thread(void *arg) {
                 if (d->pad >= 0) { pad_event(d, e); continue; }
                 if (d->mouse) {
                     if (e->type == EV_REL) { mouse_rel(d, e); continue; }
-                    if (e->type == EV_KEY && is_mouse_btn(e->code)) { mouse_key(e); continue; }
+                    if (e->type == EV_KEY && is_mouse_btn(e->code)) { mouse_key(d, e); continue; }
                     if (e->type == EV_SYN && e->code == SYN_REPORT) { mouse_flush(d); continue; }
                 }
                 if (e->type == EV_KEY) key_event(d, e);

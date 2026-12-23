@@ -213,20 +213,19 @@ static int cmd_discover(int ms, bool scan) {
     AvahiSimplePoll *sp = avahi_simple_poll_new();
     int err = 0;
     av_client = sp ? avahi_client_new(avahi_simple_poll_get(sp), 0, NULL, NULL, &err) : NULL;
-    if (!av_client) {
-        tout("error\tavahi: %s", avahi_strerror(err));
-        if (sp) avahi_simple_poll_free(sp);
-        return 1;
+    if (!av_client) { /* no mDNS: the port scan can still find it */
+        tlog("discover: avahi: %s", avahi_strerror(err));
+        if (!scan) tout("error\tavahi: %s", avahi_strerror(err));
     }
-    AvahiServiceBrowser *sb = avahi_service_browser_new(av_client, AVAHI_IF_UNSPEC, AVAHI_PROTO_INET, "_nvstream._tcp",
+    AvahiServiceBrowser *sb = !av_client ? NULL : avahi_service_browser_new(av_client, AVAHI_IF_UNSPEC, AVAHI_PROTO_INET, "_nvstream._tcp",
                                                         NULL, 0, browse_cb, NULL);
     double end = now_s() + ms / 1000.0, quiet = now_s() + 0.4;
     /* Avahi answers from its cache right away ("all for now"); wait briefly for new answers from the network */
     while (sb && now_s() < end && !(all_for_now && pending == 0 && now_s() > quiet))
         if (avahi_simple_poll_iterate(sp, 50) != 0) break;
     if (sb) avahi_service_browser_free(sb);
-    avahi_client_free(av_client);
-    avahi_simple_poll_free(sp);
+    if (av_client) avahi_client_free(av_client);
+    if (sp) avahi_simple_poll_free(sp);
     if (scan && n_found == 0) port_scan();
     /* status per PC: paired, running game (serverinfo over HTTP/HTTPS) */
     for (int i = 0; i < n_found; i++) {
