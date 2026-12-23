@@ -72,6 +72,7 @@ typedef struct {
     bool keep; /* ignore seerr_token (the caller keeps track of its lifetime itself) */
     void (*done)(void *ud, cJSON *json, long status);
     void *ud;
+    bool own; /* ud is malloc'ed for this request: freed here when nobody wants the answer */
 } SReq;
 static int seerr_token; /* increased when screens close */
 
@@ -92,6 +93,7 @@ static void sreq_work(void *arg) {
 static void sreq_done(void *arg) {
     SReq *r = arg;
     if ((r->keep || r->token == seerr_token) && r->done) r->done(r->ud, r->json, r->status);
+    else if (r->own) free(r->ud);
     cJSON_Delete(r->json);
     free(r->path);
     if (r->body) memset(r->body, 0, strlen(r->body)); /* may hold a password (PV3) */
@@ -99,8 +101,8 @@ static void sreq_done(void *arg) {
     free(r);
 }
 
-static void seerr_call_ex(const char *method, const char *path, const char *body,
-                          void (*done)(void *, cJSON *, long), void *ud, bool keep) {
+static SReq *seerr_req(const char *method, const char *path, const char *body,
+                       void (*done)(void *, cJSON *, long), void *ud, bool keep) {
     SReq *r = xcalloc(1, sizeof *r);
     r->keep = keep;
     r->method = method;
@@ -109,6 +111,16 @@ static void seerr_call_ex(const char *method, const char *path, const char *body
     r->done = done;
     r->ud = ud;
     r->token = seerr_token;
+    return r;
+}
+static void seerr_call_ex(const char *method, const char *path, const char *body,
+                          void (*done)(void *, cJSON *, long), void *ud, bool keep) {
+    job_submit(sreq_work, sreq_done, seerr_req(method, path, body, done, ud, keep));
+}
+/* ud: a plain malloc'ed struct that done frees */
+static void seerr_call_own(const char *path, void (*done)(void *, cJSON *, long), void *ud) {
+    SReq *r = seerr_req("GET", path, NULL, done, ud, false);
+    r->own = true;
     job_submit(sreq_work, sreq_done, r);
 }
 
@@ -277,6 +289,7 @@ typedef struct {
     char *title, *path;
     SItem *it;
     int n, cap;
+    bool failed; /* no answer: not the same as nothing found */
     bool loading, recent; /* recent: /media only gives ids - details are fetched per item */
     int pending;
 } SRow;
@@ -325,10 +338,13 @@ static void row_push(SRow *r, SItem *it) {
     r->n++;
 }
 
+static const char *row_empty(const SRow *r) { return r->failed ? T("Seerr did not answer - press OK to try again") : T("Nothing found"); }
+
 static void row_done(void *ud, cJSON *json, long status) {
     SRow *r = ud;
     r->loading = false;
-    if (status != 200 || !json) return;
+    r->failed = status != 200 || !json;
+    if (r->failed) return;
     cJSON *res = cJSON_GetObjectItem(json, "results"), *o;
     cJSON_ArrayForEach(o, res) {
         char *mt = jdup(o, "mediaType");
@@ -359,7 +375,8 @@ static void recent_item_done(void *ud, cJSON *json, long status) {
 static void recent_done(void *ud, cJSON *json, long status) {
     SRow *r = ud;
     r->loading = false;
-    if (status != 200 || !json) return;
+    r->failed = status != 200 || !json;
+    if (r->failed) return;
     cJSON *o;
     cJSON_ArrayForEach(o, cJSON_GetObjectItem(json, "results")) {
         cJSON *tid = cJSON_GetObjectItem(o, "tmdbId");
@@ -379,7 +396,7 @@ static void recent_done(void *ud, cJSON *json, long status) {
    top 10 in other languages, each with the week's views - put together and sorted by views, that is a real
    worldwide top 20 */
 #define NF_MAX 20
-typedef struct { SRow *r; bool tv; int rank; char *title; } NfFind;
+typedef struct { SRow *r; bool tv; int rank; } NfFind;
 typedef struct {
     SRow *r; bool tv, world; int token; char region[8];
     char titles[NF_MAX][256]; int n; int ranks[NF_MAX]; double views[NF_MAX];
@@ -402,7 +419,6 @@ static void nf_search_done(void *ud, cJSON *json, long status) {
             break;
         }
     }
-    free(f->title);
     free(f);
 }
 
@@ -476,13 +492,14 @@ static void nf_done(void *arg) {
     NfJob *j = arg;
     if (j->token == seerr_token) {
         j->r->loading = false;
+        j->r->failed = !j->n; /* the lists are never empty */
         for (int i = 0; i < j->n; i++) {
             NfFind *f = xcalloc(1, sizeof *f);
-            f->r = j->r; f->tv = j->tv; f->rank = j->ranks[i]; f->title = str_dup(j->titles[i]);
+            f->r = j->r; f->tv = j->tv; f->rank = j->ranks[i];
             char *e = url_encode(j->titles[i]);
             char *p = str_printf("/api/v1/search?query=%s&page=1", e);
             j->r->pending++;
-            seerr_call("GET", p, NULL, nf_search_done, f);
+            seerr_call_own(p, nf_search_done, f);
             free(e);
             free(p);
         }
@@ -501,6 +518,12 @@ static void free_rows(Seerr *v) {
     seerr_token++; /* ignore replies for the old rows */
 }
 
+static void row_fetch(SRow *r);
+/* OK on a row that got no answer: the rows that failed are all asked for again (it is the same server) */
+static void row_again(Seerr *v) {
+    for (int i = 0; i < v->n_rows; i++)
+        if (v->rows[i].failed && !v->rows[i].loading) { v->rows[i].failed = false; v->rows[i].loading = true; row_fetch(&v->rows[i]); }
+}
 static void add_row(Seerr *v, const char *title, const char *path) {
     if (v->n_rows >= SROWS) return;
     SRow *r = &v->rows[v->n_rows];
@@ -510,6 +533,10 @@ static void add_row(Seerr *v, const char *title, const char *path) {
     r->loading = true;
     v->sx[v->n_rows] = 0;
     v->n_rows++;
+    row_fetch(r);
+}
+static void row_fetch(SRow *r) {
+    const char *path = r->path;
     if (!strncmp(path, "/api/v1/media?", 14)) { r->recent = true; seerr_call("GET", path, NULL, recent_done, r); }
     else if (!strncmp(path, "@netflix", 8)) { /* "@netflix:tv" = the country's top 10, "@netflixw:tv" = worldwide top 20 */
         NfJob *j = xcalloc(1, sizeof *j);
@@ -668,6 +695,8 @@ static void url_done(void *ud, const char *text) {
     str_trim(t);
     size_t n = strlen(t);
     while (n && t[n - 1] == '/') t[--n] = 0;
+    const char *sch = strstr(t, "://"), *host = sch ? sch + 3 : t;
+    if (!*host || strchr(host, ' ') || (n && t[n - 1] == ':')) { free(t); app_toast(T("That is not an address")); return; }
     char *u;
     if (strstr(t, "://")) u = str_dup(t);
     else if (seerr_local_host(t) || seerr_ipv4_literal(t)) u = str_printf("http://%s", t);
@@ -678,7 +707,8 @@ static void url_done(void *ud, const char *text) {
     free(u);
     char jar[512];
     jar_path(jar, sizeof jar);
-    unlink(jar);
+    if (http_cookies_forget) http_cookies_forget(); /* the old server's session is not for the new one */
+    wipe_file(jar);
     login(v);
 }
 
@@ -943,13 +973,13 @@ static void seerr_draw(Screen *s) {
         text_draw_wrap(F_REG, 27, hx, hy + 128, 1050, 3, 37, color_alpha(C_TEXT, 0.9f), h->overview ? h->overview : "");
         rows_y = 140 + SHDR;
     }
+    if (v->view == V_GRID) text_draw_clip(F_TITLE, 44, x0, 54, UI_W - x0 - 300, C_TEXT, AL_LEFT, v->grid_title); /* stays when the posters move */
     clip_push(SIDE_W, rows_y - 20, UI_W, UI_H - rows_y + 20);
     if (v->view == V_GRID && v->n_rows) {
         SRow *r = &v->rows[0];
         float top = 70 - v->sy;
-        text_draw(F_TITLE, 44, x0, top, C_TEXT, AL_LEFT, v->grid_title);
         if ((r->loading || r->pending) && r->n == 0) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
-        else if (r->n == 0) text_draw(F_REG, 26, x0, top + 120, C_TEXT3, AL_LEFT, T("Nothing found"));
+        else if (r->n == 0) text_draw(F_REG, 26, x0, top + 120, C_TEXT3, AL_LEFT, row_empty(r));
         for (int i = 0; i < r->n; i++) {
             int gr = i / SCOLS, gc = i % SCOLS;
             float x = x0 + gc * 280, y = top + 90 + gr * 480;
@@ -963,7 +993,7 @@ static void seerr_draw(Screen *s) {
             text_draw(F_SEMI, 30, x0, y, r == v->row && cf ? C_TEXT : C_TEXT2, AL_LEFT, row->title);
             float iy = y + 56;
             if ((row->loading || row->pending) && row->n == 0) draw_spinner(x0 + 100, iy + 150, 24, C_TEXT2);
-            else if (row->n == 0) text_draw(F_REG, 24, x0, iy + 120, C_TEXT3, AL_LEFT, T("Nothing found"));
+            else if (row->n == 0) text_draw(F_REG, 24, x0, iy + 120, C_TEXT3, AL_LEFT, row_empty(row));
             for (int i = 0; i < row->n; i++) {
                 float x = x0 + i * 280 - v->sx[r];
                 if (x > UI_W || x + 250 < SIDE_W) continue;
@@ -1034,6 +1064,7 @@ static bool seerr_input(Screen *s, const InputEvent *ev) {
         if (gr) { int i = v->row * SCOLS + v->col; if (i >= 0 && i < gr->n) it = &gr->it[i]; }
         else if (v->row < v->n_rows && v->col < v->rows[v->row].n) it = &v->rows[v->row].it[v->col];
         if (it) app_push(seerr_detail(it));
+        else if (!ev->repeat && v->row < v->n_rows && (gr ? gr : &v->rows[v->row])->failed) row_again(v);
         return true;
     }
     case A_CHAR:
@@ -1061,17 +1092,19 @@ Screen *seerr_screen(void) {
     return s;
 }
 
-/* ---------- detaljeside + anmodning ---------- */
-typedef struct {
+/* ---------- the detail page and requesting ---------- */
+typedef struct SDetail {
     SItem it;
     int seasons[64], n_seasons;
     int sstat[64], eps[64]; /* per season: status (like mediaInfo, 2+ = requested/exists) and number of episodes */
     bool picker, pick[64];  /* season picker when requesting */
     int psel;
     float pscroll;
-    bool requesting, details_loaded;
+    bool requesting, details_loaded, details_failed;
     int token;
     char genres[200], runtime[40];
+    unsigned id; /* its own number: answers find it by that (never by address - a closed page's may be used again) */
+    struct SDetail *next_open;
     char origin[240]; /* "Original language: … · Country: …" */
     int rt_critic, rt_audience, imdb10; /* -1 = unknown; imdb10 = IMDb * 10 */
     char trailer[32]; /* YouTube key */
@@ -1083,7 +1116,6 @@ typedef struct {
     float scroll, ssx;
     Backdrop bg;
 } SDetail;
-static SDetail *live_detail;
 
 /* Danish names for original languages (ISO 639-1) and countries (ISO 3166-1); unknown ones are shown as Seerr provides them */
 static const char *lang_da(const char *c) {
@@ -1141,10 +1173,13 @@ static void parse_origin(SDetail *d, cJSON *json) {
     else if (lang[0]) snprintf(d->origin, sizeof d->origin, T("Original language: %s"), lang);
     else if (lands[0]) snprintf(d->origin, sizeof d->origin, "%s: %s", n > 1 ? T("Countries") : T("Country"), lands);
 }
-static SDetail *open_details[16]; /* all open detail pages (you can open a new one from "More like this") */
-static bool detail_alive(SDetail *d) {
-    for (int i = 0; i < 16; i++) if (open_details[i] == d) return true;
-    return false;
+static SDetail *open_details; /* all open detail pages (you can open a new one from "More like this") */
+static unsigned detail_ids;
+static void *detail_ref(const SDetail *d) { return (void *)(uintptr_t)d->id; }
+static SDetail *detail_find(void *ref) { /* the page an answer is for, NULL = closed */
+    SDetail *d = open_details;
+    while (d && detail_ref(d) != ref) d = d->next_open;
+    return d;
 }
 
 static void sim_rebuild(SDetail *d) {
@@ -1159,11 +1194,11 @@ static void sim_rebuild(SDetail *d) {
     if (d->scol >= d->n_sim) d->scol = d->n_sim ? d->n_sim - 1 : 0;
 }
 
-typedef struct { SDetail *d; int b; const char *type; } SimCtx;
+typedef struct { void *d; int b; const char *type; } SimCtx;
 static void sim_done(void *ud, cJSON *json, long status) {
     SimCtx *c = ud;
-    SDetail *d = c->d;
-    if (detail_alive(d)) {
+    SDetail *d = detail_find(c->d);
+    if (d) {
         d->bk[c->b].done = true;
         cJSON *arr = cJSON_GetObjectItem(json, c->b == 0 ? "parts" : "results"), *o;
         if (status == 200 && arr) {
@@ -1184,13 +1219,14 @@ static void sim_done(void *ud, cJSON *json, long status) {
 }
 static void sim_fetch(SDetail *d, int b, const char *path, const char *type) {
     SimCtx *c = xcalloc(1, sizeof *c);
-    c->d = d; c->b = b; c->type = type;
-    seerr_call("GET", path, NULL, sim_done, c);
+    c->d = detail_ref(d); c->b = b; c->type = type;
+    seerr_call_own(path, sim_done, c);
 }
 
 static void details_done(void *ud, cJSON *json, long status) {
-    SDetail *d = ud;
-    if (d != live_detail || status != 200 || !json) return;
+    SDetail *d = detail_find(ud);
+    if (!d) return;
+    if (status != 200 || !json) { d->details_failed = true; return; }
     d->details_loaded = true;
     cJSON *mi = cJSON_GetObjectItem(json, "mediaInfo"), *st = cJSON_GetObjectItem(mi, "status");
     if (cJSON_IsNumber(st)) d->it.status = st->valueint;
@@ -1207,7 +1243,7 @@ static void details_done(void *ud, cJSON *json, long status) {
         strncat(d->genres, n->valuestring, sizeof d->genres - strlen(d->genres) - 1);
     }
     cJSON *rt = cJSON_GetObjectItem(json, "runtime");
-    if (cJSON_IsNumber(rt) && rt->valueint > 0) snprintf(d->runtime, sizeof d->runtime, "%d min", rt->valueint);
+    if (cJSON_IsNumber(rt) && rt->valueint > 0) snprintf(d->runtime, sizeof d->runtime, T("%d min"), rt->valueint);
     parse_origin(d, json);
     cJSON *vid;
     for (int pass = 0; pass < 2 && !d->trailer[0]; pass++) /* official trailer first, otherwise a teaser */
@@ -1238,7 +1274,7 @@ static void details_done(void *ud, cJSON *json, long status) {
     cJSON *rq;
     cJSON_ArrayForEach(rq, cJSON_GetObjectItem(mi, "requests")) {
         cJSON *rs = cJSON_GetObjectItem(rq, "status");
-        if (cJSON_IsNumber(rs) && rs->valueint == 3) continue; /* afvist */
+        if (cJSON_IsNumber(rs) && (rs->valueint == 3 || rs->valueint == 4)) continue; /* declined, or it failed: can be asked for again */
         cJSON_ArrayForEach(se, cJSON_GetObjectItem(rq, "seasons")) {
             cJSON *num = cJSON_GetObjectItem(se, "seasonNumber");
             for (int i = 0; i < d->n_seasons; i++)
@@ -1256,8 +1292,8 @@ static void details_done(void *ud, cJSON *json, long status) {
 }
 
 static void ratings_done(void *ud, cJSON *json, long status) {
-    SDetail *d = ud;
-    if (d != live_detail || status != 200 || !json) return;
+    SDetail *d = detail_find(ud);
+    if (!d || status != 200 || !json) return;
     cJSON *rt = cJSON_GetObjectItem(json, "rt"), *imdb = cJSON_GetObjectItem(json, "imdb");
     if (!rt && cJSON_GetObjectItem(json, "criticsScore")) rt = json; /* series: only RT directly */
     cJSON *c = cJSON_GetObjectItem(rt, "criticsScore"), *a = cJSON_GetObjectItem(rt, "audienceScore");
@@ -1268,8 +1304,8 @@ static void ratings_done(void *ud, cJSON *json, long status) {
 }
 
 static void request_done(void *ud, cJSON *json, long status) {
-    SDetail *d = ud;
-    if (d != live_detail) return;
+    SDetail *d = detail_find(ud);
+    if (!d) return;
     d->requesting = false;
     if (status == 200 || status == 201) {
         bool rest = false;
@@ -1283,16 +1319,21 @@ static void request_done(void *ud, cJSON *json, long status) {
     }
 }
 
+static void details_fetch(SDetail *d) {
+    d->details_failed = false;
+    char *p = str_printf("/api/v1/%s/%d?language=%s", d->it.type && !strcmp(d->it.type, "tv") ? "tv" : "movie", d->it.id, i18n_lang());
+    seerr_call("GET", p, NULL, details_done, detail_ref(d));
+    free(p);
+}
+
 static void detail_enter(Screen *s) {
     SDetail *d = s->st;
-    live_detail = d;
     bool tv = d->it.type && !strcmp(d->it.type, "tv");
-    char *p = str_printf("/api/v1/%s/%d?language=%s", tv ? "tv" : "movie", d->it.id, i18n_lang());
-    seerr_call("GET", p, NULL, details_done, d);
-    free(p);
+    details_fetch(d);
+    char *p;
     d->rt_critic = d->rt_audience = d->imdb10 = -1;
     p = str_printf("/api/v1/%s/%d/%s", tv ? "tv" : "movie", d->it.id, tv ? "ratings" : "ratingscombined");
-    seerr_call("GET", p, NULL, ratings_done, d);
+    seerr_call("GET", p, NULL, ratings_done, detail_ref(d));
     free(p);
     const char *t = tv ? "tv" : "movie";
     p = str_printf("/api/v1/%s/%d/recommendations?page=1&language=%s", t, d->it.id, i18n_lang());
@@ -1302,8 +1343,6 @@ static void detail_enter(Screen *s) {
     sim_fetch(d, 2, p, t);
     free(p);
 }
-
-static void detail_resume(Screen *s) { live_detail = s->st; }
 
 static void detail_update(Screen *s, float dt) {
     SDetail *d = s->st;
@@ -1326,7 +1365,7 @@ static void send_request(SDetail *d, bool tv) {
     char *body = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     d->requesting = true;
-    seerr_call("POST", "/api/v1/request", body, request_done, d);
+    seerr_call("POST", "/api/v1/request", body, request_done, detail_ref(d));
     free(body);
 }
 
@@ -1360,8 +1399,8 @@ static bool picker_input(SDetail *d, const InputEvent *ev) {
 
 static void detail_destroy(Screen *s) {
     SDetail *d = s->st;
-    if (live_detail == d) live_detail = NULL;
-    for (int i = 0; i < 16; i++) if (open_details[i] == d) open_details[i] = NULL;
+    for (SDetail **p = &open_details; *p; p = &(*p)->next_open)
+        if (*p == d) { *p = d->next_open; break; }
     backdrop_free(&d->bg);
     sitem_free(&d->it);
     for (int b = 0; b < 3; b++) {
@@ -1518,7 +1557,11 @@ static bool detail_input(Screen *s, const InputEvent *ev) {
     bool tv = d->it.type && !strcmp(d->it.type, "tv");
     bool can_request = d->it.status < 2 || (d->it.status == 4 && tv);
     if (!can_request || d->requesting) return true;
-    if (tv && !d->details_loaded) { app_toast(T("Loading seasons…")); return true; }
+    if (tv && !d->details_loaded) {
+        if (d->details_failed) details_fetch(d); /* no answer the first time */
+        app_toast(T("Loading seasons…"));
+        return true;
+    }
     if (tv) {
         int n = 0;
         for (int i = 0; i < d->n_seasons; i++) { d->pick[i] = d->sstat[i] < 2; n += d->pick[i]; }
@@ -1542,8 +1585,9 @@ static Screen *seerr_detail(SItem *src) {
     s->st = d;
     s->enter = detail_enter;
     s->update = detail_update;
-    s->resume = detail_resume;
-    for (int i = 0; i < 16; i++) if (!open_details[i]) { open_details[i] = d; break; }
+    d->id = ++detail_ids;
+    d->next_open = open_details;
+    open_details = d;
     s->draw = detail_draw;
     s->input = detail_input;
     s->destroy = detail_destroy;

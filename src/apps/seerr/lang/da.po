@@ -500,3 +500,12 @@ msgstr "Det der er anmodet om, og om det er klar"
 
 msgid "Less work for the graphics on pages with artwork"
 msgstr "Mindre arbejde for grafikken på sider med billeder"
+
+msgid "Seerr did not answer - press OK to try again"
+msgstr "Seerr svarede ikke - tryk OK for at prøve igen"
+
+msgid "That is not an address"
+msgstr "Det er ikke en adresse"
+
+msgid "%d min"
+msgstr "%d min"
