@@ -328,10 +328,11 @@ static void view_go(View *w, int d) {
 static void view_update(Screen *s, float dt) {
     View *w = s->st;
     w->fade = anim_to(w->fade, 1, dt, 5);
-    if (w->show && app_time() - w->shown_at > 7) {
+    if (w->show && w->n > 0 && app_time() - w->shown_at > 7) {
         int d = 1;
         while (d < w->n && w->a[(w->i + d) % w->n].video) d++; /* the slideshow skips videos */
-        view_go(w, d);
+        if (d % w->n) view_go(w, d);
+        else w->shown_at = app_time(); /* the only photo: it stays */
     }
 }
 
@@ -478,7 +479,11 @@ static void im_draw(Screen *s) {
     int n = count(v);
     if (n == 0) {
         if (v->loading) { draw_spinner(UI_W / 2, UI_H / 2, 30, C_TEXT); return; }
-        if (v->failed) draw_empty(T("Cannot reach the Immich server"), T("Check that the server is on, or sign in again under Settings → Apps → Immich."));
+        if (v->failed) {
+            const char *b[1] = {T("Try again")};
+            draw_empty(T("Cannot reach the Immich server"), T("Check that the server is on, or sign in again under Settings → Apps → Immich."));
+            draw_buttons(UI_W / 2, 700, b, 1, 0);
+        }
         else if (v->top && v->tab == T_MEMORIES) draw_empty(T("Nothing from this day"), T("Photos taken on this date in earlier years show up here."));
         else draw_empty(T("Nothing here yet"), "");
         return;
@@ -508,7 +513,7 @@ static bool im_input(Screen *s, const InputEvent *ev) {
         if (ev->a == A_DOWN) { if (n) v->on_chips = false; return true; }
         if (ev->a == A_LEFT && t == 0) { app_pop(); return true; }
         if (buttons_nav(&t, T_COUNT, ev)) { if (t != v->tab) { v->tab = t; load(v); } return true; }
-        if (ev->a == A_OK) return true;
+        if (ev->a == A_OK) { if (v->failed && !v->loading && !ev->repeat) load(v); return true; }
         if (ev->a == A_BACK) { app_pop(); return true; }
         return false;
     }
@@ -521,9 +526,9 @@ static bool im_input(Screen *s, const InputEvent *ev) {
     case A_LEFT: if (v->sel % COLS) v->sel--; else if (v->top) v->on_chips = true; else app_pop(); return true;
     case A_RIGHT: if (v->sel + 1 < n && (v->sel + 1) % COLS) v->sel++; return true;
     case A_CHUP: v->sel = v->sel >= COLS * 3 ? v->sel - COLS * 3 : v->sel % COLS; return true;
-    case A_CHDOWN: v->sel = v->sel + COLS * 3 < n ? v->sel + COLS * 3 : n - 1; return true;
+    case A_CHDOWN: v->sel = v->sel + COLS * 3 < n ? v->sel + COLS * 3 : n ? n - 1 : 0; return true;
     case A_OK: case A_PLAY: case A_PLAYPAUSE:
-        if (n == 0) return true;
+        if (n == 0) { if (v->failed && !v->loading && !ev->repeat) load(v); return true; }
         if (v->na) {
             if (ev->a == A_OK && v->a[v->sel].video) play_video(&v->a[v->sel]);
             else app_push(view_screen(v->a, v->na, v->sel, ev->a != A_OK));

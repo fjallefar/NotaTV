@@ -89,3 +89,6 @@ msgstr "Billeder fra denne dag i tidligere år, eller de nyeste"
 
 msgid "Off until you turn it on in the app's settings"
 msgstr "Slået fra, indtil du slår det til i appens indstillinger"
+
+msgid "Try again"
+msgstr "Prøv igen"
