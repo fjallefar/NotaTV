@@ -338,3 +338,9 @@ msgstr "Fjerner du den sidste konto, slettes også abonnementer og historik"
 
 msgid "Casting stops accepting phones after signing out"
 msgstr "Cast tager ikke længere imod telefoner efter log ud"
+
+msgid "Videos shared from the NotaTV app on the phone"
+msgstr "Videoer delt fra NotaTV-appen på telefonen"
+
+msgid "Share a YouTube link from an Android phone to NotaTV, and it plays on the TV"
+msgstr "Del et YouTube-link fra en Android-telefon til NotaTV, så afspilles det på TV'et"

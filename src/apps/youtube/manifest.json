@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,10 +11,9 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "Removing the account removes everything",
+    "summary": "Videos shared from the NotaTV app on the phone",
     "points": [
-      "Removing the last account also deletes its subscriptions and history",
-      "Casting stops accepting phones after signing out"
+      "Share a YouTube link from an Android phone to NotaTV, and it plays on the TV"
     ]
   }
 }

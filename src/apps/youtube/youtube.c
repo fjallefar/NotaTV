@@ -1182,8 +1182,8 @@ static bool yt_play_copy(Video *v, double start) {
     return res.eof;
 }
 
-/* YouTube cast: title and channel via oEmbed (public, no login), so the player can show them */
-bool youtube_cast_play(const char *id, double start) {
+/* a video known only by its id: title and channel via oEmbed (public, no login), so the player can show them */
+static Video video_by_id(const char *id) {
     Video v = {0};
     v.id = str_dup(id);
     char *url = str_printf("https://www.youtube.com/oembed?format=json&url=https%%3A%%2F%%2Fwww.youtube.com%%2Fwatch%%3Fv%%3D%s", id);
@@ -1198,6 +1198,12 @@ bool youtube_cast_play(const char *id, double start) {
     http_free(&b);
     free(url);
     if (!v.title) v.title = str_dup("YouTube");
+    return v;
+}
+
+/* YouTube cast (ytcast.c) */
+bool youtube_cast_play(const char *id, double start) {
+    Video v = video_by_id(id);
     yt_casting = true;
     bool ended = yt_play_at(&v, start);
     yt_casting = false;
@@ -1905,7 +1911,18 @@ static void ytpending_show(const char *val) {
     confirm_open(title, msg, T("Add"), T("Decline"), ytpending_cb, p);
 }
 
+/* a video shared from the phone ("<id>" or "<id>:<seconds>"): plays like one chosen on the TV */
+static void yt_shared(const char *val) {
+    char id[12];
+    if (strspn(val, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_") != 11 || (val[11] && val[11] != ':')) return;
+    snprintf(id, sizeof id, "%.11s", val);
+    Video v = video_by_id(id);
+    yt_play_at(&v, val[11] ? atoi(val + 12) : 0);
+    video_clear(&v);
+}
+
 static bool yt_inbox(const char *name, const char *val) {
+    if (!strcmp(name, "_ytplay")) { yt_shared(val); return true; }
     if (strcmp(name, "_ytpending")) return false;
     ytpending_show(val);
     return true;
