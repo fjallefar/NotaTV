@@ -333,6 +333,14 @@ static void search_done(void *ud, const char *q) {
 static void me_done(void *ud, cJSON *json, long status) {
     Tw *v = ud;
     if (v != live) return;
+    if (status == 401) { /* and it could not be renewed: like any other expired sign-in */
+        cfg_set("tw_token", "");
+        cfg_set("tw_refresh", "");
+        v->state = S_LOGIN;
+        snprintf(v->msg, sizeof v->msg, "%s", T("Login expired - sign in again"));
+        build_side(v);
+        return;
+    }
     cJSON *u = cJSON_GetArrayItem(cJSON_GetObjectItem(json, "data"), 0);
     char *id = status == 200 ? json_dup(u, "id") : NULL;
     if (!id) { v->state = S_ERROR; snprintf(v->msg, sizeof v->msg, T("Could not load your Twitch profile (%ld)"), status); return; }
@@ -834,9 +842,9 @@ static void tw_draw(Screen *s) {
         return;
     }
     bool cf = !v->side.open;
+    text_draw_clip(F_TITLE, 44, x0, 54, UI_W - x0 - 300, C_TEXT, AL_LEFT, v->heading); /* stays when the tiles move */
     clip_push(SIDE_W, 120, UI_W, UI_H - 120);
     float top = 140 - v->sy;
-    text_draw(F_TITLE, 44, x0, top - 70 + 20, C_TEXT, AL_LEFT, v->heading);
     if (v->loading && !v->n) draw_spinner(cx, UI_H / 2, 30, C_TEXT);
     else if (!v->n)
         text_draw(F_REG, 26, x0, top + 60, C_TEXT3, AL_LEFT,
