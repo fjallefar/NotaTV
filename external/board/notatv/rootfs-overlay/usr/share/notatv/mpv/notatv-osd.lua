@@ -666,6 +666,20 @@ local function tracks(kind)
     return out
 end
 
+-- the phone page can choose subtitles and sound too: tvshell gets the tracks with the menu's names when they change
+local function send_tracks()
+    local out = {sub = {}, audio = {}}
+    for kind, list in pairs(out) do
+        for i, t in ipairs(tracks(kind)) do
+            if i > 40 then break end
+            table.insert(list, {id = t.id, l = track_label(t), on = t.selected == true})
+        end
+    end
+    mp.commandv("script-message", "notatv-tracks", utils.format_json(out) or "")
+end
+mp.observe_property("track-list", "native", send_tracks)
+mp.register_script_message("notatv-tracks-get", send_tracks)
+
 local function current_label(kind)
     for _, t in ipairs(tracks(kind)) do if t.selected then return track_label(t) end end
     return kind == "sub" and T("Off") or "-"

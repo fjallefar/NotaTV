@@ -290,6 +290,34 @@ typedef struct {
     double prompt_to;      /* where the button leads: seconds, or -1 = the end (finish) */
 } MpvState;
 
+/* from the phone page: go to a time, choose subtitles or sound. The tracks' names come from notatv-osd.lua, which has
+   them for its own menu (notatv-tracks) */
+static char tracks[8192]; /* JSON: {"sub":[{"id":1,"l":"Dansk","on":true}],"audio":[...]}, "" = not known */
+static bool cur_live;
+bool player_phone(const char *cmd, const char *arg) {
+    MpvState *st = (MpvState *)cur_state;
+    if (!st || ipc_fd < 0) return false;
+    if (st->leave) return true; /* on the way to the home screen */
+    if (!strcmp(cmd, "seek")) {
+        if (cur_live || !st->have_dur) return true;
+        double to = atof(arg);
+        if (to > st->dur - 5) to = st->dur - 5;
+        st->scrub = to > 0 ? to : 0;
+        st->scrub_t = app_time() - 0.55; /* the finger has let go: jump almost right away */
+        st->scrub_n = 0;
+        char a[32];
+        snprintf(a, sizeof a, "%.1f", st->scrub);
+        CMD("script-message", "notatv-scrub", a, "0");
+    } else if (!strcmp(cmd, "sub") || !strcmp(cmd, "audio")) {
+        bool sub = cmd[0] == 's';
+        char id[16];
+        snprintf(id, sizeof id, "%d", atoi(arg));
+        if (sub || atoi(arg) > 0) CMD("set", sub ? "sid" : "aid", atoi(arg) > 0 ? id : "no");
+        CMD("script-message", "notatv-track-osd", cmd);
+    }
+    return true;
+}
+
 bool player_state(double *pos, double *dur, bool *paused) {
     const MpvState *st = cur_state;
     if (!st) return false;
@@ -480,6 +508,7 @@ static void ipc_read(MpvState *st, const PlayRequest *rq) {
                         } else st->action = idx + 1;
                     }
                     else if (!strcmp(m, "notatv-leaving")) { st->leave_ok = true; st->leave_hdr = !strcmp(v, "1"); }
+                    else if (!strcmp(m, "notatv-tracks")) snprintf(tracks, sizeof tracks, "%s", strlen(v) < sizeof tracks ? v : "");
                     else if (!strcmp(m, "notatv-quality")) snprintf(st->quality, sizeof st->quality, "%s", v);
                     else if (!strcmp(m, "notatv-subsearch")) st->subsearch = true;
                     else if (!strcmp(m, "notatv-subpick")) st->subpick = atoi(v);
@@ -1213,6 +1242,8 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
         st.subpick = -1;
         st.zap = -1;
         st.scrub = -1;
+        tracks[0] = 0;
+        cur_live = rq->is_live;
         status = 0;
         char **argv;
         int argc;
@@ -1245,6 +1276,7 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             ipc_send("{\"command\":[\"observe_property\",5,\"playlist-pos\"]}");
             ipc_send("{\"command\":[\"observe_property\",6,\"hwdec-current\"]}");
             ipc_send("{\"command\":[\"observe_property\",7,\"video-params/gamma\"]}");
+            CMD("script-message", "notatv-tracks-get"); /* already loaded: sent before we were listening */
         }
         bool quit = false;
         double last_prog = app_time();
@@ -1259,6 +1291,7 @@ static PlayResult player_run_inner(const PlayRequest *rq) {
             poll(pfd, nf, st.zap >= 0 || st.leave ? 15 : 100); /* channel change: on time for the fade */
             if (ipc_fd >= 0) ipc_read(&st, rq);
             phone_state_play(rq->title, rq->subtitle, st.pos, st.dur, st.paused, rq->is_live); /* only copied */
+            phone_state_media(rq->poster, tracks);
             /* markers and next episode: fetched in a thread (a slow server must not freeze the keys) */
             if (!rq->is_live && rq->skip_info && !skipjob.running && !st.skip_probed && st.have_dur && st.pos > 3) {
                 st.skip_probed = true;

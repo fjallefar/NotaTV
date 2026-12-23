@@ -114,6 +114,12 @@ echo "$data" | tr '&' '\n' | while IFS='=' read -r k val; do
 		case "$kv" in ''|*[!a-z,]*) continue ;; esac
 		[ ${#kv} -le 256 ] || continue
 		printf '%s\n' "$kv" > "$IN/.k.$$.tmp" && mv "$IN/.k.$$.tmp" "$IN/_key.$$" ;;
+	_cmd)
+		# seek, tracks, the sleep timer, open an app or a video ("app:plex"): see phone_cmd in tvshell's main.c
+		cv=$(urldecode "$val")
+		case "$cv" in ''|*[!A-Za-z0-9:._-]*) continue ;; esac
+		[ ${#cv} -le 64 ] || continue
+		printf '%s\n' "$cv" > "$IN/.c.$$.tmp" && mv "$IN/.c.$$.tmp" "$IN/_cmd.$$" ;;
 	iptv_url|iptv_epg|xtream_server|xtream_user|xtream_pass|media_share|device_name)
 		v=$(urldecode "$val" | tr -d '\r\n')
 		# at most 2 KB per setting (the approval on the TV only shows the start of a value)

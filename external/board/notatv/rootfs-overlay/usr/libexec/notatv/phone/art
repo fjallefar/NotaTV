@@ -1,0 +1,23 @@
+#!/bin/sh
+# Phone page: the poster of what plays, as a small JPEG (made by tvshell while a phone looks, see phone_state.c).
+# Same protection as state: POST only, the code or the QR code's key. With the key the picture is encrypted too.
+. /usr/libexec/notatv/cgi.sh
+ART=/run/notatv/phone-art.jpg
+
+[ "$REQUEST_METHOD" = POST ] || reply "405 Method Not Allowed" "Only POST"
+len=${CONTENT_LENGTH:-0}
+case "$len" in ''|*[!0-9]*) reply "411 Length Required" "Missing length" ;; esac
+[ "$len" -le 8192 ] || reply "413 Payload Too Large" "Too large"
+[ "$(cfg phone_enabled)" = 0 ] && reply "403 Forbidden" "The phone page is turned off on the TV"
+data=$(head -c "$len")
+getval() { echo "$data" | tr '&' '\n' | grep "^$1=" | head -1 | cut -d= -f2-; }
+auth_request || pin_check "$(urldecode "$(getval _pin)")" || reply "401 Unauthorized" "Wrong code"
+[ -f $ART ] || reply "404 Not Found" "No picture"
+
+if [ "$AUTH" = key ]; then
+	body=$(/usr/libexec/notatv/phonebox seal $KEYF < $ART) || reply "500 Internal Server Error" "Error"
+	printf 'Status: 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n%s\n' "$body"
+else
+	printf 'Status: 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: no-store\r\n\r\n'
+	cat $ART
+fi

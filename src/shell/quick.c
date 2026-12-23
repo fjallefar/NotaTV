@@ -48,6 +48,15 @@ void soft_sleep_wake(void) {
     }
 }
 
+void sleep_timer_set(int minutes) {
+    sleep_at = minutes > 0 ? app_time() + minutes * 60.0 : 0;
+    sleep_warned = false;
+}
+int sleep_timer_left(void) {
+    if (sleep_at <= 0) return 0;
+    int m = (int)ceil((sleep_at - app_time()) / 60);
+    return m < 1 ? 1 : m;
+}
 bool sleep_timer_due(void) { return sleep_at > 0 && app_time() >= sleep_at; }
 void quick_tick(bool playing) {
     if (sleep_at <= 0) return;
@@ -184,8 +193,7 @@ static void quick_draw(Screen *s) {
         if (i == Q_TIMER) {
             char v[48];
             if (sleep_at > 0) {
-                int m = (int)ceil((sleep_at - app_time()) / 60);
-                snprintf(v, sizeof v, T("%d min left"), m < 1 ? 1 : m);
+                snprintf(v, sizeof v, T("%d min left"), sleep_timer_left());
             } else snprintf(v, sizeof v, "%s", T("Off"));
             text_draw(F_REG, 24, tx + w - 22, ty + 22, c2, AL_RIGHT, v);
         }
@@ -201,8 +209,7 @@ static void timer_step(int dir) {
         for (int i = 1; i < N_SLEEP; i++) if (fabs(sleep_mins[i] - left) < fabs(sleep_mins[cur] - left)) cur = i;
     }
     int n = (cur + dir + N_SLEEP) % N_SLEEP;
-    sleep_at = sleep_mins[n] ? app_time() + sleep_mins[n] * 60.0 : 0;
-    sleep_warned = false;
+    sleep_timer_set(sleep_mins[n]);
 }
 
 static void quick_close(Screen *s) { ((Quick *)s->st)->closing = true; }

@@ -42,6 +42,9 @@ static void build_vis(void) {
     }
 }
 
+/* the phone page shows the same apps in the same order */
+const NotaApp *home_app_at(int i) { return i >= 0 && i < n_vis ? vis[i] : NULL; }
+
 static void save_order(void) {
     char ord[1024] = "";
     size_t len = 0;

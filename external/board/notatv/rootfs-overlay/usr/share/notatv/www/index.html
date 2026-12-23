@@ -59,7 +59,8 @@ input::placeholder{color:var(--dim2)}
 .btn[disabled]{opacity:.45;pointer-events:none}
 
 /* ---------- app frame ---------- */
-#app{min-height:100%;padding-bottom:calc(84px + var(--safe-b))}
+#app{min-height:100%;min-height:100dvh;padding-bottom:calc(84px + var(--safe-b));display:flex;flex-direction:column}
+main{flex:1;width:100%;display:flex;flex-direction:column}
 header{position:sticky;top:0;z-index:5;background:linear-gradient(var(--bg) 70%,rgba(18,8,16,0));padding:14px 0 10px}
 header .wrap{display:flex;align-items:center;gap:12px}
 .dev{flex:1;min-width:0}
@@ -76,6 +77,21 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .np{background:linear-gradient(160deg,#3d2734,#21131d);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:14px}
 .np .t{font-weight:650;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np .s{color:var(--dim);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-height:1.2em}
+.nph{display:flex;gap:14px;align-items:center}
+.nph>div{flex:1;min-width:0}
+.nph img{flex:none;width:60px;height:80px;object-fit:cover;border-radius:10px;background:var(--card2)}
+.nph img.land{width:112px;height:63px}
+.seek{padding:11px 0 0;margin-top:3px}
+.seek.can{touch-action:none;cursor:pointer}
+.seek .bar{position:relative;margin:0 0 6px;overflow:visible}
+.seek .bar i{position:relative}
+.seek.can .bar i:after{content:"";position:absolute;right:-7px;top:50%;width:14px;height:14px;margin-top:-7px;border-radius:50%;background:var(--accent);transition:transform .15s}
+.seek.drag .bar i{transition:none}
+.seek.drag .bar i:after{transform:scale(1.5)}
+.seek.drag .times span:first-child{color:var(--text);font-size:15px;font-weight:650}
+.chips{display:flex;gap:8px;margin-top:12px}
+.chips button{flex:1;min-width:0;height:40px;border-radius:12px;background:rgba(255,255,255,.07);font-size:14px;font-weight:600;color:var(--dim)}
+.chips button:active{background:var(--card2);color:var(--text)}
 .bar{height:5px;border-radius:3px;background:rgba(255,255,255,.1);margin:14px 0 6px;overflow:hidden}
 .bar i{display:block;height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .9s linear}
 .times{display:flex;justify-content:space-between;font-size:12px;color:var(--dim2);font-variant-numeric:tabular-nums}
@@ -93,8 +109,14 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .seg button.on{background:var(--card2);color:var(--text)}
 .rhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 12px}
 .rhead .seg{width:190px}
-.pad{position:relative;height:min(62vw,330px);min-height:240px;border-radius:26px;background:var(--card);overflow:hidden;
+/* the remote fills the height of the phone: the touch area takes what the rest leaves */
+#v-remote{flex:1;display:flex;flex-direction:column}
+.rl,.rr{display:contents}
+.np{order:-1}
+.dpad{margin-block:auto!important}
+.pad{position:relative;flex:1 0 auto;min-height:max(240px,min(62vw,330px));border-radius:26px;background:var(--card);overflow:hidden;
   border:1px solid var(--line);touch-action:none;-webkit-user-select:none;user-select:none}
+#v-remote.playing .pad{min-height:210px} /* room for the card, the volume and the text button without scrolling */
 .pad:before{content:"";position:absolute;inset:0;background:radial-gradient(240px circle at var(--x,50%) var(--y,50%),rgba(255,148,102,.18),transparent 60%);
   opacity:0;transition:opacity .25s}
 .pad.touch:before{opacity:1}
@@ -124,6 +146,39 @@ header .wrap{display:flex;align-items:center;gap:12px}
 .vol .key{flex:1;height:52px;flex-direction:row;gap:8px;font-size:13px}
 .typebtn{width:100%;margin-top:14px;display:flex;align-items:center;gap:12px;background:var(--card);border-radius:18px;padding:16px;color:var(--dim);text-align:left}
 .typebtn svg{color:var(--text)}
+
+/* ---------- apps ---------- */
+.apps{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding-top:4px}
+.app{position:relative;aspect-ratio:492/210;border-radius:18px;overflow:hidden;background:var(--card);text-align:left;transition:transform .1s}
+.app:active{transform:scale(.96)}
+.app img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.app b{position:absolute;left:12px;right:12px;bottom:8px;font-size:15px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 6px rgba(0,0,0,.7)}
+.app:after{content:"";position:absolute;inset:0;background:linear-gradient(transparent 35%,rgba(18,8,16,.72))}
+.app b{z-index:1}
+
+/* ---------- this phone: sliders, switches, the place to try a swipe ---------- */
+.set{padding:15px 16px;border-top:1px solid var(--line)}
+.group>.set:first-child{border-top:0}
+.set .top{display:flex;justify-content:space-between;gap:12px;font-weight:600}
+.set .top span{color:var(--dim);font-weight:400;font-size:14px;white-space:nowrap}
+.ends{display:flex;justify-content:space-between;color:var(--dim2);font-size:12px}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:36px;margin:2px 0 0;background:none;outline:none;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--accent) var(--v,50%),var(--line) var(--v,50%))}
+input[type=range]::-moz-range-track{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--accent) var(--v,50%),var(--line) var(--v,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-9.5px;border-radius:50%;background:var(--text);box-shadow:0 2px 8px rgba(0,0,0,.4)}
+input[type=range]::-moz-range-thumb{border:0;width:24px;height:24px;border-radius:50%;background:var(--text)}
+input[type=range]:focus-visible::-webkit-slider-thumb{outline:2px solid var(--accent);outline-offset:3px}
+.set .seg{margin-top:12px;background:var(--bg2)}
+.try{position:relative;display:grid;grid-template-columns:repeat(7,1fr);gap:7px;padding:16px;background:var(--bg2);touch-action:none;-webkit-user-select:none;user-select:none}
+.try i{height:26px;border-radius:7px;background:var(--card2);transition:background .12s,transform .12s;pointer-events:none}
+.try i.on{background:var(--accent);transform:scale(1.12)}
+.try i.hit{background:var(--text)}
+.sw{flex:none;width:46px;height:28px;border-radius:14px;background:var(--line);position:relative;transition:background .15s}
+.sw:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:var(--text);transition:transform .15s}
+.row.on .sw{background:var(--accent)}
+.row.on .sw:after{transform:translateX(18px)}
+.tick{color:var(--accent);opacity:0}
+.row.on .tick{opacity:1}
 
 /* ---------- lists (setup, more) ---------- */
 h2{font-size:13px;font-weight:650;color:var(--dim2);text-transform:uppercase;letter-spacing:.06em;margin:22px 4px 10px}
@@ -184,6 +239,45 @@ nav button.on{color:var(--accent)}
 #toast{position:fixed;left:50%;top:calc(12px + env(safe-area-inset-top,0px));z-index:30;transform:translate(-50%,-140%);opacity:0;max-width:calc(100% - 32px);
   background:#523a47;color:var(--text);padding:11px 18px;border-radius:14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.4);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
 #toast.on{transform:translate(-50%,0);opacity:1}
+.sheet .list{max-height:min(56vh,440px);overflow:auto;border-radius:var(--r);background:var(--card);margin-top:12px}
+.sheet .list .row:first-child{border-top:0}
+.tips{list-style:none;margin:16px 0 20px;padding:0;display:grid;gap:16px}
+.tips li{display:flex;gap:14px;align-items:center}
+.tips svg{width:44px;height:44px;padding:11px;border-radius:13px;background:var(--card2);color:var(--accent2)}
+.tips b{display:block}
+.tips small{color:var(--dim);font-size:14px}
+/* a phone on its side: the touch area to the left, the buttons to the right */
+@media (orientation:landscape) and (max-height:540px){
+  .wrap{max-width:none}
+  #v-setup,#v-more,#v-apps{width:100%;max-width:640px;margin:0 auto}
+  .apps{grid-template-columns:repeat(3,1fr)}
+  #app{padding-bottom:calc(58px + var(--safe-b))}
+  header{padding:6px 0}
+  nav button{flex-direction:row;justify-content:center;gap:8px;padding:10px 0;font-size:13px}
+  nav svg{width:20px;height:20px}
+  #v-remote{flex:none;flex-direction:row;gap:16px;height:calc(100dvh - 120px - var(--safe-b))} /* all of it fits: no scrolling with the thumb on the touch area */
+  .rl,.rr{display:flex;flex-direction:column;flex:1;min-width:0}
+  .rl{flex:1.15}
+  .rr{justify-content:safe center;overflow:hidden auto;scrollbar-width:none}
+  .rhead{margin:0 0 8px}
+  .pad,#v-remote.playing .pad{min-height:0;flex:1 1 0}
+  .dpad{width:auto;height:min(100%,calc(100dvh - 176px));aspect-ratio:1}
+  .np{padding:10px 12px;margin-bottom:8px;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;flex:none}
+  .np .seek,.np .chips{grid-column:1/3}
+  .np .seek{order:2;padding-top:8px}.np .chips{order:3}
+  .npc{gap:6px}.npc button{width:42px;height:42px}
+  .keys,.vol{flex:none}
+  .typebtn{display:none} /* the keyboard button at the top does the same */
+  .nph img{width:42px;height:56px}
+  .nph img.land{width:80px;height:45px}
+  .npc{margin-top:0}
+  .npc button.big{width:48px;height:48px}
+  .chips{margin-top:4px}.chips button{height:34px}
+  .keys{margin-top:0;gap:8px}
+  .key{height:50px}
+  .vol{margin-top:8px}.vol .key{height:44px}
+  .sheet .in{padding-top:8px}
+}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -196,14 +290,16 @@ nav button.on{color:var(--accent)}
   <p class="lead" data-t>Use the phone as a remote, type on the TV and set up apps.</p>
   <ol class="steps">
     <li><b>1</b><span data-t>On the TV: Settings → Network → Connect a phone</span></li>
-    <li><b>2</b><span data-t>Scan the QR code with the phone's camera</span></li>
+    <li data-web><b>2</b><span data-t>Scan the QR code with the phone's camera</span></li>
   </ol>
+  <button class="btn wide hide" id="appscan" data-t>Scan the QR code</button>
   <div class="or"><span data-t>or use the code</span></div>
   <div class="code">
     <input id="pin" inputmode="numeric" autocomplete="one-time-code" maxlength="8" placeholder="Code" data-tp>
     <button class="btn" id="pinbtn" data-t>Connect</button>
   </div>
   <div class="err" id="connerr"></div>
+  <button class="btn ghost wide hide" id="appcancel" data-t>Cancel</button>
   <p class="fine" data-t>With the code you can use the remote and type text. Logins and passwords can only be sent with the QR code - then everything is encrypted.</p>
 </div></section>
 
@@ -211,7 +307,7 @@ nav button.on{color:var(--accent)}
 <div id="app" class="hide">
 <header><div class="wrap">
   <div class="mark" aria-hidden="true">n</div>
-  <div class="dev"><b id="devname">NotaTV</b><span class="pill" id="pill"><i></i><span id="pilltx">…</span></span></div>
+  <div class="dev" id="dev"><b id="devname">NotaTV</b><span class="pill" id="pill"><i></i><span id="pilltx">…</span></span></div>
   <button class="iconbtn" id="kbtop"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span class="sr" data-t>Type</span></button>
 </div></header>
 
@@ -219,17 +315,7 @@ nav button.on{color:var(--accent)}
 
 <!-- remote -->
 <div id="v-remote">
-  <div class="np hide" id="np">
-    <div class="t" id="npt"></div><div class="s" id="nps"></div>
-    <div id="npvod"><div class="bar"><i id="npbar"></i></div><div class="times"><span id="nppos">0:00</span><span id="npdur"></span></div></div>
-    <div class="live hide" id="nplive" data-t>LIVE</div>
-    <div class="npc">
-      <button data-k="left" id="npprev"><svg viewBox="0 0 24 24"><path d="M11 17 6 12l5-5M18 17l-5-5 5-5"/></svg><span class="sr" data-t>Back 10 s</span></button>
-      <button class="big" data-k="playpause"><svg viewBox="0 0 24 24" id="npicon"><path d="M8 5v14l11-7z"/></svg><span class="sr" data-t>Play/pause</span></button>
-      <button data-k="right" id="npnext"><svg viewBox="0 0 24 24"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></svg><span class="sr" data-t>Forward 10 s</span></button>
-    </div>
-  </div>
-
+  <div class="rl">
   <div class="rhead">
     <span class="pill" data-t>Remote control</span>
     <div class="seg" id="modeseg"><button data-m="touch" data-t>Swipe</button><button data-m="dpad" data-t>Buttons</button></div>
@@ -248,6 +334,22 @@ nav button.on{color:var(--accent)}
     <button class="okb" data-k="ok">OK</button>
   </div>
 
+  </div>
+
+  <div class="rr">
+  <div class="np hide" id="np">
+    <div class="nph"><img id="npart" class="hide" alt=""><div>
+      <div class="t" id="npt"></div><div class="s" id="nps"></div>
+      <div class="live hide" id="nplive" data-t>LIVE</div>
+    </div></div>
+    <div id="npvod" class="seek"><div class="bar"><i id="npbar"></i></div><div class="times"><span id="nppos">0:00</span><span id="npdur"></span></div></div>
+    <div class="npc">
+      <button data-k="left" id="npprev"><svg viewBox="0 0 24 24"><path d="M11 17 6 12l5-5M18 17l-5-5 5-5"/></svg><span class="sr" data-t>Back 10 s</span></button>
+      <button class="big" data-k="playpause"><svg viewBox="0 0 24 24" id="npicon"><path d="M8 5v14l11-7z"/></svg><span class="sr" data-t>Play/pause</span></button>
+      <button data-k="right" id="npnext"><svg viewBox="0 0 24 24"><path d="m13 17 5-5-5-5M6 17l5-5-5-5"/></svg><span class="sr" data-t>Forward 10 s</span></button>
+    </div>
+    <div class="chips hide" id="npchips"><button id="npsub" data-t>Subtitles</button><button id="npaudio" data-t>Audio</button></div>
+  </div>
   <div class="keys">
     <button class="key" data-k="back"><svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg><span data-t>Back</span></button>
     <button class="key" data-k="home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span data-t>Home</span></button>
@@ -260,7 +362,11 @@ nav button.on{color:var(--accent)}
     <button class="key" data-k="volup" data-rep><svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4zM16 12h5M18.5 9.5v5"/></svg><span data-t>Louder</span></button>
   </div>
   <button class="typebtn" id="typebtn"><svg viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="13" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 15h10"/></svg><span data-t>Type on the TV</span></button>
+  </div>
 </div>
+
+<!-- apps -->
+<div id="v-apps" class="hide"><div class="apps" id="apps"></div></div>
 
 <!-- setup -->
 <div id="v-setup" class="hide">
@@ -340,7 +446,37 @@ nav button.on{color:var(--accent)}
     <button class="key" data-p="sleep"><svg viewBox="0 0 24 24"><path d="M20 14A8 8 0 1 1 10 4a6 6 0 0 0 10 10z"/></svg><span data-t>Sleep</span></button>
     <button class="key" data-p="reboot"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg><span data-t>Restart</span></button>
   </div>
+  <div class="group hide" id="timerbox" style="margin-top:12px">
+    <button class="row" id="timer"><span class="ic"><svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/></svg></span>
+      <span class="tx"><b data-t>Sleep timer</b><small id="timertx"></small></span><svg class="chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg></button>
+  </div>
   <p class="note" data-t>Turn on: the TV turns on and switches to the box. Sleep: playback stops and the TV turns off - the box stays on, and both the remote and "Turn on" here wake it again.</p>
+
+  <h2 data-t>This phone</h2>
+  <div class="group">
+    <div class="set">
+      <div class="top"><b data-t>Swipe sensitivity</b><span id="s-swipev"></span></div>
+      <input type="range" id="s-swipe" min="0" max="100" step="5">
+      <div class="ends"><span data-t>Long swipes</span><span data-t>Short swipes</span></div>
+    </div>
+    <div class="set">
+      <div class="top"><b data-t>Speed when you hold</b><span id="s-holdv"></span></div>
+      <input type="range" id="s-hold" min="0" max="100" step="5">
+      <div class="ends"><span data-t>Slow</span><span data-t>Fast</span></div>
+    </div>
+    <div class="try" id="try"></div>
+    <div class="set" style="border-top:0;padding-top:8px"><small class="ends" data-t>Try it here - nothing is sent to the TV.</small></div>
+    <div class="set" id="s-hapticbox">
+      <div class="top"><b data-t>Vibration</b></div>
+      <div class="seg" id="s-haptic"><button data-m="off" data-t>Off</button><button data-m="light" data-t>Light</button><button data-m="strong" data-t>Strong</button></div>
+    </div>
+    <button class="row hide" id="s-awake" data-app><span class="tx"><b data-t>Keep the screen on</b><small data-t>While the remote is open</small></span><i class="sw"></i></button>
+    <button class="row hide" id="s-lock" data-app><span class="tx"><b data-t>Control from the lock screen</b><small data-t>While something plays. Uses a little more battery</small></span><i class="sw"></i></button>
+    <button class="row hide" id="s-tileplay" data-app><span class="tx"><b data-t>Quick button: play/pause</b><small class="tileinfo" data-t>In the phone's quick settings</small></span><svg class="chev" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="row hide" id="s-tilepower" data-app><span class="tx"><b data-t>Quick button: TV on/off</b><small class="tileinfo" data-t>In the phone's quick settings</small></span><svg class="chev" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+    <button class="row" id="s-tips"><span class="tx"><b data-t>Show the tips again</b></span></button>
+  </div>
+  <p class="note hide" data-app data-t>To play a YouTube video on the TV: choose Share in the YouTube app, then NotaTV.</p>
 
   <h2 data-t>Troubleshooting</h2>
   <div class="group">
@@ -350,6 +486,7 @@ nav button.on{color:var(--accent)}
   <p class="note" data-t>For more details: turn on Settings → Advanced → Troubleshooting log on the TV, make the problem happen, then download.</p>
 
   <h2 data-t>Connection</h2>
+  <div class="group hide" id="boxes" style="margin-bottom:12px"></div>
   <div class="group">
     <div class="row"><span class="ic" id="connic"></span><span class="tx"><b id="conntx"></b><small id="connsub"></small></span></div>
     <button class="row" id="forget"><span class="ic"><svg viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></span><span class="tx"><b data-t>Disconnect this phone</b></span></button>
@@ -360,6 +497,7 @@ nav button.on{color:var(--accent)}
 
 <nav><div class="wrap">
   <button data-v="remote" class="on"><svg viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="5"/><circle cx="12" cy="8" r="2"/></svg><span data-t>Remote</span></button>
+  <button data-v="apps" id="navapps" class="hide"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg><span data-t>Apps</span></button>
   <button data-v="setup"><svg viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></svg><span data-t>Set up</span></button>
   <button data-v="more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg><span data-t>More</span></button>
 </div></nav>
@@ -387,6 +525,25 @@ nav button.on{color:var(--accent)}
   <h3 id="ctitle"></h3>
   <p class="sub" id="cmsg"></p>
   <div class="sbtns"><button class="btn sec" id="cno" data-t>Cancel</button><button class="btn" id="cyes"></button></div>
+</div></div>
+
+<!-- choose from a list -->
+<div class="sheet" id="lsheet"><div class="in">
+  <div class="grab"></div>
+  <h3 id="ltitle"></h3>
+  <div class="list" id="llist"></div>
+</div></div>
+
+<!-- the first time -->
+<div class="sheet" id="hsheet"><div class="in">
+  <div class="grab"></div>
+  <h3 data-t>Three things worth knowing</h3>
+  <ul class="tips">
+    <li><svg viewBox="0 0 24 24"><path d="M4 12h15M14 7l5 5-5 5"/></svg><span><b data-t>Swipe to move</b><small data-t>One step at a time. Swipe further for more steps.</small></span></li>
+    <li><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="9"/></svg><span><b data-t>Tap to select</b><small data-t>Anywhere on the touch area, so you can keep your eyes on the TV.</small></span></li>
+    <li><svg viewBox="0 0 24 24"><path d="M4 12h9M9 8l4 4-4 4M18 6v12"/></svg><span><b data-t>Hold at the end of a swipe</b><small data-t>It keeps going until you let go. Set the speed under More.</small></span></li>
+  </ul>
+  <button class="btn wide" id="hok" data-t>Got it</button>
 </div></div>
 
 <div id="toast"></div>
@@ -426,7 +583,26 @@ function $(id){return document.getElementById(id)}
 function v(id){return $(id).value.trim()}
 var toastT;
 function toast(t){var m=$('toast');m.textContent=t;m.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){m.classList.remove('on')},2200)}
-function buzz(){try{navigator.vibrate&&navigator.vibrate(8)}catch(e){}}
+/* the Android app (android/): the same page, shown from the app. The app keeps the key, scans the QR code, finds the
+   box again when its address changes, and has the volume keys. In a browser APP is null. */
+var APP=window.NotaApp||null;
+
+/* what this phone remembers. In the app it is kept by the app: the page's own storage belongs to the box's address.
+   swipe/hold: 0-100, 50 = as it always was */
+var PREFS={swipe:50,hold:50,haptic:'light',mode:'touch',awake:false,lock:false,tips:false};
+try{
+  var pr=JSON.parse((APP?APP.prefs():localStorage.getItem('notatv_prefs'))||'null');
+  if(pr)Object.keys(PREFS).forEach(function(k){if(typeof pr[k]==typeof PREFS[k])PREFS[k]=pr[k]});
+  else PREFS.mode=localStorage.getItem('notatv_mode')||'touch';
+}catch(e){}
+function savePrefs(){var j=JSON.stringify(PREFS);try{if(APP)APP.setPrefs(j);else localStorage.setItem('notatv_prefs',j)}catch(e){}}
+function stepPx(){return Math.round(44*Math.pow(2,(50-PREFS.swipe)/50))}  /* 88 ... 44 ... 22 px a step */
+function holdMs(ms){return Math.round(ms*Math.pow(2,(50-PREFS.hold)/50))} /* half ... twice the speed */
+function buzz(ok){
+  var h=PREFS.haptic;if(h=='off')return;
+  if(APP){APP.haptic(h=='strong',!!ok);return}
+  try{navigator.vibrate&&navigator.vibrate(h=='strong'?(ok?35:20):(ok?14:8))}catch(e){}
+}
 
 /* ---------- connection: the QR code's key, or the code ----------
    S6: the key from the TV's QR code (http://<box>/#k=...). The part after # never leaves the phone; it is kept for
@@ -441,7 +617,7 @@ try{
   if(/[#&]youtube\b/.test(location.hash))GOTO='a-ytacc'; /* the QR code on the YouTube screen: straight to its form */
   if(hm){sessionStorage.setItem('notatv_key',hm[1]);history.replaceState(null,'',location.pathname)}
   var ks=sessionStorage.getItem('notatv_key');if(ks&&window.nacl)KEY=ub64(ks);
-  PIN=sessionStorage.getItem('notatv_pin')||'';
+  PIN=window.NotaApp?(KEY?'':NotaApp.pin()):sessionStorage.getItem('notatv_pin')||'';
   localStorage.removeItem('notatv_pin');
 }catch(e){}
 function wrap(body){
@@ -459,15 +635,29 @@ function unseal(t){
 function forget(){KEY=null;PIN='';$('pin').value='';try{sessionStorage.removeItem('notatv_key');sessionStorage.removeItem('notatv_pin')}catch(e){}}
 function enc(o){return Object.keys(o).filter(function(k){return o[k]!==undefined}).map(function(k){return encodeURIComponent(k)+'='+encodeURIComponent(o[k])}).join('&')}
 
+function appContact(on){if(APP)APP.contact(location.host,on)}
+function appBack(){ /* the phone's Back: true = something here was closed */
+  if($('scrim').classList.contains('on')){closeSheet();closeConfirm();closeList();closeTips();return true}
+  if(connected&&$('v-remote').classList.contains('hide')){view('remote');return true}
+  return false;
+}
+if(APP){
+  document.querySelectorAll('[data-web]').forEach(function(e){e.classList.add('hide')});
+  $('appscan').classList.remove('hide');$('appscan').onclick=function(){APP.scan()};
+  document.querySelectorAll('[data-app]').forEach(function(e){e.classList.remove('hide')});
+  if(APP.adding()){$('appcancel').classList.remove('hide');$('appcancel').onclick=function(){APP.cancel()}}
+}
+
 var connected=false;
 function showConnect(msg){
   connected=false;stopState();
-  closeSheet();closeConfirm();kbOpen=null;kbId=0;tDirty=false;tWant=null;tSent='';$('tinput').value='';
+  closeSheet();closeConfirm();closeList();closeTips();awake();kbOpen=null;kbId=0;tDirty=false;tWant=null;tSent='';$('tinput').value='';
   $('app').classList.add('hide');$('connect').classList.remove('hide');
   $('connerr').textContent=msg||'';
 }
 function showApp(){
-  if(!connected){connected=true;$('connect').classList.add('hide');$('app').classList.remove('hide');refreshTexts();startState();
+  if(!connected){connected=true;appContact(true);$('connect').classList.add('hide');$('app').classList.remove('hide');refreshTexts();startState();
+    awake();boxList();if(!PREFS.tips&&!GOTO)openTips();
     if(GOTO){view('setup');$(GOTO).classList.add('open');$(GOTO).scrollIntoView();GOTO=''}
   }
 }
@@ -478,8 +668,8 @@ function call(ep,body,signal){
       if(ep=='logs'&&r.ok)return r;
       return r.text().then(function(t){
         t=t.trim();
-        if(r.status==401){forget();showConnect(tr(t));throw new Error('auth')}
-        if(r.status==403||r.status==429){showConnect(tr(t));throw new Error('auth')}
+        if(r.status==401){forget();showConnect(tr(t));appContact(false);throw new Error('auth')}
+        if(r.status==403||r.status==429){showConnect(tr(t));appContact(false);throw new Error('auth')}
         return {ok:r.ok,status:r.status,text:t};
       });
     });
@@ -487,20 +677,26 @@ function call(ep,body,signal){
 function fail(e){if(e&&e.message!='auth'&&e.name!='AbortError')toast(T('No connection to the TV'))}
 function post(o){return call('set',enc(o))}
 
+var pinT;
 $('pinbtn').onclick=function(){
   PIN=v('pin');if(!PIN){$('pin').focus();return}
+  if(APP){ /* the app finds the box, and opens the page again for it with the code */
+    $('pin').blur();$('connerr').textContent=T('Looking for the TV…');
+    clearTimeout(pinT);pinT=setTimeout(function(){if(!connected)$('connerr').textContent=T('No TV found. Is the phone on the same network?')},12000);
+    APP.code(PIN);return;
+  }
   KEY=null;try{sessionStorage.removeItem('notatv_key')}catch(e){}
   $('connerr').textContent='';
   call('set','_ping=1').then(function(r){if(!r.ok){$('connerr').textContent=tr(r.text);return}try{sessionStorage.setItem('notatv_pin',PIN)}catch(e){}showApp()})
     .catch(function(e){if(e.message!='auth')$('connerr').textContent=T('No connection to the TV')});
 };
 $('pin').addEventListener('keydown',function(e){if(e.key=='Enter')$('pinbtn').click()});
-$('forget').onclick=function(){forget();showConnect('')};
+$('forget').onclick=function(){forget();showConnect('');if(APP)APP.forget()};
 
 /* ---------- keys: gathered while one request is on its way, so nothing is lost and the order is kept ---------- */
 var kq=[],kbusy=false;
 function key(k){
-  buzz();kq.push(k);if(kq.length>24)kq.splice(0,kq.length-24);pumpKeys();
+  buzz(k=='ok');kq.push(k);if(kq.length>24)kq.splice(0,kq.length-24);pumpKeys();
 }
 function pumpKeys(){
   if(kbusy||!kq.length)return;
@@ -509,72 +705,139 @@ function pumpKeys(){
 }
 /* buttons with data-k: a key; with data-rep: repeats while held */
 function bindKey(b){
-  var rep=b.hasAttribute('data-rep'),t1,t2;
+  var rep=b.hasAttribute('data-rep'),t1,t2,arrow=/^(up|down|left|right)$/;
   function stop(){clearTimeout(t1);clearInterval(t2);b.classList.remove('f')}
   b.addEventListener('pointerdown',function(e){
     e.preventDefault();var k=b.getAttribute('data-k');key(k);b.classList.add('f'); /* read now: the now-playing arrows change with live TV */
-    if(rep)t1=setTimeout(function(){t2=setInterval(function(){key(k)},140)},420);
+    if(rep)t1=setTimeout(function(){t2=setInterval(function(){key(k)},arrow.test(k)?holdMs(140):140)},420);
   });
   ['pointerup','pointercancel','pointerleave'].forEach(function(n){b.addEventListener(n,stop)});
   b.addEventListener('click',function(e){e.preventDefault()});
 }
 document.querySelectorAll('[data-k]').forEach(bindKey);
 
-/* ---------- the touch area: a swipe moves one step per 44 px, held at the end it keeps going; a tap = OK ---------- */
-(function(){
-  var pad=$('pad'),STEP=44,s=null,rep=null;
-  var ch={up:pad.querySelector('.u'),down:pad.querySelector('.d'),left:pad.querySelector('.l'),right:pad.querySelector('.r')};
-  function flash(k){var c=ch[k];if(!c)return;c.classList.add('f');void c.offsetWidth;setTimeout(function(){c.classList.remove('f')},30)}
-  function step(k){key(k);flash(k)}
-  function pos(e){var r=pad.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}}
+/* ---------- the touch area: a swipe moves one step per stepPx(), held at the end it keeps going; a tap = OK ----------
+   step(k) and tap(x,y) say what happens: on the remote, and in the place to try it under More */
+function touchArea(pad,step,tap){
+  var s=null,rep=null,px=44;
+  function glow(e){var r=pad.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+    pad.style.setProperty('--x',x+'px');pad.style.setProperty('--y',y+'px');return {x:x,y:y}}
   function stopRep(){clearTimeout(rep&&rep.t);clearInterval(rep&&rep.i);rep=null}
   pad.addEventListener('pointerdown',function(e){
     e.preventDefault();pad.setPointerCapture(e.pointerId);pad.classList.add('touch','used');
-    var p=pos(e);s={x0:p.x,y0:p.y,ax:p.x,ay:p.y,axis:null,moved:false,t:Date.now(),last:null};
-    pad.style.setProperty('--x',p.x+'px');pad.style.setProperty('--y',p.y+'px');
+    px=stepPx();glow(e);
+    s={x0:e.clientX,y0:e.clientY,ax:e.clientX,ay:e.clientY,axis:null,moved:false,t:Date.now(),last:null};
   });
   pad.addEventListener('pointermove',function(e){
-    if(!s)return;var p=pos(e);
-    pad.style.setProperty('--x',p.x+'px');pad.style.setProperty('--y',p.y+'px');
-    var dx=p.x-s.ax,dy=p.y-s.ay;
+    if(!s)return;glow(e);
+    var dx=e.clientX-s.ax,dy=e.clientY-s.ay;
     if(!s.axis&&(Math.abs(dx)>14||Math.abs(dy)>14))s.axis=Math.abs(dx)>Math.abs(dy)?'x':'y';
-    if(Math.abs(p.x-s.x0)>10||Math.abs(p.y-s.y0)>10)s.moved=true;
+    if(Math.abs(e.clientX-s.x0)>10||Math.abs(e.clientY-s.y0)>10)s.moved=true;
     var d=s.axis=='x'?dx:s.axis=='y'?dy:0,k=null;
-    while(Math.abs(d)>=STEP){
+    while(Math.abs(d)>=px){
       k=s.axis=='x'?(d>0?'right':'left'):(d>0?'down':'up');step(k);s.last=k;
-      if(s.axis=='x')s.ax+=d>0?STEP:-STEP;else s.ay+=d>0?STEP:-STEP;
-      d+=d>0?-STEP:STEP;
+      if(s.axis=='x')s.ax+=d>0?px:-px;else s.ay+=d>0?px:-px;
+      d+=d>0?-px:px;
     }
     /* holding still after a swipe: the same way again and again, like holding the arrow on the remote */
     stopRep();
-    if(s.last){var last=s.last;rep={t:setTimeout(function(){rep.i=setInterval(function(){step(last)},150)},380)}}
+    if(s.last){var last=s.last;rep={t:setTimeout(function(){rep.i=setInterval(function(){step(last)},holdMs(150))},380)}}
   });
   function end(e){
     if(!s)return;stopRep();
-    if(e.type=='pointerup'&&!s.moved&&Date.now()-s.t<450){
-      key('ok');var p=pos(e),r=document.createElement('i');r.className='ripple';r.style.left=p.x+'px';r.style.top=p.y+'px';
-      pad.appendChild(r);setTimeout(function(){r.remove()},500);
-    }
+    if(e.type=='pointerup'&&!s.moved&&Date.now()-s.t<450)tap(glow(e));
     s=null;pad.classList.remove('touch');
   }
   pad.addEventListener('pointerup',end);pad.addEventListener('pointercancel',end);
+}
+(function(){
+  var pad=$('pad'),ch={up:pad.querySelector('.u'),down:pad.querySelector('.d'),left:pad.querySelector('.l'),right:pad.querySelector('.r')};
+  touchArea(pad,function(k){
+    key(k);var c=ch[k];if(!c)return;c.classList.add('f');void c.offsetWidth;setTimeout(function(){c.classList.remove('f')},30);
+  },function(p){
+    key('ok');var r=document.createElement('i');r.className='ripple';r.style.left=p.x+'px';r.style.top=p.y+'px';
+    pad.appendChild(r);setTimeout(function(){r.remove()},500);
+  });
 })();
 
 /* remote mode: swipe or buttons (remembered on this phone) */
 function setMode(m){
   document.querySelectorAll('#modeseg button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-m')==m)});
   $('pad').classList.toggle('hide',m!='touch');$('dpad').classList.toggle('hide',m!='dpad');
-  try{localStorage.setItem('notatv_mode',m)}catch(e){}
+  if(PREFS.mode!=m){PREFS.mode=m;savePrefs()}
 }
 document.querySelectorAll('#modeseg button').forEach(function(b){b.onclick=function(){setMode(b.getAttribute('data-m'))}});
-var mode0='touch';try{mode0=localStorage.getItem('notatv_mode')||'touch'}catch(e){}
-setMode(mode0=='dpad'?'dpad':'touch');
+setMode(PREFS.mode=='dpad'?'dpad':'touch');
+
+/* ---------- this phone (More) ---------- */
+(function(){
+  function slider(id,name){
+    var i=$(id),o=$(id+'v');
+    function show(){var v=PREFS[name];i.style.setProperty('--v',v+'%');o.textContent=v==50?T('Standard'):v+' %'}
+    i.value=PREFS[name];show();i._show=show;
+    i.addEventListener('input',function(){PREFS[name]=+i.value;show()});
+    i.addEventListener('change',savePrefs);
+  }
+  slider('s-swipe','swipe');slider('s-hold','hold');
+  /* the place to try it: 7 x 3 fields */
+  var t=$('try'),x=3,y=1,f=[];
+  for(var i=0;i<21;i++)f.push(t.appendChild(document.createElement('i')));
+  function at(){f.forEach(function(e,n){e.classList.toggle('on',n==y*7+x)})}
+  at();
+  touchArea(t,function(k){
+    x=(x+(k=='right'?1:k=='left'?6:0))%7;y=(y+(k=='down'?1:k=='up'?2:0))%3;at();buzz();
+  },function(){var e=f[y*7+x];e.classList.add('hit');buzz(true);setTimeout(function(){e.classList.remove('hit')},160)});
+  function haptic(){document.querySelectorAll('#s-haptic button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-m')==PREFS.haptic)})}
+  document.querySelectorAll('#s-haptic button').forEach(function(b){b.onclick=function(){PREFS.haptic=b.getAttribute('data-m');haptic();savePrefs();buzz(true)}});
+  haptic();
+  if(!APP&&!navigator.vibrate)$('s-hapticbox').classList.add('hide'); /* an iPhone cannot */
+  [['s-awake','awake'],['s-lock','lock']].forEach(function(p){
+    var b=$(p[0]);b.classList.toggle('on',PREFS[p[1]]);
+    b.onclick=function(){PREFS[p[1]]=!PREFS[p[1]];b.classList.toggle('on',PREFS[p[1]]);savePrefs();awake()};
+  });
+  $('s-tileplay').onclick=function(){APP.tile('play')};$('s-tilepower').onclick=function(){APP.tile('power')};
+  $('s-tips').onclick=function(){view('remote');openTips()};
+})();
+/* the app keeps the screen on while the remote is in front */
+function awake(){if(APP)APP.awake(PREFS.awake&&connected&&!$('v-remote').classList.contains('hide'))}
+function openTips(){$('hsheet').classList.add('on');scrim()}
+function closeTips(){if(!$('hsheet').classList.contains('on'))return;$('hsheet').classList.remove('on');scrim();if(!PREFS.tips){PREFS.tips=true;savePrefs()}}
+$('hok').onclick=closeTips;
+
+/* the TVs the app knows */
+function boxList(){
+  if(!APP)return;
+  var l=JSON.parse(APP.boxes()),g=$('boxes');g.textContent='';g.classList.remove('hide');
+  l.forEach(function(b){g.appendChild(listRow(b.name||'NotaTV',b.host,b.on,function(){if(!b.on)APP.use(b.id)}))});
+  g.appendChild(listRow(T('Add a TV'),'',false,function(){APP.add()}));
+}
+$('dev').onclick=function(){
+  if(!APP)return;var l=JSON.parse(APP.boxes());if(l.length<2)return;
+  chooser(T('Choose a TV'),l.map(function(b){return {l:b.name||'NotaTV',s:b.host,on:b.on,v:b.id}}),function(v){APP.use(v)});
+};
+
+/* ---------- choose from a list ---------- */
+function listRow(title,sub,on,cb){
+  var b=document.createElement('button'),x=document.createElement('span'),t=document.createElement('b');
+  b.className='row'+(on?' on':'');x.className='tx';t.textContent=title;x.appendChild(t);
+  if(sub){var m=document.createElement('small');m.textContent=sub;x.appendChild(m)}
+  b.appendChild(x);b.insertAdjacentHTML('beforeend','<svg class="tick" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>');
+  b.onclick=cb;return b;
+}
+function chooser(title,items,cb){ /* items: {l:label,s:small text,on:chosen,v:value} */
+  $('ltitle').textContent=title;var l=$('llist');l.textContent='';l.scrollTop=0;
+  items.forEach(function(i){l.appendChild(listRow(i.l,i.s,i.on,function(){closeList();cb(i.v)}))});
+  $('lsheet').classList.add('on');scrim();
+}
+function closeList(){$('lsheet').classList.remove('on');scrim()}
+/* the dark behind: there as long as any sheet is open */
+function scrim(){$('scrim').classList.toggle('on',!!document.querySelector('.sheet.on'))}
 
 /* ---------- views ---------- */
 function view(name){
-  ['remote','setup','more'].forEach(function(n){$('v-'+n).classList.toggle('hide',n!=name)});
+  ['remote','apps','setup','more'].forEach(function(n){$('v-'+n).classList.toggle('hide',n!=name)});
   document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-v')==name)});
-  window.scrollTo(0,0);
+  window.scrollTo(0,0);awake();
 }
 document.querySelectorAll('nav button').forEach(function(b){b.onclick=function(){view(b.getAttribute('data-v'))}});
 document.querySelectorAll('.acc>.row').forEach(function(r){r.onclick=function(){
@@ -592,6 +855,9 @@ function refreshTexts(){
   $('connsub').textContent=KEY?T('Everything you send is encrypted.'):T('Scan the QR code on the TV to send logins.');
   $('lock').classList.toggle('hide',!!KEY);
   document.querySelectorAll('form[data-secret] input,form[data-secret] button').forEach(function(x){x.disabled=!KEY});
+  ['s-swipe','s-hold'].forEach(function(i){if($(i)._show)$(i)._show()});
+  if(APP&&!APP.canTile())document.querySelectorAll('.tileinfo').forEach(function(e){e.textContent=T('Pull down the quick settings, choose Edit and drag it in')});
+  boxList();showTimer();appKey='';if(tv)showApps(tv.apps);
   setPill();
 }
 
@@ -611,12 +877,12 @@ function pollState(){
     clearTimeout(to);if(!stOn||stCtl!==ctl)return;
     if(!r.ok)throw new Error('http');
     var j=JSON.parse(unseal(r.text));
-    stFails=0;online=true;stK=j.k||'';sleepOn=!!j.sleep;applyTV(j.tv);setPill();
+    if(online===false)appContact(true);stFails=0;online=true;stK=j.k||'';sleepOn=!!j.sleep;applyTV(j.tv);setPill();
     stTimer=setTimeout(pollState,60);
   }).catch(function(e){
     clearTimeout(to);
     if(e&&e.message=='auth'||!stOn||stCtl!==ctl)return;
-    stFails++;if(stFails>1){online=false;setPill()}
+    stFails++;if(stFails>1){if(online!==false)appContact(false);online=false;setPill()}
     stTimer=setTimeout(pollState,Math.min(10000,1000*stFails));
   });
 }
@@ -624,14 +890,85 @@ document.addEventListener('visibilitychange',function(){if(document.hidden)stopS
 window.addEventListener('pagehide',stopState);
 
 function fmt(s){s=Math.max(0,Math.floor(s));var h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+(m<10?'0':''):'')+m+':'+(x<10?'0':'')+x}
-var playAt=0,playPos=0,playTick=null;
+var playAt=0,playPos=0,playTick=null,playDraw=null,seekTo=null,seekUntil=0;
+/* a box from before 1.0.48 does not say timer, apps, seek, sub or art: then those are not shown */
+function cmd(c){return post({_cmd:c}).then(function(r){if(!r.ok)toast(tr(r.text));return r.ok}).catch(fail)}
+function showTimer(){
+  var n=tv?tv.timer:undefined;$('timerbox').classList.toggle('hide',typeof n!='number');
+  $('timertx').textContent=n>0?T('%d min left').replace('%d',n):T('Off');
+}
+$('timer').onclick=function(){
+  var n=tv&&tv.timer||0;
+  chooser(T('Sleep timer'),[0,15,30,60,90,120].map(function(m){return {l:m?T('%d minutes').replace('%d',m):T('Off'),on:!m&&!n,v:m}}),function(m){cmd('timer:'+m)});
+};
+var appKey='';
+function showApps(l){
+  l=l||[];$('navapps').classList.toggle('hide',!l.length);
+  if(!l.length&&!$('v-apps').classList.contains('hide'))view('remote');
+  var k=JSON.stringify(l);if(k==appKey)return;appKey=k;
+  var g=$('apps');g.textContent='';
+  l.forEach(function(a){
+    if(!/^[a-z0-9_-]+$/.test(a.id))return;
+    var b=document.createElement('button'),i=document.createElement('img'),n=document.createElement('b');
+    b.className='app';if(/^[0-9a-f]{6}$/.test(a.c))b.style.background='#'+a.c;
+    i.alt='';i.loading='lazy';i.onerror=function(){i.remove()};i.src='/art/thumb-'+a.id+'.jpg';n.textContent=a.n;
+    b.appendChild(i);b.appendChild(n);
+    b.onclick=function(){buzz(true);cmd('app:'+a.id).then(function(ok){if(ok){view('remote');toast(T('Opens on the TV: %s').replace('%s',a.n))}})};
+    g.appendChild(b);
+  });
+}
+/* the poster: fetched once per picture, encrypted like the rest */
+var artGen=0;
+function showArt(g){
+  if(g===artGen)return;artGen=g;$('npart').classList.add('hide');if(!g)return;
+  fetch('/cgi-bin/art',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:wrap('_art=1'),cache:'no-store'})
+    .then(function(r){if(!r.ok)throw 0;return r.arrayBuffer()}).then(function(b){
+      b=new Uint8Array(b);
+      if(KEY){var a=ub64(new TextDecoder().decode(b).trim());b=nacl.secretbox.open(a.subarray(24),a.subarray(0,24),KEY);if(!b)throw 0}
+      if(g!==artGen)return;
+      var s='';for(var i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));
+      var im=$('npart');im.onload=function(){im.classList.toggle('land',im.naturalWidth>im.naturalHeight);im.classList.remove('hide')};
+      im.src='data:image/jpeg;base64,'+btoa(s);
+    }).catch(function(){});
+}
+function pickTrack(kind,title){
+  var l=(tv&&tv.play&&tv.play[kind]||[]).map(function(t){return {l:t.l,on:t.on,v:t.id}});
+  if(kind=='sub')l.unshift({l:T('Off'),on:!l.some(function(t){return t.on}),v:0});
+  chooser(title,l,function(v){cmd(kind+':'+v)});
+}
+$('npsub').onclick=function(){pickTrack('sub',T('Subtitles'))};
+$('npaudio').onclick=function(){pickTrack('audio',T('Audio'))};
+/* drag on the timeline: the time follows the finger, the TV jumps when it is let go */
+(function(){
+  var e=$('npvod'),bar=e.querySelector('.bar');
+  function at(ev){var r=bar.getBoundingClientRect(),d=tv&&tv.play&&tv.play.dur||0;
+    seekTo=Math.round(d*Math.max(0,Math.min(1,(ev.clientX-r.left)/r.width)));if(playDraw)playDraw()}
+  e.addEventListener('pointerdown',function(ev){
+    if(!e.classList.contains('can'))return;
+    ev.preventDefault();e.setPointerCapture(ev.pointerId);e.classList.add('drag');at(ev);buzz();
+  });
+  e.addEventListener('pointermove',function(ev){if(seekTo!==null)at(ev)});
+  e.addEventListener('pointerup',function(){
+    if(seekTo===null)return;
+    var s=seekTo;seekTo=null;e.classList.remove('drag');playPos=s;playAt=Date.now();seekUntil=playAt+4000;buzz(true);cmd('seek:'+s);if(playDraw)playDraw();
+  });
+  e.addEventListener('pointercancel',function(){seekTo=null;e.classList.remove('drag');if(playDraw)playDraw()});
+})();
 function applyTV(t){
+  if(APP&&!!(tv&&tv.play)!==!!(t&&t.play))APP.playing(!!(t&&t.play));
+  if(APP&&t&&t.name&&!(tv&&tv.name==t.name)){APP.name(t.name);boxList()}
   tv=t||null;
   if(t&&t.name)$('devname').textContent=t.name;
+  showTimer();showApps(t&&t.apps);
   var p=t&&t.play;
+  $('v-remote').classList.toggle('playing',!!p);
   $('np').classList.toggle('hide',!p);$('vol').classList.toggle('hide',!p);
-  clearInterval(playTick);
+  clearInterval(playTick);playDraw=null;showArt(p&&p.art||0);
+  if(!p){seekTo=null;seekUntil=0}
   if(p){
+    $('npvod').classList.toggle('can',!!p.seek);
+    $('npsub').classList.toggle('hide',!(p.sub&&p.sub.length));$('npaudio').classList.toggle('hide',!(p.audio&&p.audio.length>1));
+    $('npchips').classList.toggle('hide',!(p.sub&&p.sub.length)&&!(p.audio&&p.audio.length>1));
     $('npt').textContent=p.t||'';$('nps').textContent=p.s||'';
     $('npvod').classList.toggle('hide',!!p.live||!p.dur);$('nplive').classList.toggle('hide',!p.live);
     $('npprev').setAttribute('data-k',p.live?'up':'left');$('npnext').setAttribute('data-k',p.live?'down':'right');
@@ -640,9 +977,10 @@ function applyTV(t){
     $('npprev').querySelector('.sr').textContent=p.live?T('Previous channel'):T('Back 10 s');
     $('npnext').querySelector('.sr').textContent=p.live?T('Next channel'):T('Forward 10 s');
     $('npicon').innerHTML=p.paused?'<path d="M8 5v14l11-7z"/>':'<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>';
-    playPos=p.pos||0;playAt=Date.now();
-    var draw=function(){
-      var now=p.paused?playPos:playPos+(Date.now()-playAt)/1000;if(p.dur)now=Math.min(now,p.dur);
+    /* right after a jump from here the TV may still say where it was */
+    if(!(Date.now()<seekUntil&&Math.abs((p.pos||0)-playPos)>15)){playPos=p.pos||0;playAt=Date.now()}
+    var draw=playDraw=function(){
+      var now=seekTo!==null?seekTo:p.paused?playPos:playPos+(Date.now()-playAt)/1000;if(p.dur)now=Math.min(now,p.dur);
       $('nppos').textContent=fmt(now);$('npdur').textContent=p.dur?'-'+fmt(p.dur-now):'';
       $('npbar').style.width=p.dur?(100*now/p.dur)+'%':'0';
     };
@@ -655,8 +993,8 @@ function applyTV(t){
 var kbId=0,kbOpen=null,tSent='',tBusy=false,tWant=null,tTimer=null,sheetManual=false,tDirty=false;
 /* a password field on the TV: only with the QR code's key, never in plain text */
 function locked(){return !!(kbOpen&&kbOpen.pw&&!KEY)}
-function openSheet(){$('scrim').classList.add('on');$('tsheet').classList.add('on');setTimeout(function(){$('tinput').focus()},250)}
-function closeSheet(){$('tsheet').classList.remove('on');if(!$('csheet').classList.contains('on'))$('scrim').classList.remove('on');$('tinput').blur();sheetManual=false}
+function openSheet(){closeList();closeTips();$('tsheet').classList.add('on');scrim();setTimeout(function(){$('tinput').focus()},250)}
+function closeSheet(){$('tsheet').classList.remove('on');scrim();$('tinput').blur();sheetManual=false}
 function kbState(kb){
   kbOpen=kb||null;
   if(kb&&kb.id!==kbId){ /* a new text field on the TV: an empty field here */
@@ -706,7 +1044,7 @@ $('tform').onsubmit=function(e){
   go();
 };
 $('tcancel').onclick=closeSheet;
-$('scrim').onclick=function(){closeSheet();closeConfirm()};
+$('scrim').onclick=function(){closeSheet();closeConfirm();closeList();closeTips()};
 $('typebtn').onclick=$('kbtop').onclick=function(){
   sheetManual=true;
   if(!kbOpen){$('ttitle').textContent=T('Type on the TV');$('tinput').type='text'}
@@ -717,9 +1055,9 @@ $('typebtn').onclick=$('kbtop').onclick=function(){
 var cCb=null;
 function confirmBox(title,msg,yes,cb){
   $('ctitle').textContent=title;$('cmsg').textContent=msg;$('cyes').textContent=yes;cCb=cb;
-  $('scrim').classList.add('on');$('csheet').classList.add('on');
+  $('csheet').classList.add('on');scrim();
 }
-function closeConfirm(){$('csheet').classList.remove('on');if(!$('tsheet').classList.contains('on'))$('scrim').classList.remove('on');cCb=null}
+function closeConfirm(){$('csheet').classList.remove('on');scrim();cCb=null}
 $('cno').onclick=closeConfirm;
 $('cyes').onclick=function(){var c=cCb;closeConfirm();c&&c()};
 
@@ -780,6 +1118,9 @@ $('logsbtn').onclick=function(){
     if(!r.headers){toast(T('Error'));return}
     var m=(r.headers.get('Content-Disposition')||'').match(/filename="([^"]+)"/);
     return r.blob().then(function(b){
+      if(APP){ /* a WebView cannot download a blob: the app asks where to save it */
+        var fr=new FileReader();fr.onload=function(){APP.save(m?m[1]:'notatv-logs.tar.gz',fr.result.split(',')[1]||'')};fr.readAsDataURL(b);return;
+      }
       var a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=m?m[1]:'notatv-logs.tar.gz';
       document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000);
     });
@@ -787,8 +1128,19 @@ $('logsbtn').onclick=function(){
 };
 
 /* ---------- start ---------- */
-if(KEY||PIN)call('set','_ping=1').then(function(r){if(r.ok)showApp();else showConnect(tr(r.text))}).catch(function(e){if(e.message!='auth')showConnect(T('No connection to the TV'))});
-else showConnect('');
+function start(){
+  if(!KEY&&!PIN){showConnect('');return}
+  var ctl=window.AbortController?new AbortController():null,to=setTimeout(function(){ctl&&ctl.abort()},10000);
+  call('set','_ping=1',ctl&&ctl.signal).then(function(r){clearTimeout(to);if(r.ok)showApp();else{showConnect(tr(r.text));appContact(false)}}).catch(function(e){
+    clearTimeout(to);
+    if(e.message=='auth')return;
+    showConnect(T('No connection to the TV'));
+    if(APP){appContact(false);setTimeout(again,4000)}
+  });
+}
+/* the app: the key or code is kept, so it goes on by itself when the box answers (it was off, or the phone was not on Wi-Fi yet) */
+function again(){if(connected||!KEY&&!PIN)return;if(document.hidden)setTimeout(again,1000);else start()}
+start();
 refreshTexts();
 </script>
 </body>

@@ -6,5 +6,7 @@
 #define STBI_NO_PNM
 #define STBI_NO_TGA
 #include "vendor/stb_image.h"
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#include "vendor/stb_image_write.h"
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "vendor/stb_truetype.h"

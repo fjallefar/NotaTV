@@ -2053,6 +2053,15 @@ msgstr "På TV'et: Indstillinger → Netværk → Forbind en telefon"
 msgid "Scan the QR code with the phone's camera"
 msgstr "Scan QR-koden med telefonens kamera"
 
+msgid "Scan the QR code"
+msgstr "Scan QR-koden"
+
+msgid "Looking for the TV…"
+msgstr "Leder efter TV'et…"
+
+msgid "No TV found. Is the phone on the same network?"
+msgstr "Fandt ikke noget TV. Er telefonen på samme netværk?"
+
 msgid "or use the code"
 msgstr "eller brug koden"
 
@@ -2229,3 +2238,111 @@ msgstr "Stopper…"
 
 msgid "The phone page has a new, safer code: %s"
 msgstr "Telefonsiden har fået en ny og mere sikker kode: %s"
+
+msgid "Update YouTube in the App Store first"
+msgstr "Opdater YouTube i App Store først"
+
+msgid "This phone"
+msgstr "Denne telefon"
+
+msgid "Swipe sensitivity"
+msgstr "Følsomhed for swipe"
+
+msgid "Long swipes"
+msgstr "Lange swipes"
+
+msgid "Short swipes"
+msgstr "Korte swipes"
+
+msgid "Speed when you hold"
+msgstr "Hastighed, når du holder"
+
+msgid "Slow"
+msgstr "Langsom"
+
+msgid "Fast"
+msgstr "Hurtig"
+
+msgid "Try it here - nothing is sent to the TV."
+msgstr "Prøv det her - der sendes ikke noget til TV'et."
+
+msgid "Vibration"
+msgstr "Vibration"
+
+msgid "Light"
+msgstr "Let"
+
+msgid "Strong"
+msgstr "Kraftig"
+
+msgid "Keep the screen on"
+msgstr "Hold skærmen tændt"
+
+msgid "While the remote is open"
+msgstr "Mens fjernbetjeningen er åben"
+
+msgid "Control from the lock screen"
+msgstr "Styr fra låseskærmen"
+
+msgid "While something plays. Uses a little more battery"
+msgstr "Mens noget afspilles. Bruger lidt mere batteri"
+
+msgid "Quick button: play/pause"
+msgstr "Hurtigknap: afspil/pause"
+
+msgid "In the phone's quick settings"
+msgstr "I telefonens kontrolpanel"
+
+msgid "Quick button: TV on/off"
+msgstr "Hurtigknap: TV til/fra"
+
+msgid "Show the tips again"
+msgstr "Vis tips igen"
+
+msgid "To play a YouTube video on the TV: choose Share in the YouTube app, then NotaTV."
+msgstr "Sådan afspiller du en YouTube-video på TV'et: vælg Del i YouTube-appen og derefter NotaTV."
+
+msgid "Three things worth knowing"
+msgstr "Tre ting, der er gode at vide"
+
+msgid "Swipe to move"
+msgstr "Swipe for at flytte"
+
+msgid "One step at a time. Swipe further for more steps."
+msgstr "Ét trin ad gangen. Swipe længere for flere trin."
+
+msgid "Tap to select"
+msgstr "Tryk for at vælge"
+
+msgid "Anywhere on the touch area, so you can keep your eyes on the TV."
+msgstr "Hvor som helst på feltet, så du kan holde øjnene på TV'et."
+
+msgid "Hold at the end of a swipe"
+msgstr "Hold til sidst i et swipe"
+
+msgid "It keeps going until you let go. Set the speed under More."
+msgstr "Så fortsætter det, til du slipper. Vælg hastigheden under Mere."
+
+msgid "Got it"
+msgstr "Forstået"
+
+msgid "Standard"
+msgstr "Standard"
+
+msgid "Add a TV"
+msgstr "Tilføj et TV"
+
+msgid "Choose a TV"
+msgstr "Vælg et TV"
+
+msgid "Pull down the quick settings, choose Edit and drag it in"
+msgstr "Træk kontrolpanelet ned, vælg Rediger, og træk den ind"
+
+msgid "%d minutes"
+msgstr "%d minutter"
+
+msgid "Opens on the TV: %s"
+msgstr "Åbner på TV'et: %s"
+
+msgid "No picture"
+msgstr "Intet billede"

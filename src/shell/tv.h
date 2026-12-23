@@ -799,6 +799,9 @@ void report_scrub_test(const char *path); /* TVSHELL_REPORT_SCRUB: prints a file
 void phone_state_tick(void);      /* phone_state.c: what the phone page may know (only while a phone asks) */
 void phone_state_play(const char *title, const char *sub, double pos, double dur, bool paused, bool live);
 void phone_state_play_end(void);
+void phone_state_media(const char *poster, const char *tracks); /* the poster's URL, the tracks as JSON (NULL = none) */
+bool player_phone(const char *cmd, const char *arg); /* player.c: seek/sub/audio from the phone; false = nothing plays */
+const NotaApp *home_app_at(int i);                   /* ui_home.c: the apps in the home screen's order, NULL = no more */
 void usage_ping_tick(void);       /* usage_ping.c: anonymous daily version ping (cfg usage_ping) */
 void update_tick(void);           /* update_notice.c: looks for updates on GitHub and reminds every other day */
 Screen *setup_screen(void);       /* setup guide (first boot) */
@@ -846,6 +849,8 @@ void bt_forget(const char *path);       /* forget one paired device */
 void power_menu_open(void);
 NOTA_NEW void quick_open(void); /* the quick panel from the right (sleep timer, settings shortcuts, power) */
 void quick_tick(bool playing); /* the sleep timer */
+void sleep_timer_set(int minutes); /* 0 = off */
+int sleep_timer_left(void);    /* minutes, rounded up; 0 = off */
 bool sleep_timer_due(void);    /* for games and full-screen apps, which have their own loop: time to stop */
 void soft_sleep_wake(void); /* a key press while the box is softly asleep (quick.c): clears /run/notatv/sleeping */
 void idle_sleep_tick(bool playing); /* automatic sleep after cfg auto_sleep hours without a key press (quick.c) */

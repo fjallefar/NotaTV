@@ -1016,6 +1016,64 @@ static void push_key_list(char *val) {
     for (char *k = strtok_r(val, ",", &sv); k && n < 32; k = strtok_r(NULL, ",", &sv), n++) push_named_key(k, true);
 }
 
+/* ---------- what the phone page asks for besides keys (_cmd.<n>, libexec/notatv/phone/set) ----------
+   "seek:<s>", "sub:<id>", "audio:<id>" (0 = none), "timer:<min>", "app:<id>", "yt:<video>[:<s>]". Opening something waits until
+   what plays has been left the way Home leaves it (the player has its own loop, see player.c). */
+static struct { char what; char arg[64]; double t, idle; bool left; } phone_next; /* what: 0 = nothing, 'a' app, 'y' video */
+static void phone_cmd(const char *val) {
+    char v[80];
+    snprintf(v, sizeof v, "%s", val);
+    char *arg = strchr(v, ':');
+    if (!arg) return;
+    *arg++ = 0;
+    if (!strcmp(v, "timer")) {
+        int m = atoi(arg);
+        if (m >= 0 && m <= 600) sleep_timer_set(m);
+    } else if (!strcmp(v, "app") || !strcmp(v, "yt")) {
+        if (!cfg_int("setup_done", 0)) return;
+        memset(&phone_next, 0, sizeof phone_next);
+        phone_next.what = v[0];
+        snprintf(phone_next.arg, sizeof phone_next.arg, "%s", arg);
+        phone_next.t = app_time();
+        screensaver = false;
+        input_touch(); /* also wakes a sleeping box */
+    } else {
+        input_touch();
+        player_phone(v, arg);
+    }
+}
+static void phone_next_tick(bool playing) {
+    if (!phone_next.what) return;
+    double now = app_time();
+    if (now - phone_next.t > 15) { phone_next.what = 0; return; } /* could not be left */
+    if (playing) {
+        if (!phone_next.left) input_push(A_HOME, 0, false);
+        phone_next.left = true;
+        phone_next.idle = 0;
+        return;
+    }
+    if (!phone_next.idle) phone_next.idle = now;
+    if (phone_next.left && now - phone_next.idle < 0.4) return; /* the player's own Home is handled first */
+    char what = phone_next.what, arg[64];
+    snprintf(arg, sizeof arg, "%s", phone_next.arg);
+    phone_next.what = 0; /* before anything is opened: a video plays inside this call */
+    if (what == 'a') {
+        const NotaApp *a = app_find(arg);
+        if (!a || !app_installed(a) || !a->open) return;
+        again_forget(NULL);
+        app_home();
+        Screen *sc = a->open();
+        if (!sc) return;
+        stats_app_enter(a->id);
+        app_push(sc);
+    } else if (!app_on("youtube")) app_toast("%s", T("Install YouTube from the App Store on the TV first"));
+    else {
+        again_forget(NULL);
+        app_home();
+        if (!apps_inbox("_ytplay", arg)) app_toast("%s", T("Update YouTube in the App Store first"));
+    }
+}
+
 static void inbox_check(void) {
     /* every 0.5 s as always; for 30 s after something came from the phone every 0.05 s (keys feel at once),
        then back to 0.5 s - nothing runs faster while no phone is used */
@@ -1065,6 +1123,8 @@ static void inbox_check(void) {
         }
         else if (!strcmp(e->d_name, "_key") || !strncmp(e->d_name, "_key.", 5)) {
             push_key_list(val); /* _key.<n>: one file per request, so keys sent close together are not lost */
+        } else if (!strncmp(e->d_name, "_cmd.", 5)) {
+            phone_cmd(val);
         } else if (e->d_name[0] == '_') {
             apps_inbox(e->d_name, val); /* e.g. _ytpending: an account for the YouTube app */
         } else {
@@ -1094,6 +1154,7 @@ void app_background_tick(bool playing) {
     idle_sleep_tick(playing); /* automatic sleep - also while a video plays ("Are you still watching?") */
     power_warn_tick(); /* too weak power supply: one notification per start (also during video) */
     phone_state_tick(); /* the phone page's view of the TV - only while a phone asks */
+    phone_next_tick(playing); /* an app or a video chosen on the phone */
     if (playing) return;
     dlna_tick();
     mirror_tick();

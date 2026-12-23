@@ -1,7 +1,7 @@
 #!/bin/sh
 # NotaTV phone page, the root side (A1 step 3, audit 9/11). httpd and its CGI run as the user phone and can only
 # put requests in /run/notatv-phone (see phone-cgi). This takes each one, checks it is a plain file from phone of a
-# sane size, and runs the handler in /usr/libexec/notatv/phone/<endpoint> (set/logs/lang/state) as before - with the
+# sane size, and runs the handler in /usr/libexec/notatv/phone/<endpoint> (set/logs/lang/state/art) as before - with the
 # code or the encryption (S6), the lockout and the approval on the TV. The answer goes back as resp.<id>, readable
 # for phone only. Started by S60notatv-services.
 . /usr/libexec/notatv/lib.sh
@@ -25,7 +25,7 @@ handle() {
 	[ "$(wc -c < $W/$id)" -le $MAX ] || { rm -f $W/$id; return; }
 	ep=$(head -n 1 $W/$id)
 	l2=$(sed -n 2p $W/$id)
-	case "$ep" in set|logs|lang|state) ;; *) rm -f $W/$id; return ;; esac
+	case "$ep" in set|logs|lang|state|art) ;; *) rm -f $W/$id; return ;; esac
 	method=${l2%% *}
 	case "$method" in GET|POST) ;; *) method=GET ;; esac
 	addr=$(printf '%s' "${l2#* }" | tr -cd '0-9a-fA-F.:[]' | cut -c1-64)
