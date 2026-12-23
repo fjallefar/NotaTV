@@ -23,6 +23,7 @@ typedef struct {
     /* the server being set up (manual entry / login) */
     char host[128], user[128], pass[128];
     int port;
+    unsigned probe; /* the look at a server we are waiting for (a new number: not any more) */
 } Tesla;
 
 static Tesla *G;
@@ -69,8 +70,11 @@ static void save_server(Tesla *g) {
 
 static void ask_login(Tesla *g);
 
+static void probe_drop(Tesla *g) { g->probe++; g->probing = false; }
+
 static void probe_cb(void *ud, int r, const char *cars) {
-    Tesla *g = ud;
+    Tesla *g = G;
+    if (!g || (unsigned)(uintptr_t)ud != g->probe || !g->probing) return; /* the user has left, or chose another server */
     g->probing = false;
     if (r == 0) {
         if (*cars) app_toast(T("Found: %s"), cars);
@@ -87,7 +91,7 @@ static void probe_cb(void *ud, int r, const char *cars) {
 
 static void try_server(Tesla *g) {
     g->probing = true;
-    tm_probe(g->host, g->port, g->user, g->pass, probe_cb, g);
+    tm_probe(g->host, g->port, g->user, g->pass, probe_cb, (void *)(uintptr_t)++g->probe);
 }
 
 static void pass_cb(void *ud, const char *text) {
@@ -115,8 +119,8 @@ static bool parse_addr(const char *in, char *host, size_t hn, int *port) {
     snprintf(t, sizeof t, "%s", in);
     str_trim(t);
     char *p = t;
-    if (!strncmp(p, "mqtt://", 7)) p += 7;
-    else if (!strncmp(p, "http://", 7)) p += 7;
+    char *sch = strstr(p, "://");
+    if (sch) p = sch + 3;
     char *sl = strchr(p, '/');
     if (sl) *sl = 0;
     *port = 1883;
@@ -238,8 +242,7 @@ static void tesla_draw(Screen *s) {
 static void tesla_update(Screen *s, float dt) {
     Tesla *g = s->st;
     if (g->mode == M_CAR) view_update(&g->view, dt);
-    /* the view shows live data and "since" times; the list shows a spinner */
-    if (g->mode == M_CAR || g->searching || g->probing) app_request_redraw();
+    if (g->mode == M_LIST && (g->searching || g->probing)) app_request_redraw(); /* a spinner; the car asks when there is news (mqtt.c) */
 }
 
 static bool tesla_input(Screen *s, const InputEvent *ev) {
@@ -257,6 +260,7 @@ static bool tesla_input(Screen *s, const InputEvent *ev) {
     case A_OK: if (!g->searching || g->sel == g->n) pick(g); return true;
     case A_MENU: search(g); return true;
     case A_BACK: case A_LEFT:
+        probe_drop(g);
         if (*cfg_get("tesla_host", "")) open_view(g); /* back to the car with the server we already have */
         else app_pop();
         return true;
@@ -264,7 +268,10 @@ static bool tesla_input(Screen *s, const InputEvent *ev) {
     }
 }
 
-static void tesla_destroy(Screen *s) { free(s); }
+static void tesla_destroy(Screen *s) {
+    probe_drop(s->st);
+    free(s);
+}
 
 Screen *tesla_screen(void) {
     Screen *s = xcalloc(1, sizeof *s);
@@ -316,6 +323,8 @@ static void tesla_forget(void) {
         memset(G->user, 0, sizeof G->user);
         memset(G->pass, 0, sizeof G->pass);
         G->mode = M_LIST;
+        G->sel = 0;
+        probe_drop(G);
     }
 }
 

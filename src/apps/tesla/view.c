@@ -562,7 +562,7 @@ static void tile_charging(float x, float y, float w, const TmCar *c) {
         }
         ly = row(ix, ly, iw, T("Voltage"), tm_num_unit(b1, sizeof b1, tm_get(c, "charger_voltage"), 0, "V"), C_TEXT);
     }
-    if (tm_feat(TF_CURRENT) && tm_has(tm_get(c, "charge_current_request")) && ly < y + TILE_H - 70) {
+    if (tm_feat(TF_CURRENT) && tm_has(tm_get(c, "charge_current_request")) && ly <= y + TILE_H - 62) {
         const char *rq = tm_get(c, "charge_current_request"), *rqm = tm_get(c, "charge_current_request_max");
         char m[24];
         if (tm_has(rqm)) snprintf(b2, sizeof b2, "%s / %s A", tm_num(b1, sizeof b1, rq, 0), tm_num(m, sizeof m, rqm, 0));
