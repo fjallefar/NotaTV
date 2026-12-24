@@ -119,7 +119,7 @@ Sign in with a code or QR code at `twitch.tv/activate`. Following, Popular, Cate
 
 ### DRTV
 
-DR's live channels (DR1, DR2, DR Ramasjang, DRTV Ekstra, TVA Live) with now and next, the front page, categories, A-Z, kids and search. Series with seasons, resume, skip the end credits and next episode. Free and without DRM. Signing in with a DR account adds DR's own *Continue watching* and *My list*. Programmes marked *Denmark only* need a Danish internet connection.
+DR's live channels (DR1, DR2, DR Ramasjang, DRTV Ekstra, TVA Live) with now and next, the front page, categories, A-Z, kids and search. Series with seasons, resume, skip the end credits and next episode. Without DRM. Live TV, the lists and search work without an account. DR only plays programmes for a DR account (free, created on dr.dk): choose *Sign in* in the menu. Some older programmes still play without one. The account also adds DR's own *Continue watching* and *My list*. Programmes marked *Denmark only* need a Danish internet connection.
 
 ### TV 2 Play
 

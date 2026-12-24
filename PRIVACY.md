@@ -21,7 +21,7 @@ The box only contacts outside services when you use a feature, with one exceptio
 | plex.tv and your Plex, Jellyfin and Emby servers | Peezy (sign-in, your libraries, playback progress; the logins are kept in the app's own folder, readable only by the system, and deleted when you sign out or uninstall) |
 | YouTube (via yt-dlp) | YouTube, YouTube cast |
 | api.twitch.tv, id.twitch.tv, irc.chat.twitch.tv | Twitch (login, lists, anonymous chat) |
-| production.dr-massive.com, login.dr.dk + DR's image and video servers | DRTV (login only if you sign in) |
+| api.drtv-platform.dr.dk, production.dr-massive.com, login.dr.dk + DR's image and video servers | DRTV (login only if you sign in) |
 | auth.tv2.dk, play.tv2api.dk, pages-graph.discovery.tv2api.dk + TV 2's video and license servers | TV 2 Play (login, pages, playback, Widevine license) |
 | archive.raspberrypi.com, deb.debian.org, snapshot.debian.org | TV 2 Play: the Widevine module and NSPR, once, the first time you play |
 | Your Seerr server, TMDB images | Seerr |

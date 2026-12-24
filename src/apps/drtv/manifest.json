@@ -1,9 +1,9 @@
 {
   "id": "drtv",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "api": 2,
   "name": "DRTV",
-  "desc": "DR's live channels and programmes - free, no account needed",
+  "desc": "DR's live channels, and programmes with a free DR account",
   "icon": "tv",
   "c1": [214, 22, 52],
   "c2": [118, 10, 28],
@@ -11,11 +11,12 @@
   "order": 36,
   "default": false,
   "changes": {
-    "summary": "Signing out, going back and Play work better",
+    "summary": "DRTV moves to DR's new system: new programmes play again",
     "points": [
-      "Signing out during a slow request no longer freezes DRTV",
-      "Back to the front page returns to the same row and programme when signed in",
-      "Play on a series starts the episode you watched last, or the next one if you finished it"
+      "New episodes play again when you sign in with a free DR account",
+      "Live TV, the guide, lists and search still work without an account",
+      "DR now asks for an account to play programmes; some older ones still play without",
+      "Films and single programmes are shown in the lists"
     ]
   }
 }

@@ -1,8 +1,10 @@
 /* NotaTV app package "drtv" - DRTV: DR's live channels, the front page, categories, A-Z, kids and search.
  * Played with mpv: DR sends plain HLS (the "encrypted" streams are HLS AES-128, which ffmpeg opens itself), so no
- * DRM module is needed. Works without an account (DR's anonymous token). Signing in with a DR account (e-mail and
- * password at login.dr.dk, the same login as dr.dk) adds DR's own "Continue watching" and "My list".
- * API: production.dr-massive.com, the API DR's web player uses. Built as app.so (see src/apps/README.md). */
+ * DRM module is needed. API: api.drtv-platform.dr.dk, the API DR's web player uses since December 2026. Live TV, the
+ * lists and search need no account; DR only plays programmes for a (free) DR account: e-mail and password at
+ * login.dr.dk, the same login as dr.dk. It also gives DR's own "Continue watching" and "My list".
+ * Without an account a programme is still looked up in DR's previous API (production.dr-massive.com), which plays what
+ * is left there with an anonymous token; it no longer gets new programmes. Built as app.so (see src/apps/README.md). */
 #include "tv.h"
 #include "vendor/cJSON.h"
 #include "json_util.h"
@@ -21,7 +23,10 @@
 #ifndef DR_CLIENT_ID
 #define DR_CLIENT_ID "" /* see app.mk */
 #endif
-#define DR_API "https://production.dr-massive.com/api"
+#define DR_API "https://api.drtv-platform.dr.dk/api"
+#define DR_OLD_API "https://production.dr-massive.com/api"
+#define DR_Q "&lang=da&device=web_browser"
+#define DR_PAGE_Q "&item_detail_expand=all&list_page_size=24&max_list_prefetch=3" DR_Q
 #define DR_LOGIN "https://login.dr.dk"
 #define DR_CALLBACK "https://www.dr.dk/drtv/callback"
 #define DR_UA "Mozilla/5.0 (X11; Linux aarch64) NotaTV/" TV_VERSION
@@ -60,10 +65,21 @@ static time_t iso_time(const char *s) {
     tm.tm_mon--;
     return timegm(&tm);
 }
-static bool id_ok(const char *s) { /* item ids go into URLs: digits only */
+static bool id_old(const char *s) { /* an id from DR's previous API: digits only */
     if (!s || !*s || strlen(s) > 20) return false;
     for (; *s; s++) if (*s < '0' || *s > '9') return false;
     return true;
+}
+static bool id_ok(const char *s) { /* item ids go into URLs: a GUID, or digits (previous API) */
+    if (id_old(s)) return true;
+    if (!s || strlen(s) != 36) return false;
+    for (; *s; s++) if (!isxdigit((unsigned char)*s) && *s != '-') return false;
+    return true;
+}
+/* the previous API's id of the same programme: most paths still end with it (".../matador_1234"); NULL if not */
+static const char *path_old_id(const char *path) {
+    const char *u = path ? strrchr(path, '_') : NULL;
+    return u && id_old(u + 1) ? u + 1 : NULL;
 }
 /* DR's images have Width=..&Height=.. in the address: ask for the size it is drawn in (big images cost the Pi) */
 static char *param_set(char *s, const char *key, int v) {
@@ -79,7 +95,13 @@ static char *img_sized(const char *u, int w, int h) {
     if (!u || !*u) return NULL;
     char *o = str_dup(u);
     o = param_set(o, "Width=", w);
-    return param_set(o, "Height=", h);
+    o = param_set(o, "Height=", h);
+    if (strstr(o, "/ResizeImage/") && !strstr(o, "Format=")) { /* PNG unless asked: 15 times bigger */
+        char *n = str_printf("%s&Format=%%27jpg%%27", o);
+        free(o);
+        o = n;
+    }
+    return o;
 }
 static char *app_file(const char *name) { return str_printf("%s/apps/drtv/%s", data_dir(), name); }
 static void ensure_dir(void) {
@@ -155,15 +177,15 @@ static void rand_bytes(uint8_t *b, size_t n) {
 }
 
 /* ---------- tokens ----------
- * DR's API wants two tokens: "UserAccount" (playback) and "UserProfile" (search, live, lists). Without an account
- * they come from anonymous-sso; with an account from the login (refresh token in <data>/apps/drtv/login). They
- * last about 12 hours and live in memory only. fetch_mu serialises the network work in worker threads; tok_mu only
- * protects the tok_* strings and tok_exp, and is never held across network or file I/O. */
+ * DR's API wants two tokens: "UserAccount" (playback) and "UserProfile" (lists), made from the DR login (refresh token
+ * in <data>/apps/drtv/login). They last about 12 hours and live in memory only. Without a login there are none; the
+ * previous API then gives an anonymous one (tok_anon). fetch_mu serialises the network work in worker threads; tok_mu
+ * only protects the tok_* strings and times, and is never held across network or file I/O. */
 static SDL_Mutex *tok_mu;
 static SDL_Mutex *fetch_mu; /* worker threads only: the UI thread must never wait for a token fetch */
 static SDL_Mutex *login_mu; /* the login file and login_lost against sign-out on the UI thread */
-static char tok_account[4096], tok_profile[4096];
-static time_t tok_exp;
+static char tok_account[4096], tok_profile[4096], tok_anon[4096];
+static time_t tok_exp, tok_anon_exp;
 static SDL_AtomicInt login_lost; /* a worker found the saved login rejected by DR */
 static SDL_AtomicInt signout_a;  /* increased on sign-out: a login that finishes afterwards is not saved */
 static char dev_id[40];
@@ -190,11 +212,11 @@ static bool tokens_parse(cJSON *arr, int sg) {
     time_t exp = 0;
     cJSON *t;
     cJSON_ArrayForEach(t, arr) {
-        const char *ty = jv(t, "type"), *val = jv(t, "value");
+        const char *ty = jv(t, "TokenType"), *val = jv(t, "Token");
         if (!ty || !val) continue;
         if (!strcmp(ty, "UserAccount")) snprintf(acc, sizeof acc, "%s", val);
         else if (!strcmp(ty, "UserProfile")) snprintf(prof, sizeof prof, "%s", val);
-        time_t e = iso_time(jv(t, "expirationDate"));
+        time_t e = iso_time(jv(t, "Expires"));
         if (e && (!exp || e < exp)) exp = e;
     }
     if (!acc[0]) return false;
@@ -210,7 +232,15 @@ static bool tokens_parse(cJSON *arr, int sg) {
     return true;
 }
 
-static bool tokens_anonymous(int sg) {
+/* previous API, no account. Worker threads only (makes network calls). */
+static bool anon_token(char *out, size_t n) {
+    int sg = SDL_GetAtomicInt(&signout_a);
+    SDL_LockMutex(fetch_mu);
+    SDL_LockMutex(tok_mu);
+    out[0] = 0;
+    if (tok_anon[0] && time(NULL) <= tok_anon_exp - 600) snprintf(out, n, "%s", tok_anon);
+    SDL_UnlockMutex(tok_mu);
+    if (out[0]) { SDL_UnlockMutex(fetch_mu); return true; }
     char dev[40];
     login_lock();
     snprintf(dev, sizeof dev, "%s", dev_id);
@@ -219,17 +249,29 @@ static bool tokens_anonymous(int sg) {
     static const char *const h[] = {"Content-Type: application/json", "Accept: application/json", NULL};
     HttpBuf b;
     memset(&b, 0, sizeof b);
-    bool ok = false;
-    if (http_request("POST", DR_API "/authorization/anonymous-sso?device=web_browser&ff=idp,ldp,rpt&lang=da&supportFallbackToken=true",
+    if (http_request("POST", DR_OLD_API "/authorization/anonymous-sso?device=web_browser&ff=idp,ldp,rpt&lang=da&supportFallbackToken=true",
                      h, body, &b, 15) && b.status == 200 && b.data) {
-        cJSON *j = cJSON_Parse(b.data);
-        ok = tokens_parse(j, sg);
+        cJSON *j = cJSON_Parse(b.data), *t;
+        cJSON_ArrayForEach(t, j) {
+            const char *ty = jv(t, "type"), *val = jv(t, "value");
+            if (!ty || !val || strcmp(ty, "UserAccount")) continue;
+            time_t e = iso_time(jv(t, "expirationDate"));
+            SDL_LockMutex(tok_mu);
+            if (SDL_GetAtomicInt(&signout_a) == sg) { /* a sign-out makes a new device */
+                snprintf(tok_anon, sizeof tok_anon, "%s", val);
+                tok_anon_exp = e ? e : time(NULL) + 3600;
+                snprintf(out, n, "%s", val);
+            }
+            SDL_UnlockMutex(tok_mu);
+            break;
+        }
         cJSON_Delete(j);
     }
-    if (!ok) tlog("drtv: anonymous token failed (%ld)", b.status);
+    if (!out[0]) tlog("drtv: anonymous token failed (%ld)", b.status);
     http_free(&b);
     free(body);
-    return ok;
+    SDL_UnlockMutex(fetch_mu);
+    return out[0] != 0;
 }
 
 /* DR's login tokens (OIDC) -> the API's tokens */
@@ -331,7 +373,7 @@ static int tokens_login_refresh(int sg) {
     return r;
 }
 
-/* kind 1 = UserAccount, 2 = UserProfile. Worker threads only (may make network calls). */
+/* kind 1 = UserAccount, 2 = UserProfile; false without a login. Worker threads only (may make network calls). */
 static bool tokens_get(int kind, char *out, size_t n) {
     SDL_LockMutex(tok_mu);
     if (tok_account[0] && time(NULL) <= tok_exp - 600) {
@@ -361,14 +403,7 @@ static bool tokens_get(int kind, char *out, size_t n) {
         free(saved);
         int r = tokens_login_refresh(sg);
         if (SDL_GetAtomicInt(&signout_a) != sg) { SDL_UnlockMutex(fetch_mu); return false; }
-        if (r < 0) {
-            login_lost_set(sg);
-            if (SDL_GetAtomicInt(&signout_a) != sg) { SDL_UnlockMutex(fetch_mu); return false; }
-            tokens_anonymous(sg);
-        }
-        /* r == 0: no connection - do not quietly continue without the account */
-    } else {
-        tokens_anonymous(sg);
+        if (r < 0) login_lost_set(sg);
     }
     if (SDL_GetAtomicInt(&signout_a) != sg) { SDL_UnlockMutex(fetch_mu); return false; }
     SDL_LockMutex(tok_mu);
@@ -385,8 +420,8 @@ static bool tokens_get(int kind, char *out, size_t n) {
 }
 static void tokens_clear(void) {
     SDL_LockMutex(tok_mu);
-    tok_account[0] = tok_profile[0] = 0;
-    tok_exp = 0;
+    tok_account[0] = tok_profile[0] = tok_anon[0] = 0;
+    tok_exp = tok_anon_exp = 0;
     SDL_UnlockMutex(tok_mu);
 }
 /* only clear the token that was turned down: another worker may have fetched a newer one */
@@ -421,7 +456,7 @@ static void dreq_work(void *arg) {
         char tok[4200] = "", hdr[4300];
         const char *h[3] = {"Accept: application/json", NULL, NULL};
         if (r->auth && tokens_get(r->auth, tok, sizeof tok)) {
-            snprintf(hdr, sizeof hdr, "X-Authorization: Bearer %s", tok);
+            snprintf(hdr, sizeof hdr, "Authorization: Bearer %s", tok);
             h[1] = hdr;
         }
         HttpBuf b;
@@ -498,7 +533,7 @@ static void ditem_copy(DItem *d, const DItem *s) {
     d->img = str_dup(s->img); d->desc = str_dup(s->desc); d->next = str_dup(s->next);
 }
 
-/* local resume positions: <data>/apps/drtv/progress.json {id: {pos, dur, t, title, sub, img}} (main thread) */
+/* local resume positions: <data>/apps/drtv/progress.json {id: {pos, dur, t, title, sub, img, path}} (main thread) */
 static cJSON *prog;
 static void prog_load(void) {
     if (prog) return;
@@ -556,12 +591,22 @@ static void prog_set(const DItem *t, double pos, double dur) {
     if (t->title) cJSON_AddStringToObject(e, "title", t->title);
     if (t->sub) cJSON_AddStringToObject(e, "sub", t->sub);
     if (t->img) cJSON_AddStringToObject(e, "img", t->img);
+    if (t->path) cJSON_AddStringToObject(e, "path", t->path);
     /* keep it small: the 40 newest */
     while (cJSON_GetArraySize(prog) > 40) {
         cJSON *old = NULL, *x;
         cJSON_ArrayForEach(x, prog) if (!old || json_num(x, "t") < json_num(old, "t")) old = x;
         cJSON_DeleteItemFromObject(prog, old->string);
     }
+}
+
+/* a position saved under the previous API's id moves to the new id */
+static void prog_adopt(const char *old, const char *id, const char *path) {
+    if (!id_old(old) || !id || id_old(id) || !prog_entry(old)) return;
+    cJSON *e = cJSON_DetachItemFromObject(prog, old);
+    if (prog_entry(id)) { cJSON_Delete(e); return; }
+    if (path && !jv(e, "path")) cJSON_AddStringToObject(e, "path", path);
+    cJSON_AddItemToObject(prog, id, e);
 }
 
 /* the saved positions, newest first (main thread; the array is malloc'ed, the items belong to prog) */
@@ -581,7 +626,7 @@ static bool item_parse(cJSON *o, DItem *t, bool big) {
     const char *ty = jv(o, "type");
     if (!ty) return false;
     if (!strcmp(ty, "episode")) t->kind = K_EPISODE;
-    else if (!strcmp(ty, "movie")) t->kind = K_MOVIE;
+    else if (!strcmp(ty, "movie") || !strcmp(ty, "program")) t->kind = K_MOVIE; /* "program": films and single programmes */
     else if (!strcmp(ty, "season")) t->kind = K_SEASON;
     else if (!strcmp(ty, "show")) t->kind = K_SHOW;
     else if (!strcmp(ty, "channel")) t->kind = K_CHANNEL;
@@ -617,7 +662,10 @@ static bool item_parse(cJSON *o, DItem *t, bool big) {
         snprintf(sub, sizeof sub, "%s", T("Live"));
     }
     t->sub = sub[0] ? str_dup(sub) : NULL;
-    if (t->kind == K_EPISODE || t->kind == K_MOVIE) t->prog = prog_frac(t->id);
+    if (t->kind == K_EPISODE || t->kind == K_MOVIE) {
+        prog_adopt(path_old_id(t->path), t->id, t->path);
+        t->prog = prog_frac(t->id);
+    }
     if ((t->kind == K_EPISODE || t->kind == K_MOVIE) && !id_ok(t->id)) { ditem_free(t); return false; }
     if (!t->path && t->kind != K_CHANNEL && t->kind != K_EPISODE && t->kind != K_MOVIE) { ditem_free(t); return false; }
     return true;
@@ -781,12 +829,12 @@ static void row_set_next(Row *r, cJSON *list) {
     free(r->next);
     r->next = NULL;
     const char *u = jv(cJSON_GetObjectItem(list, "paging"), "next");
-    if (u && !strncmp(u, "/lists/", 7) && strlen(u) < 600) {
+    if (u && !strncmp(u, "/lists/", 7) && strlen(u) < 600 && r->n) {
         const char *p = u;
         while (isalnum((unsigned char)*p) || (*p && strchr("/?&=%._-:,~+", *p))) p++;
         if (!*p) r->next = str_dup(u);
     }
-    if (!r->next && !r->n) { /* no address: the list's first items by its id */
+    if (!r->next && !r->n) { /* nothing yet (paging.next is then page 2): the list's first items by its id */
         char *id = jid(list, "id");
         cJSON *sz = cJSON_GetObjectItem(list, "size");
         if (id_ok(id) && !(cJSON_IsNumber(sz) && sz->valuedouble == 0)) r->next = str_printf("/lists/%s?page_size=24", id);
@@ -796,7 +844,18 @@ static void row_set_next(Row *r, cJSON *list) {
 
 /* a ListEntry from a page: its items now, or the list id to fetch them later */
 static void page_entries(Dr *v, cJSON *page) {
-    cJSON *e;
+    cJSON *e, *own = cJSON_GetObjectItem(page, "list"); /* a page that is one list (/liste/...) */
+    if (cJSON_IsObject(own)) {
+        Row *r = row_add(v, jv(own, "title"));
+        if (r) {
+            char *lid = jid(own, "id");
+            row_set_id(r, lid);
+            free(lid);
+            row_items(r, cJSON_GetObjectItem(own, "items"));
+            row_set_next(r, own);
+            if (row_empty(r)) row_remove(v, v->nrows - 1);
+        }
+    }
     cJSON_ArrayForEach(e, cJSON_GetObjectItem(page, "entries")) {
         const char *ty = jv(e, "type");
         if (!ty || strcmp(ty, "ListEntry")) continue; /* Image/Text/Custom entries are web layout */
@@ -805,7 +864,8 @@ static void page_entries(Dr *v, cJSON *page) {
         const char *title = jv(e, "title");
         if (!title || !*title) title = jv(l, "title");
         if (title && !strncmp(title, "Top text links", 14)) continue; /* web shortcuts */
-        bool hero = title && strstr(title, "Hero");
+        const char *tpl = jv(e, "template");
+        bool hero = (tpl && !strncmp(tpl, "DRH", 3)) || (title && strstr(title, "Hero"));
         Row *r = row_add(v, hero ? T("Recommended") : title);
         if (!r) break;
         r->big = hero;
@@ -880,6 +940,7 @@ static void continue_row(Dr *v) { /* local resume positions, newest first */
                 DItem *t = row_push(r);
                 t->kind = K_EPISODE;
                 t->id = str_dup(e[i]->string);
+                t->path = json_dup(e[i], "path");
                 t->title = json_dup(e[i], "title");
                 t->sub = json_dup(e[i], "sub");
                 t->img = json_dup(e[i], "img");
@@ -945,26 +1006,30 @@ static void account_rows(Dr *v, bool cont, bool mylist) {
         AccCtx *c = xcalloc(1, sizeof *c);
         c->v = v;
         c->mylist = true;
-        dr_get_ex(str_dup(DR_API "/account/profile/bookmarks/list?page_size=48&lang=da"), 2, account_done, c, true);
+        dr_get_ex(str_dup(DR_API "/account/profile/bookmarks/list?page_size=48" DR_Q), 2, account_done, c, true);
     }
     if (cont) {
         AccCtx *c = xcalloc(1, sizeof *c);
         c->v = v;
-        dr_get_ex(str_dup(DR_API "/account/profile/continue-watching/list?page_size=24&lang=da"), 2, account_done, c, true);
+        dr_get_ex(str_dup(DR_API "/account/profile/continue-watching/list?page_size=24" DR_Q), 2, account_done, c, true);
     }
 }
 
 static void load_page(Dr *v, const char *path) {
     char *p = url_encode(path);
     const char *seg = v->view == V_HOME ? "&segments=drtv,optedin" : "";
-    dr_get(str_printf(DR_API "/page?path=%s&item_detail_expand=all&list_page_size=24&max_list_prefetch=3%s", p, seg), 0,
+    dr_get(str_printf(DR_API "/page?path=%s" DR_PAGE_Q "%s", p, seg), 0,
            page_done, v);
     free(p);
 }
 
 /* live: the five channels with what is on now and next */
-static const struct { const char *id, *name; } CHANNELS[] = {
-    {"20875", "DR1"}, {"20876", "DR2"}, {"20892", "DR Ramasjang"}, {"192100", "DRTV Ekstra"}, {"192099", "TVA Live"},
+static const struct { const char *id, *slug, *name; } CHANNELS[] = { /* slug: the channel's page, /kanal/<slug> */
+    {"4b2f55f1-0a85-469a-b751-81617f455938", "dr1_20875", "DR1"},
+    {"1d3b66b5-c688-4127-99d7-ab648bff6c85", "dr2_20876", "DR2"},
+    {"6bb0aa9b-4063-4bfd-88e8-643d3eba3617", "dr-ramasjang_20892", "DR Ramasjang"},
+    {"fd1b3298-3c45-4ba8-adc9-7b18479fc112", "drtv-ekstra_192100", "DRTV Ekstra"},
+    {"ca6083dc-5c28-442a-b539-f5c0b3564a98", "drtv_192099", "TVA Live"},
 };
 #define N_CHANNELS ((int)(sizeof CHANNELS / sizeof CHANNELS[0]))
 
@@ -1028,7 +1093,7 @@ static void load_live(Dr *v) {
     gmtime_r(&from, &g);
     char date[16];
     strftime(date, sizeof date, "%Y-%m-%d", &g);
-    char ch[200] = "";
+    char ch[400] = "";
     for (int c = 0; c < N_CHANNELS; c++) { size_t l = strlen(ch); snprintf(ch + l, sizeof ch - l, "&channels=%s", CHANNELS[c].id); }
     dr_get(str_printf(DR_API "/schedules?date=%s&hour=%d&duration=7%s", date, g.tm_hour, ch), 0, live_done, v);
 }
@@ -1065,7 +1130,8 @@ static void detail_done(void *ud, cJSON *json, long status) {
         return;
     }
     cJSON *e = cJSON_GetArrayItem(cJSON_GetObjectItem(json, "entries"), 0);
-    cJSON *it = cJSON_GetObjectItem(e, "item");
+    cJSON *it = cJSON_GetObjectItem(json, "item");
+    if (!cJSON_IsObject(it)) it = cJSON_GetObjectItem(e, "item");
     const char *ty = jv(it, "type");
     if (!it || !ty) { snprintf(v->msg, sizeof v->msg, "%s", T("Nothing here right now")); return; }
     cJSON *show = cJSON_GetObjectItem(it, "show");
@@ -1131,7 +1197,7 @@ static void detail_done(void *ud, cJSON *json, long status) {
                 if (!s->n) row_remove(v, v->nrows - 1);
             }
         }
-    } else if (!strcmp(ty, "movie") || !strcmp(ty, "episode")) {
+    } else if (!strcmp(ty, "movie") || !strcmp(ty, "program") || !strcmp(ty, "episode")) {
         DItem t;
         if (item_parse(it, &t, false)) { v->d_play = t; v->d_has_play = true; }
     }
@@ -1176,13 +1242,13 @@ static void load_view(Dr *v) {
     case V_BROWSE: load_page(v, v->path); break;
     case V_DETAIL: {
         char *p = url_encode(v->path);
-        dr_get(str_printf(DR_API "/page?path=%s&item_detail_expand=all&list_page_size=24&max_list_prefetch=3", p), 0, detail_done, v);
+        dr_get(str_printf(DR_API "/page?path=%s" DR_PAGE_Q, p), 0, detail_done, v);
         free(p);
         break;
     }
     case V_SEARCH: {
         char *q = url_encode(v->path);
-        dr_get(str_printf(DR_API "/search?term=%s&group=true&list_page_size=24&item_detail_expand=all", q), 2, search_done_http, v);
+        dr_get(str_printf(DR_API "/v2/search?term=%s&group=true&max_results=24&segments=drtv,optedin" DR_Q, q), 0, search_done_http, v);
         free(q);
         break;
     }
@@ -1222,8 +1288,9 @@ static bool go_back(Dr *v) {
 #define MAX_SUBS 3
 typedef struct {
     Blk b;
-    char id[24];
-    bool registered;
+    char id[40], *path;
+    bool registered, need_login;
+    char *new_id, *new_path; /* the id saved on this box was from the previous API: this is the programme now */
     char *url;
     PlaySkip skip;
     long status;
@@ -1449,49 +1516,133 @@ static void sub_done(void *arg) {
     free(s);
 }
 
-static void vod_run(Blk *bb) {
-    VodJob *j = (VodJob *)bb;
-    char tok[4200], hdr[4300];
-    if (!tokens_get(1, tok, sizeof tok)) return;
-    snprintf(hdr, sizeof hdr, "X-Authorization: Bearer %s", tok);
-    const char *h[] = {"Accept: application/json", hdr, NULL};
-    for (int attempt = 0; attempt < 2 && !j->url; attempt++) {
-        char *url = str_printf(DR_API "/account/items/%s/videos?delivery=stream&device=web_browser&ff=idp,ldp,rpt&lang=da&resolution=HD-1080%s",
-                               j->id, attempt ? "" : j->registered ? "&sub=Registered" : "&sub=Anonymous");
+static void vod_pick(VodJob *j, cJSON *arr) {
+    cJSON *s, *pick = NULL;
+    cJSON_ArrayForEach(s, arr) {
+        const char *as = jv(s, "accessService"), *fmt = jv(s, "format");
+        if (!jv(s, "url") || (fmt && !strstr(fmt, "hls"))) continue;
+        if (as && !strcmp(as, "StandardVideo")) { pick = s; break; }
+        if (!pick) pick = s;
+    }
+    if (!pick) return;
+    j->url = json_dup(pick, "url");
+    cJSON *tc;
+    cJSON_ArrayForEach(tc, cJSON_GetObjectItem(pick, "timeCodes")) {
+        const char *ty = jv(tc, "timeCodeType");
+        double a = json_num(tc, "startTime"), e = json_num(tc, "endTime");
+        if (!ty || e <= a || j->skip.n >= 6) continue;
+        bool cred = !strcmp(ty, "EndCredit") || !strcmp(ty, "EndCredits");
+        if (!cred && strcmp(ty, "Intro") && strcmp(ty, "Recap") && strcmp(ty, "Summary")) continue;
+        j->skip.m[j->skip.n++] = (PlayMarker){a, e, cred};
+    }
+}
+static cJSON *http_json(const char *url) {
+    char *t = http_text(url);
+    cJSON *j = t ? cJSON_Parse(t) : NULL;
+    free(t);
+    return j;
+}
+/* the country DR sees us in: its playback call wants it */
+static void geo_get(char *out, size_t n) {
+    static const char *const h[] = {"Accept: application/json", NULL};
+    HttpBuf b;
+    memset(&b, 0, sizeof b);
+    snprintf(out, n, "dk"); /* as DR's web player when it does not know */
+    if (http_request("POST", DR_API "/geolocation", h, "", &b, 10) && b.status == 200 && b.data) {
+        cJSON *j = cJSON_Parse(b.data);
+        const char *g = jv(j, "geoLocation");
+        bool ok = g && *g && strlen(g) < n;
+        for (const char *p = g; ok && *p; p++) if (!isalnum((unsigned char)*p) && *p != '-') ok = false;
+        if (ok) snprintf(out, n, "%s", g);
+        cJSON_Delete(j);
+    }
+    http_free(&b);
+}
+/* an id saved from the previous API -> the programme's id now, through its path (the same in both) */
+static void vod_new_id(VodJob *j) {
+    char *url = str_printf(DR_OLD_API "/items/%s?lang=da", j->id);
+    cJSON *o = http_json(url);
+    free(url);
+    char *path = json_dup(o, "path");
+    cJSON_Delete(o);
+    if (!path) return;
+    char *p = url_encode(path);
+    url = str_printf(DR_API "/page?path=%s" DR_Q, p);
+    free(p);
+    cJSON *page = http_json(url);
+    free(url);
+    char *id = jid(cJSON_GetObjectItem(page, "item"), "id");
+    cJSON_Delete(page);
+    if (id && id_ok(id)) { j->new_id = id; j->new_path = path; return; }
+    free(id);
+    free(path);
+}
+/* with a DR account */
+static void vod_account(VodJob *j) {
+    if (id_old(j->id)) vod_new_id(j);
+    const char *id = j->new_id ? j->new_id : j->id;
+    if (id_old(id)) return;
+    char geo[24];
+    geo_get(geo, sizeof geo);
+    char *url = str_printf(DR_API "/account/items/%s/videos?delivery=stream&resolution=HD-1080&sub=Registered&ff=idp,ldp,rpt&geoLocation=%s" DR_Q, id, geo);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        char tok[4200], hdr[4300];
+        if (!tokens_get(1, tok, sizeof tok)) {
+            char *saved = login_read(); /* still there: only no connection */
+            j->need_login = !saved || SDL_GetAtomicInt(&login_lost);
+            free(saved);
+            break;
+        }
+        snprintf(hdr, sizeof hdr, "Authorization: Bearer %s", tok);
+        const char *h[] = {"Accept: application/json", hdr, NULL};
         HttpBuf b;
         memset(&b, 0, sizeof b);
+        j->status = 0;
         if (http_request("GET", url, h, NULL, &b, 20)) {
             j->status = b.status;
             cJSON *arr = b.status == 200 && b.data ? cJSON_Parse(b.data) : NULL;
-            cJSON *s, *pick = NULL;
-            cJSON_ArrayForEach(s, arr) {
-                const char *as = jv(s, "accessService"), *fmt = jv(s, "format");
-                if (!jv(s, "url") || (fmt && !strstr(fmt, "hls"))) continue;
-                if (as && !strcmp(as, "StandardVideo")) { pick = s; break; }
-                if (!pick) pick = s;
-            }
-            if (pick) {
-                j->url = json_dup(pick, "url");
-                cJSON *tc;
-                cJSON_ArrayForEach(tc, cJSON_GetObjectItem(pick, "timeCodes")) {
-                    const char *ty = jv(tc, "timeCodeType");
-                    double a = json_num(tc, "startTime"), e = json_num(tc, "endTime");
-                    if (!ty || e <= a || j->skip.n >= 6) continue;
-                    bool cred = !strcmp(ty, "EndCredit") || !strcmp(ty, "EndCredits");
-                    if (!cred && strcmp(ty, "Intro") && strcmp(ty, "Recap")) continue;
-                    j->skip.m[j->skip.n++] = (PlayMarker){a, e, cred};
-                }
-            }
+            vod_pick(j, arr);
             cJSON_Delete(arr);
         }
         http_free(&b);
-        free(url);
+        if (j->status != 401) break;
+        tokens_clear_used(1, tok); /* turned down: a new one, once */
     }
+    free(url);
+}
+/* without: what DR's previous API still has. It also lists videos whose files are gone, so the address is tried. */
+static void vod_anonymous(VodJob *j) {
+    const char *old = id_old(j->id) ? j->id : path_old_id(j->path);
+    j->need_login = true;
+    if (!old) return;
+    char tok[4200], hdr[4300];
+    if (!anon_token(tok, sizeof tok)) return;
+    snprintf(hdr, sizeof hdr, "X-Authorization: Bearer %s", tok);
+    const char *h[] = {"Accept: application/json", hdr, NULL};
+    char *url = str_printf(DR_OLD_API "/account/items/%s/videos?delivery=stream&device=web_browser&ff=idp,ldp,rpt&lang=da&resolution=HD-1080&sub=Anonymous", old);
+    HttpBuf b;
+    memset(&b, 0, sizeof b);
+    if (http_request("GET", url, h, NULL, &b, 20) && b.status == 200 && b.data) {
+        cJSON *arr = cJSON_Parse(b.data);
+        vod_pick(j, arr);
+        cJSON_Delete(arr);
+    }
+    http_free(&b);
+    free(url);
+    char *pl = j->url ? http_text(j->url) : NULL;
+    if (pl) j->need_login = false;
+    else { free(j->url); j->url = NULL; memset(&j->skip, 0, sizeof j->skip); }
+    free(pl);
+}
+static void vod_run(Blk *bb) {
+    VodJob *j = (VodJob *)bb;
+    if (j->registered) vod_account(j);
+    else vod_anonymous(j);
     if (j->url) direct_resolve(j);
 }
 static void vod_release(Blk *bb) {
     VodJob *j = (VodJob *)bb;
-    free(j->url); free(j->video); free(j->audio);
+    free(j->url); free(j->video); free(j->audio); free(j->path); free(j->new_id); free(j->new_path);
     for (int i = 0; i < j->nsub; i++) { free(j->sub_pl[i]); free(j->sub_name[i]); free(j->sub_lang[i]); }
     free(j);
 }
@@ -1556,17 +1707,38 @@ static void dr_again(double pos) { /* prog_set has the position */
     drtv_row_refresh();
 }
 
-/* returns true when the video was played to the end */
-static bool play_vod(Dr *v, const DItem *t, bool from_start) {
+static void start_login(Dr *v);
+static void ask_login_cb(void *ud, bool yes) {
+    Dr *v = ud;
+    if (yes && v == live) start_login(v);
+}
+static void ask_login(Dr *v) {
+    if (v && v == live && can_login())
+        confirm_open(T("DR wants you to sign in"), T("DR only plays this programme with a DR account. It is free, and you create it on dr.dk."),
+                     T("Sign in"), T("Cancel"), ask_login_cb, v);
+    else app_toast("%s", T("Open DRTV and sign in with a free DR account to watch this"));
+}
+
+/* returns true when the video was played to the end. t is changed when its id was from DR's previous API */
+static bool play_vod_item(Dr *v, DItem *t, bool from_start) {
     if (!id_ok(t->id)) { app_toast("%s", T("This cannot be played right now")); return false; }
     VodJob *j = calloc(1, sizeof *j);
     j->b.run = vod_run;
     j->b.release = vod_release;
     snprintf(j->id, sizeof j->id, "%s", t->id);
+    j->path = str_dup(t->path);
     j->registered = signed_in();
     if (!blk_wait(&j->b, T("Starting DRTV…"))) return false;
+    if (j->new_id) {
+        prog_adopt(t->id, j->new_id, j->new_path);
+        free(t->id); free(t->path);
+        t->id = str_dup(j->new_id);
+        t->path = str_dup(j->new_path);
+    }
     if (!j->url) {
-        if (j->status == 403 || j->status == 451) app_toast("%s", T("DR only shows this in Denmark"));
+        if (j->need_login) ask_login(v);
+        else if (j->status == 404 || j->status == 200) app_toast("%s", T("This cannot be played right now"));
+        else if (j->status == 403 || j->status == 451) app_toast("%s", T("DR only shows this in Denmark"));
         else if (j->status) app_toast(T("DR responded with error %ld"), j->status);
         else app_toast("%s", T("Cannot reach DR - check the network"));
         blk_release(&j->b);
@@ -1614,6 +1786,14 @@ static bool play_vod(Dr *v, const DItem *t, bool from_start) {
     return !res.cancelled && res.eof && res.dur > 0;
 }
 
+static bool play_vod(Dr *v, const DItem *item, bool from_start) {
+    DItem t;
+    ditem_copy(&t, item);
+    bool ended = play_vod_item(v, &t, from_start);
+    ditem_free(&t);
+    return ended;
+}
+
 static void play_item(Dr *v, const DItem *start, bool from_start) {
     DItem cur;
     ditem_copy(&cur, start);
@@ -1653,25 +1833,17 @@ typedef struct {
 } LiveJob;
 static void live_run(Blk *bb) {
     LiveJob *j = (LiveJob *)bb;
-    char tok[4200], hdr[4300];
-    if (!tokens_get(2, tok, sizeof tok)) return;
-    snprintf(hdr, sizeof hdr, "X-Authorization: Bearer %s", tok);
-    const char *h[] = {"Accept: application/json", hdr, NULL};
     for (int c = 0; c < N_CHANNELS; c++) {
-        char *url = str_printf(DR_API "/channels/%s/liveStreams", CHANNELS[c].id);
-        HttpBuf b;
-        memset(&b, 0, sizeof b);
-        if (http_request("GET", url, h, NULL, &b, 15) && b.status == 200 && b.data) {
-            cJSON *arr = cJSON_Parse(b.data), *s;
-            const char *want[] = {"hlsURL", "hlsURLEu", "hlsAlternativeURL"};
-            for (int w = 0; w < 3 && !j->url[c]; w++)
-                cJSON_ArrayForEach(s, arr) {
-                    const char *ty = jv(s, "type");
-                    if (ty && !strcmp(ty, want[w]) && jv(s, "link")) { j->url[c] = json_dup(s, "link"); break; }
-                }
-            cJSON_Delete(arr);
+        char *url = str_printf(DR_API "/page?path=/kanal/%s" DR_Q, CHANNELS[c].slug), *txt = http_text(url);
+        cJSON *page = txt ? cJSON_Parse(txt) : NULL;
+        cJSON *cf = cJSON_GetObjectItem(cJSON_GetObjectItem(page, "item"), "customFields");
+        static const char *const want[] = {"hlsURL", "hlsURLEu", "hlsAlternativeURL"};
+        for (int w = 0; w < 3 && !j->url[c]; w++) {
+            const char *u = jv(cf, want[w]);
+            if (u && !strncmp(u, "https://", 8)) j->url[c] = str_dup(u);
         }
-        http_free(&b);
+        cJSON_Delete(page);
+        free(txt);
         free(url);
     }
 }
@@ -1931,7 +2103,16 @@ static void login_pw_done(void *ud, const char *pw) {
         cfg_set("drtv_user", j->email);
         SDL_SetAtomicInt(&login_lost, 0);
         app_toast("%s", T("Signed in to DR"));
-        if (v == live) { build_side(v); go(v, V_HOME, "/", "", false); }
+        if (v == live) {
+            build_side(v);
+            if (v->view == V_DETAIL || v->view == V_BROWSE || v->view == V_SEARCH) { /* signing in to watch something: stay there */
+                Focus f;
+                focus_capture(&f, v);
+                load_view(v);
+                v->restore = f;
+                v->restoring = true;
+            } else go(v, V_HOME, "/", "", false);
+        }
     } else {
         app_toast(T("Sign-in failed: %s"), j->err[0] ? j->err : T("unknown error"));
     }
@@ -1976,7 +2157,7 @@ static void drtv_forget(void) {
     dev_id[0] = 0;
     SDL_SetAtomicInt(&login_lost, 0);
     login_unlock();
-    if (live) dev_init(); /* the app is still open: search needs a device for the anonymous token */
+    if (live) dev_init(); /* the app is still open: the anonymous token needs a device */
     wipe_session_traces();
     if (live) { live->nback = 0; build_side(live); }
 }
@@ -2056,7 +2237,7 @@ static void open_item(Dr *v, const DItem *t) {
         return;
     case K_CHANNEL:
         for (int c = 0; c < N_CHANNELS; c++)
-            if (t->id && !strcmp(t->id, CHANNELS[c].id)) { play_live(v, c); return; }
+            if (t->id && (!strcmp(t->id, CHANNELS[c].id) || !strcmp(t->id, CHANNELS[c].slug))) { play_live(v, c); return; }
         app_toast("%s", T("The channel could not be started"));
         return;
     case K_LINK:
@@ -2411,6 +2592,7 @@ static void drtv_row_open(const HomeItem *it, int idx) {
     t.title = e ? json_dup(e, "title") : str_dup(it->title);
     t.sub = e ? json_dup(e, "sub") : NULL;
     t.img = e ? json_dup(e, "img") : NULL;
+    t.path = e ? json_dup(e, "path") : NULL;
     drtv_init();
     play_vod(NULL, &t, false); /* from where you stopped */
     ditem_free(&t);
@@ -2423,7 +2605,7 @@ static const Item dr_items[] = {
      .locked = dr_signed_out},
 };
 const NotaApp nota_app = {
-    NOTA_API, "drtv", "DRTV", N_("DR's live channels and programmes - free, no account needed"), APP_VERSION, 36, 0,
+    NOTA_API, "drtv", "DRTV", N_("DR's live channels, and programmes with a free DR account"), APP_VERSION, 36, 0,
     ICON_TV, {214, 22, 52, 255}, {118, 10, 28, 255}, {255, 255, 255, 255},
     .open = drtv_screen, .init = drtv_init, .forget = drtv_forget,
     .settings = dr_items, .n_settings = sizeof dr_items / sizeof dr_items[0],
