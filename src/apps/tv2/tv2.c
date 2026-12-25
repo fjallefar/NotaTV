@@ -8,6 +8,7 @@
  * data folder. This file is the UI, login, browse, search and playback hand-off.
  */
 #include "tv2.h"
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 #include "json_util.h"
 #include <errno.h>
@@ -710,18 +711,9 @@ static void read_token_file(Tv2 *v) {
 static void write_token_file(Tv2 *v) {
     if (!v->token[0]) return;
     ensure_app_dir();
-    char path[600], tmp[620];
+    char path[600];
     token_path(path, sizeof path);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (!f) return;
-    fchmod(fileno(f), 0600);
-    size_t n = strlen(v->token);
-    bool ok = fwrite(v->token, 1, n, f) == n;
-    if (fclose(f) != 0) ok = false;
-    /* only a complete file replaces the old one (a full disk must not leave an empty token file) */
-    if (ok) ok = rename(tmp, path) == 0;
-    if (!ok) unlink(tmp);
+    file_replace(path, v->token);
 }
 static void clear_token_file(void) {
     char path[600];

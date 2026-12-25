@@ -3,6 +3,8 @@
 # see src/shell/apps.c). Apps use tv.h from src/shell and call into tvshell (it exports its symbols).
 # An app can add compiler flags in <id>/app.mk as CFLAGS_<id>, and extra files for its package (e.g. a helper
 # program) as rules whose targets it adds to APP_EXTRA.
+# What several apps have in common is in common/*.h and in header-only files next to tv.h: built into each app that
+# includes it, so every package still stands alone.
 # The app's version is the "version" in its manifest.json; the code gets it as APP_VERSION (one place to change it).
 PKG_CONFIG ?= pkg-config
 CC ?= cc
@@ -25,7 +27,7 @@ APP_EXTRA :=
 all: $(foreach a,$(APPS),$(OUT)/$(a)/app.so) $(APP_EXTRA)
 
 .SECONDEXPANSION:
-$(OUT)/%/app.so: $$(wildcard %/*.c) $$(wildcard %/*.h) $(SHELL_DIR)/tv.h $(SHELL_DIR)/i18n.h %/manifest.json $$(wildcard %/lang/*.po) $$(wildcard %/app.mk) $$(wildcard %/icon.png)
+$(OUT)/%/app.so: $$(wildcard %/*.c) $$(wildcard %/*.h) $(wildcard $(SHELL_DIR)/*.h common/*.h) %/manifest.json $$(wildcard %/lang/*.po) $$(wildcard %/app.mk) $$(wildcard %/icon.png)
 	mkdir -p $(@D)
 	$(CC) $(CFLAGS) $(CFLAGS_$*) -DAPP_VERSION="\"$$(sed -n 's/^ *"version": *"\([0-9.]*\)".*/\1/p' $*/manifest.json)\"" \
 		-shared -o $@ $(filter %.c,$^) $(LDFLAGS)

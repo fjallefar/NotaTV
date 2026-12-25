@@ -158,7 +158,10 @@ def main():
     for app in sorted(glob.glob(os.path.join(ROOT, 'src/apps/*/manifest.json'))):
         d = os.path.dirname(app)
         bad |= check_app_id(d)
-        ids = c_ids(glob.glob(os.path.join(d, '*.c')), {})
+        src = glob.glob(os.path.join(d, '*.c')) + glob.glob(os.path.join(d, '*.h'))
+        # ... and the texts of the common headers it is built with
+        inc = {m for f in src for m in re.findall(r'#include "\.\./(common/[\w.]+)"', open(f, encoding='utf-8').read())}
+        ids = c_ids(src + [os.path.join(ROOT, 'src/apps', i) for i in sorted(inc)], {})
         ch = json.load(open(app, encoding='utf-8')).get('changes') or {}  # what is new (shown in the App Store)
         for t in [ch.get('summary', '')] + list(ch.get('points', [])):
             if t: ids.setdefault(t, os.path.relpath(app, ROOT))

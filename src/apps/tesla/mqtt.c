@@ -7,11 +7,10 @@
  * there; port 4000 = TeslaMate's web page, to explain when only that answers). Everything stays on the local network. */
 #define _GNU_SOURCE
 #include "tesla.h"
+#include "lan_scan.h"
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
 #include <netdb.h>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -459,75 +458,7 @@ void tm_probe(const char *host, int port, const char *user, const char *pass, Tm
 
 /* ---------- discovery ---------- */
 
-#define MAX_HOSTS 1024
 #define MAX_FOUND 16
-
-typedef struct { uint32_t addr, mask; } Net;
-
-static int local_nets(Net *out, int max) {
-    struct ifaddrs *ifa, *i;
-    int n = 0;
-    if (getifaddrs(&ifa) < 0) return 0;
-    for (i = ifa; i && n < max; i = i->ifa_next) {
-        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !i->ifa_netmask) continue;
-        if ((i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
-        out[n].addr = ((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr;
-        out[n].mask = ((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr;
-        n++;
-    }
-    freeifaddrs(ifa);
-    return n;
-}
-
-/* the addresses on our subnets (at most /22; bigger: only our own /24) where the TCP port is open */
-static int port_scan(const Net *nets, int nn, int port, uint32_t *open, int max_open) {
-    static uint32_t hosts[MAX_HOSTS];
-    int nh = 0, no = 0;
-    for (int i = 0; i < nn; i++) {
-        uint32_t mask = ntohl(nets[i].mask), net = ntohl(nets[i].addr) & mask, size = ~mask + 1;
-        if (size > 1024) {
-            mask = 0xffffff00;
-            net = ntohl(nets[i].addr) & mask;
-            size = 256;
-        }
-        for (uint32_t h = 1; h + 1 < size && nh < MAX_HOSTS; h++) {
-            uint32_t ip = htonl(net + h);
-            if (ip != nets[i].addr) hosts[nh++] = ip;
-        }
-    }
-    for (int base = 0; base < nh; base += 256) {
-        int cnt = nh - base < 256 ? nh - base : 256, np = 0;
-        struct pollfd pf[256];
-        uint32_t ipof[256];
-        for (int k = 0; k < cnt; k++) {
-            int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-            if (s < 0) break;
-            struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(port), .sin_addr.s_addr = hosts[base + k]};
-            int r = connect(s, (struct sockaddr *)&a, sizeof a);
-            if (r < 0 && errno != EINPROGRESS) { close(s); continue; }
-            pf[np] = (struct pollfd){s, POLLOUT, 0};
-            ipof[np++] = hosts[base + k];
-        }
-        double end = now_s() + 0.8;
-        int pending = np;
-        while (pending > 0) {
-            int left = (int)((end - now_s()) * 1000);
-            if (left <= 0 || poll(pf, np, left) <= 0) break;
-            for (int k = 0; k < np; k++) {
-                if (pf[k].fd < 0 || !pf[k].revents) continue;
-                int err = 0;
-                socklen_t el = sizeof err;
-                getsockopt(pf[k].fd, SOL_SOCKET, SO_ERROR, &err, &el);
-                if (!err && (pf[k].revents & POLLOUT) && no < max_open) open[no++] = ipof[k];
-                close(pf[k].fd);
-                pf[k].fd = -1;
-                pending--;
-            }
-        }
-        for (int k = 0; k < np; k++) if (pf[k].fd >= 0) close(pf[k].fd);
-    }
-    return no;
-}
 
 typedef struct {
     TmFound f[MAX_FOUND];
@@ -538,12 +469,11 @@ typedef struct {
 
 static void disc_work(void *arg) {
     Disc *d = arg;
-    if (getenv("TVSHELL_TESLA_NOSCAN")) return; /* headless tests on a dev PC: never touch the real network */
-    Net nets[8];
-    int nn = local_nets(nets, 8);
+    LanNet nets[8];
+    int nn = lan_nets(nets, 8);
     if (!nn) return;
     uint32_t mq[64], web[64];
-    int nmq = port_scan(nets, nn, 1883, mq, 64), nweb = port_scan(nets, nn, 4000, web, 64);
+    int nmq = lan_scan(nets, nn, 1883, false, mq, 64), nweb = lan_scan(nets, nn, 4000, false, web, 64);
     for (int i = 0; i < nmq && d->n < MAX_FOUND; i++) {
         TmFound *f = &d->f[d->n];
         inet_ntop(AF_INET, &mq[i], f->addr, sizeof f->addr);

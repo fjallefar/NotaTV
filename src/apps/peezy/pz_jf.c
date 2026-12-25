@@ -5,6 +5,7 @@
  * "Continue watching" is Resume and Next Up together, newest first (as Plezy does). */
 #define _GNU_SOURCE
 #include "pz.h"
+#include "../common/address.h"
 #include <math.h>
 #include <strings.h>
 #include <time.h>
@@ -55,11 +56,6 @@ static cJSON *call(const PzServer *s, const char *method, const char *path, cons
 }
 static cJSON *get(const PzServer *s, const char *path) { return call(s, "GET", path, NULL, NULL); }
 
-static const char *str(const cJSON *o, const char *k) {
-    const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(o, k));
-    return v && *v ? v : NULL;
-}
-
 /* "2025-03-01T20:15:00.0000000Z" -> epoch seconds */
 static double iso_time(const char *t) {
     if (!t) return 0;
@@ -87,10 +83,10 @@ static PzType type_of(const char *t) {
 static void parse(const PzServer *s, int si, const cJSON *o, PzItem *it) {
     memset(it, 0, sizeof *it);
     it->srv = si;
-    it->type = type_of(str(o, "Type"));
-    it->playlist = str(o, "Type") && !strcmp(str(o, "Type"), "Playlist");
+    it->type = type_of(json_opt(o, "Type"));
+    it->playlist = json_opt(o, "Type") && !strcmp(json_opt(o, "Type"), "Playlist");
     {
-        const char *ty = str(o, "Type"), *ex = str(o, "ExtraType");
+        const char *ty = json_opt(o, "Type"), *ex = json_opt(o, "ExtraType");
         it->trailer = (ty && !strcmp(ty, "Trailer")) || (ex && !strcmp(ex, "Trailer"));
     }
     it->id = json_dup(o, "Id");
@@ -102,12 +98,12 @@ static void parse(const PzServer *s, int si, const cJSON *o, PzItem *it) {
     double cr = json_num(o, "CommunityRating");
     it->score10 = cr > 0 ? (int)lround(cr * 10) : -1;
     it->children = (int)json_num(o, "ChildCount");
-    it->added_at = iso_time(str(o, "DateCreated"));
+    it->added_at = iso_time(json_opt(o, "DateCreated"));
     const cJSON *ud = cJSON_GetObjectItem(o, "UserData");
     it->pos = json_num(ud, "PlaybackPositionTicks") / TICKS;
     it->played = cJSON_IsTrue(cJSON_GetObjectItem(ud, "Played"));
     it->unwatched = (int)json_num(ud, "UnplayedItemCount");
-    it->viewed_at = iso_time(str(ud, "LastPlayedDate"));
+    it->viewed_at = iso_time(json_opt(ud, "LastPlayedDate"));
     if (it->type == PT_EPISODE || it->type == PT_SEASON) {
         it->show = json_dup(o, "SeriesName");
         it->show_id = json_dup(o, "SeriesId");
@@ -120,15 +116,15 @@ static void parse(const PzServer *s, int si, const cJSON *o, PzItem *it) {
     const char *poster_id = it->type == PT_EPISODE && it->show_id ? it->show_id
                           : it->type == PT_SEASON && !own_primary && it->show_id ? it->show_id : it->id;
     it->poster = img(s, poster_id, "Primary", "maxHeight=600");
-    const char *bd = cJSON_GetArraySize(cJSON_GetObjectItem(o, "BackdropImageTags")) > 0 ? it->id : str(o, "ParentBackdropItemId");
+    const char *bd = cJSON_GetArraySize(cJSON_GetObjectItem(o, "BackdropImageTags")) > 0 ? it->id : json_opt(o, "ParentBackdropItemId");
     if (it->type == PT_EPISODE || (it->type == PT_OTHER && own_primary)) it->thumb = img(s, it->id, "Primary", "maxWidth=768");
     else it->thumb = bd ? img(s, bd, "Backdrop", "maxWidth=768") : img(s, it->id, "Primary", "maxWidth=768");
     it->backdrop = bd ? img(s, bd, "Backdrop", "maxWidth=1920") : NULL;
-    const char *lg = cJSON_GetObjectItem(tags, "Logo") ? it->id : str(o, "ParentLogoItemId");
+    const char *lg = cJSON_GetObjectItem(tags, "Logo") ? it->id : json_opt(o, "ParentLogoItemId");
     it->logo = img(s, lg, "Logo", "maxWidth=900");
     const cJSON *pid = cJSON_GetObjectItem(o, "ProviderIds");
     char g[200] = "";
-    const char *tmdb = str(pid, "Tmdb"), *imdb = str(pid, "Imdb");
+    const char *tmdb = json_opt(pid, "Tmdb"), *imdb = json_opt(pid, "Imdb");
     if (tmdb) snprintf(g + strlen(g), sizeof g - strlen(g), "tmdb://%s|", tmdb);
     if (imdb) snprintf(g + strlen(g), sizeof g - strlen(g), "imdb://%s|", imdb);
     if (g[0]) it->guid = str_dup(g);
@@ -138,7 +134,7 @@ static int parse_list(const PzServer *s, int si, const cJSON *arr, PzItem **out,
     int n = n0;
     const cJSON *o;
     cJSON_ArrayForEach(o, arr) {
-        if (!str(o, "Id")) continue;
+        if (!json_opt(o, "Id")) continue;
         *out = xrealloc(*out, sizeof **out * (n + 1));
         parse(s, si, o, &(*out)[n++]);
     }
@@ -228,7 +224,7 @@ static int j_libraries(const PzServer *s, int si, PzLib **out) {
     int n = 0;
     const cJSON *o;
     cJSON_ArrayForEach(o, items_of(j)) {
-        const char *ct = str(o, "CollectionType"), *id = str(o, "Id");
+        const char *ct = json_opt(o, "CollectionType"), *id = json_opt(o, "Id");
         if (!id) continue;
         PzLibKind k = !ct ? PL_OTHER : !strcmp(ct, "movies") ? PL_MOVIES : !strcmp(ct, "tvshows") ? PL_SHOWS : !strcmp(ct, "music") ? PL_MUSIC : PL_OTHER;
         if (k == PL_OTHER) continue;
@@ -238,7 +234,7 @@ static int j_libraries(const PzServer *s, int si, PzLib **out) {
         l->srv = si;
         l->kind = k;
         snprintf(l->id, sizeof l->id, "%s", id);
-        snprintf(l->title, sizeof l->title, "%s", str(o, "Name") ? str(o, "Name") : id);
+        snprintf(l->title, sizeof l->title, "%s", json_opt(o, "Name") ? json_opt(o, "Name") : id);
     }
     cJSON_Delete(j);
     return n;
@@ -283,7 +279,7 @@ static int j_genres(const PzServer *s, int si, const PzLib *lib, PzItem **out) {
     int n = 0;
     const cJSON *o;
     cJSON_ArrayForEach(o, items_of(j)) {
-        const char *t = str(o, "Name"), *id = str(o, "Id");
+        const char *t = json_opt(o, "Name"), *id = json_opt(o, "Id");
         if (!t) continue;
         *out = xrealloc(*out, sizeof **out * (n + 1));
         PzItem *g = &(*out)[n++];
@@ -374,7 +370,7 @@ static bool j_full(const PzServer *s, int si, PzItem *it) {
     char *p = str_printf("/Users/%s/Items/%s", s->user, it->id);
     cJSON *j = get(s, p);
     free(p);
-    if (!j || !str(j, "Id")) { cJSON_Delete(j); return false; }
+    if (!j || !json_opt(j, "Id")) { cJSON_Delete(j); return false; }
     PzItem f;
     parse(s, si, j, &f);
     pz_item_free(it);
@@ -403,7 +399,7 @@ static int j_cast(const PzServer *s, int si, const PzItem *it, PzItem **out) {
     int n = 0;
     const cJSON *o;
     cJSON_ArrayForEach(o, cJSON_GetObjectItem(j, "People")) {
-        const char *ty = str(o, "Type");
+        const char *ty = json_opt(o, "Type");
         if (n >= 30 || (ty && strcmp(ty, "Actor") && strcmp(ty, "GuestStar"))) continue;
         *out = xrealloc(*out, sizeof **out * (n + 1));
         PzItem *pp = &(*out)[n++];
@@ -413,7 +409,7 @@ static int j_cast(const PzServer *s, int si, const PzItem *it, PzItem **out) {
         pp->id = json_dup(o, "Id");
         pp->title = json_dup(o, "Name");
         pp->summary = json_dup(o, "Role");
-        if (str(o, "PrimaryImageTag")) pp->poster = img(s, pp->id, "Primary", "maxHeight=400");
+        if (json_opt(o, "PrimaryImageTag")) pp->poster = img(s, pp->id, "Primary", "maxHeight=400");
     }
     cJSON_Delete(j);
     return n;
@@ -435,7 +431,7 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     free(p);
     if (!j) return false;
     const cJSON *ms = cJSON_GetArrayItem(cJSON_GetObjectItem(j, "MediaSources"), 0);
-    const char *msid = str(ms, "Id") ? str(ms, "Id") : it->id;
+    const char *msid = json_opt(ms, "Id") ? json_opt(ms, "Id") : it->id;
     out->url = str_printf("%s%s/Videos/%s/stream?static=true&MediaSourceId=%s&api_key=%s", s->url, base_prefix(s), it->id, msid, s->token);
     int def_a = cJSON_GetObjectItem(ms, "DefaultAudioStreamIndex") ? (int)json_num(ms, "DefaultAudioStreamIndex") : -1;
     int def_s = cJSON_GetObjectItem(ms, "DefaultSubtitleStreamIndex") ? (int)json_num(ms, "DefaultSubtitleStreamIndex") : -1;
@@ -450,9 +446,9 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
         int ra = 99, rs = 99;
         def_s = -1;
         cJSON_ArrayForEach(st, cJSON_GetObjectItem(ms, "MediaStreams")) {
-            const char *ty = str(st, "Type");
+            const char *ty = json_opt(st, "Type");
             bool audio = ty && !strcmp(ty, "Audio"), subt = ty && !strcmp(ty, "Subtitle");
-            int rk = audio || subt ? pz_lang_rank(audio ? "audio_lang" : "sub_lang", str(st, "Language")) : -1;
+            int rk = audio || subt ? pz_lang_rank(audio ? "audio_lang" : "sub_lang", json_opt(st, "Language")) : -1;
             if (rk < 0) continue;
             if (audio && rk < ra) { ra = rk; def_a = (int)json_num(st, "Index"); }
             if (subt && rk < rs && !cJSON_IsTrue(cJSON_GetObjectItem(st, "IsForced"))) { rs = rk; def_s = (int)json_num(st, "Index"); }
@@ -461,12 +457,12 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     /* embedded subtitles first (mpv numbers them in the file's order), files after */
     for (int pass = 0; pass < 2; pass++)
         cJSON_ArrayForEach(st, cJSON_GetObjectItem(ms, "MediaStreams")) {
-            const char *ty = str(st, "Type");
+            const char *ty = json_opt(st, "Type");
             int idx = (int)json_num(st, "Index");
             bool ext = cJSON_IsTrue(cJSON_GetObjectItem(st, "IsExternal"));
             if (!ty) continue;
             if (pass == 0 && !strcmp(ty, "Video")) {
-                const char *vr = str(st, "VideoRange");
+                const char *vr = json_opt(st, "VideoRange");
                 if (vr && !strcmp(vr, "HDR")) out->hdr = 2;
                 out->width = (int)json_num(st, "Width");
             } else if (pass == 0 && !strcmp(ty, "Audio") && !ext) {
@@ -507,7 +503,7 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     const cJSON *ch;
     double intro_a = -1;
     cJSON_ArrayForEach(ch, cJSON_GetObjectItem(j, "Chapters")) {
-        const char *mt = str(ch, "MarkerType");
+        const char *mt = json_opt(ch, "MarkerType");
         double t = json_num(ch, "StartPositionTicks") / TICKS;
         if (!mt) continue;
         if (!strcmp(mt, "IntroStart")) intro_a = t;
@@ -521,7 +517,7 @@ static bool j_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
         j = get(s, p);
         free(p);
         cJSON_ArrayForEach(ch, items_of(j)) {
-            const char *ty = str(ch, "Type");
+            const char *ty = json_opt(ch, "Type");
             if (!ty) continue;
             bool credits = !strcmp(ty, "Outro");
             if (credits || !strcmp(ty, "Intro")) add_mark(out, json_num(ch, "StartTicks") / TICKS, json_num(ch, "EndTicks") / TICKS, credits);
@@ -602,15 +598,15 @@ static bool j_tracks(const PzServer *s, const PzItem *it, PzTracks *t) {
     const char *hdr = NULL;
     const cJSON *st;
     cJSON_ArrayForEach(st, cJSON_GetObjectItem(ms, "MediaStreams")) {
-        const char *ty = str(st, "Type");
+        const char *ty = json_opt(st, "Type");
         if (!ty) continue;
         int idx = (int)json_num(st, "Index");
-        const char *dt = str(st, "DisplayTitle") ? str(st, "DisplayTitle") : str(st, "Language") ? str(st, "Language") : T("Unknown");
+        const char *dt = json_opt(st, "DisplayTitle") ? json_opt(st, "DisplayTitle") : json_opt(st, "Language") ? json_opt(st, "Language") : T("Unknown");
         if (!strcmp(ty, "Video") && !rs[0]) {
             int w = (int)json_num(st, "Width"), h = (int)json_num(st, "Height");
             if (w >= 3200 || h >= 2000) snprintf(rs, sizeof rs, "4K");
             else if (h > 0) snprintf(rs, sizeof rs, "%dp", w >= 1900 ? 1080 : w >= 1260 ? 720 : h);
-            const char *vr = str(st, "VideoRangeType"), *r = str(st, "VideoRange");
+            const char *vr = json_opt(st, "VideoRangeType"), *r = json_opt(st, "VideoRange");
             if (vr && strstr(vr, "DOVI")) hdr = "Dolby Vision";
             else if (r && !strcmp(r, "HDR")) hdr = "HDR";
         } else if (!strcmp(ty, "Audio") && t->na < 24) {
@@ -643,11 +639,11 @@ static int sub_streams(const PzServer *s, const PzItem *it, int *out, int max, c
     cJSON *j = get(s, p);
     free(p);
     const cJSON *ms = cJSON_GetArrayItem(cJSON_GetObjectItem(j, "MediaSources"), 0);
-    if (msid) snprintf(msid, msn, "%s", str(ms, "Id") ? str(ms, "Id") : it->id);
+    if (msid) snprintf(msid, msn, "%s", json_opt(ms, "Id") ? json_opt(ms, "Id") : it->id);
     int n = 0;
     const cJSON *st;
     cJSON_ArrayForEach(st, cJSON_GetObjectItem(ms, "MediaStreams")) {
-        const char *t = str(st, "Type");
+        const char *t = json_opt(st, "Type");
         if (t && !strcmp(t, "Subtitle") && n < max) out[n++] = (int)json_num(st, "Index");
     }
     cJSON_Delete(j);
@@ -664,7 +660,7 @@ static int j_sub_search(const PzServer *s, const PzItem *it, PzSubHit **out) {
         free(p);
         const cJSON *o;
         cJSON_ArrayForEach(o, j) {
-            const char *id = str(o, "Id"), *name = str(o, "Name"), *prov = str(o, "ProviderName"), *lg = str(o, "ThreeLetterISOLanguageName");
+            const char *id = json_opt(o, "Id"), *name = json_opt(o, "Name"), *prov = json_opt(o, "ProviderName"), *lg = json_opt(o, "ThreeLetterISOLanguageName");
             if (!id || n >= 24) continue;
             *out = xrealloc(*out, sizeof **out * (n + 1));
             PzSubHit *h = &(*out)[n++];
@@ -712,53 +708,21 @@ const PzBackend pz_jf_backend = {j_rows, j_cont, j_libraries, j_items, j_genres,
 
 /* ---------- sign-in ---------- */
 /* local host: localhost, *.local, a private IPv4 or a single label (the Jellyfin app's rule) */
-static bool local_host(const char *t) {
-    const char *h = strstr(t, "://");
-    h = h ? h + 3 : t;
-    size_t hl = strcspn(h, ":/");
-    if (hl == 9 && !strncasecmp(h, "localhost", 9)) return true;
-    if (hl >= 6 && !strncasecmp(h + hl - 6, ".local", 6)) return true;
-    unsigned a, b, c, d;
-    int n = 0;
-    if (sscanf(h, "%u.%u.%u.%u%n", &a, &b, &c, &d, &n) == 4 && (size_t)n == hl &&
-        a < 256 && b < 256 && c < 256 && d < 256)
-        return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
-    return hl && !memchr(h, '.', hl);
-}
 /* any IPv4 literal (private or public): such servers rarely have TLS (the Jellyfin app's rule) */
-static bool ipv4_literal(const char *t) {
-    const char *h = strstr(t, "://");
-    h = h ? h + 3 : t;
-    size_t hl = strcspn(h, ":/");
-    unsigned a, b, c, d;
-    int n = 0;
-    return sscanf(h, "%u.%u.%u.%u%n", &a, &b, &c, &d, &n) == 4 && (size_t)n == hl &&
-           a < 256 && b < 256 && c < 256 && d < 256;
-}
 /* "192.168.1.10" -> "http://192.168.1.10:8096"; a domain name -> https, so a remote server on 443 is found without
    typing the scheme (the Jellyfin app's rule); no slash at the end */
 static void normalize(const char *in, char *out, size_t n) {
-    char t[300];
-    snprintf(t, sizeof t, "%s", in);
-    str_trim(t);
-    size_t l = strlen(t);
-    while (l && t[l - 1] == '/') t[--l] = 0;
-    if (strstr(t, "://"))
-        snprintf(out, n, "%s", t);
-    else if (local_host(t) || ipv4_literal(t)) {
-        size_t hl = strcspn(t, ":/");
-        if (t[hl] == ':') snprintf(out, n, "http://%s", t);
-        else snprintf(out, n, "http://%.*s:8096%s", (int)hl, t, t + hl);
-    }
-    else snprintf(out, n, "https://%s", t);
-    l = strlen(out);
+    char *u = address_typed(in, 8096);
+    snprintf(out, n, "%s", u);
+    free(u);
+    size_t l = strlen(out);
     if (l > 5 && !strcmp(out + l - 5, "/emby")) out[l - 5] = 0; /* our own prefix is added for Emby */
 }
 /* true when the address leads to plain http on a host that is not local (the Jellyfin app warns about it) */
 bool pz_jf_plain(const char *in) {
     char u[300];
     normalize(in, u, sizeof u);
-    return !strncasecmp(u, "http://", 7) && !local_host(u);
+    return address_exposed(u);
 }
 
 bool pz_jf_probe(const char *url, PzServer *out, char *err, size_t en) {
@@ -775,12 +739,12 @@ bool pz_jf_probe(const char *url, PzServer *out, char *err, size_t en) {
         out->kind = k == 0 ? PZ_JELLYFIN : PZ_EMBY;
         long st = 0;
         cJSON *j = call(out, "GET", "/System/Info/Public", NULL, &st);
-        if (j && str(j, "Id")) {
-            const char *prod = str(j, "ProductName");
+        if (j && json_opt(j, "Id")) {
+            const char *prod = json_opt(j, "ProductName");
             if (k == 0 && prod && !strstr(prod, "Jellyfin")) out->kind = PZ_EMBY;
             if (k == 0 && !prod) { cJSON_Delete(j); continue; } /* Emby has no ProductName: ask it under /emby */
-            snprintf(out->id, sizeof out->id, "%s", str(j, "Id"));
-            snprintf(out->name, sizeof out->name, "%s", str(j, "ServerName") ? str(j, "ServerName") : pz_kind_name(out->kind));
+            snprintf(out->id, sizeof out->id, "%s", json_opt(j, "Id"));
+            snprintf(out->name, sizeof out->name, "%s", json_opt(j, "ServerName") ? json_opt(j, "ServerName") : pz_kind_name(out->kind));
             cJSON_Delete(j);
             return true;
         }
@@ -801,16 +765,16 @@ bool pz_jf_login(PzServer *s, const char *user, const char *pw, char *err, size_
     cJSON *j = call(s, "POST", "/Users/AuthenticateByName", body, &st);
     explicit_bzero(body, strlen(body));
     free(body);
-    const char *tok = str(j, "AccessToken");
+    const char *tok = json_opt(j, "AccessToken");
     const cJSON *u = cJSON_GetObjectItem(j, "User");
-    if (!tok || !str(u, "Id")) {
+    if (!tok || !json_opt(u, "Id")) {
         snprintf(err, en, "%s", st == 401 ? T("Wrong username or password") : T("Could not sign in"));
         cJSON_Delete(j);
         return false;
     }
     snprintf(s->token, sizeof s->token, "%s", tok);
-    snprintf(s->user, sizeof s->user, "%s", str(u, "Id"));
-    snprintf(s->uname, sizeof s->uname, "%s", str(u, "Name") ? str(u, "Name") : user);
+    snprintf(s->user, sizeof s->user, "%s", json_opt(u, "Id"));
+    snprintf(s->uname, sizeof s->uname, "%s", json_opt(u, "Name") ? json_opt(u, "Name") : user);
     cJSON_Delete(j);
     return true;
 }

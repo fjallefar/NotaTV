@@ -6,6 +6,7 @@
  * Without an account a programme is still looked up in DR's previous API (production.dr-massive.com), which plays what
  * is left there with an anonymous token; it no longer gets new programmes. Built as app.so (see src/apps/README.md). */
 #include "tv.h"
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 #include "json_util.h"
 #include <curl/curl.h>
@@ -331,15 +332,8 @@ static bool login_write(const char *rt, int sg) {
     login_lock();
     if (SDL_GetAtomicInt(&signout_a) == sg) {
         ensure_dir();
-        char *p = app_file("login"), *tmp = str_printf("%s.tmp", p);
-        FILE *f = fopen(tmp, "w");
-        if (f) {
-            fchmod(fileno(f), 0600);
-            fprintf(f, "%s\n", rt);
-            if (fclose(f) == 0 && rename(tmp, p) == 0) ok = true;
-            else unlink(tmp);
-        }
-        free(tmp);
+        char *p = app_file("login");
+        ok = file_replace(p, rt);
         free(p);
     }
     login_unlock();
@@ -546,11 +540,9 @@ static void prog_load(void) {
 static void prog_save(void) {
     if (!prog) return;
     ensure_dir();
-    char *p = app_file("progress.json"), *tmp = str_printf("%s.tmp", p), *s = cJSON_PrintUnformatted(prog);
-    FILE *f = fopen(tmp, "w");
-    if (f && s) { fputs(s, f); fclose(f); rename(tmp, p); }
-    else if (f) fclose(f);
-    free(s); free(tmp); free(p);
+    char *p = app_file("progress.json"), *s = cJSON_PrintUnformatted(prog);
+    file_replace(p, s);
+    free(s); free(p);
 }
 static cJSON *prog_entry(const char *id) {
     prog_load();

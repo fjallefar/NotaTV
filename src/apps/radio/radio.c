@@ -8,6 +8,8 @@
  *   home row "Radio" = recently played (OK plays at once).
  * Built as app.so (see src/apps/README.md); the descriptor nota_app is at the bottom. */
 #include "tv.h"
+#include "../common/now_playing.h"
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 #include <ctype.h>
 #include <errno.h>
@@ -171,15 +173,9 @@ static void store_save(void) {
     char *txt = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
     if (!txt) return;
-    char p[300], tmp[310];
+    char p[300];
     store_path(p, sizeof p);
-    snprintf(tmp, sizeof tmp, "%s.tmp", p);
-    FILE *f = fopen(tmp, "w");
-    if (f) {
-        fputs(txt, f);
-        if (fclose(f) == 0) rename(tmp, p);
-        else unlink(tmp);
-    }
+    file_replace(p, txt);
     free(txt);
 }
 
@@ -516,14 +512,6 @@ static void draw_logo(const Station *s, float x, float y, float w, float h, floa
     text_draw_wrap(F_BOLD, fs, x + 14, y + h / 2 - fs * 1.2f, w - 28, 3, fs * 1.2f, color_alpha(C_TEXT, a), s->name);
 }
 
-static void draw_bars(float x, float base, float a, bool moving) {
-    double now = app_time();
-    for (int i = 0; i < 3; i++) {
-        float bh = moving ? 6 + 14 * (0.5f + 0.5f * sinf((float)now * (5.0f + i * 1.3f) + i * 1.7f)) : 5;
-        fill_rrect(x + i * 8, base - bh, 4, bh, 2, color_alpha(RD_ACCENT, a));
-    }
-}
-
 /* ---------- burn-in protection (Settings → Apps → Radio, on by default like Music) ----------
    The radio can play for hours with the same screen: nothing may stand still. */
 static bool oled_on(void) {
@@ -531,18 +519,6 @@ static bool oled_on(void) {
     static bool on;
     if (gen != cfg_gen()) { gen = cfg_gen(); on = cfg_int("radio_oled", 1) != 0; }
     return on;
-}
-/* a slow orbit of at most amp x 0.7*amp px, under 0.5 px/s. With gfx_drift it glides (fractions of a pixel); on an
-   older NotaTV without it, it is rounded to whole pixels */
-static void oled_offset(float amp, float px, float py, float *ox, float *oy) {
-    float t = (float)app_time();
-    *ox = amp * sinf(t * 6.2831853f / px);
-    *oy = amp * 0.7f * sinf(t * 6.2831853f / py + 1);
-}
-/* everything drawn until view_shift(0, 0) is moved (the clip rectangles move along) */
-static void view_shift(int ox, int oy) {
-    SDL_Rect r = {ox, oy, UI_W, UI_H};
-    SDL_SetRenderViewport(gfx_renderer(), ox || oy ? &r : NULL);
 }
 
 /* ---------- screen ---------- */
@@ -844,7 +820,7 @@ static void draw_tile(const Rd *v, const Tile *t, float x, float y, bool f) {
         bool now = rd_playing() && !strcmp(pl.st.uuid, t->s.uuid);
         if (now) { /* this one plays: dark corner with the bars */
             fill_rrect(xx + w - 54, yy + h - 40, 44, 30, 8, RGBA(0, 0, 0, 170));
-            draw_bars(xx + w - 44, yy + h - 15, 1, !pl.buffering);
+            play_bars(xx + w - 44, yy + h - 15, 1, !pl.buffering, RD_ACCENT);
         }
         int fi = fav_index(t->s.uuid);
         if (fi >= 0) { /* favourite: its number (the digit keys play it) */
@@ -883,7 +859,7 @@ static void draw_now(float right, float y) {
     text_draw_clip(F_SEMI, 24, x + 82, y + 10, textw, C_TEXT, AL_LEFT, pl.st.name);
     text_draw_clip(F_REG, 20, x + 82, y + 42, textw, C_TEXT2, AL_LEFT, line2);
     if (pl.buffering) draw_spinner(x + w - 38, y + h / 2, 10, C_TEXT2);
-    else draw_bars(x + w - 46, y + h / 2 + 10, 1, true);
+    else play_bars(x + w - 46, y + h / 2 + 10, 1, true, RD_ACCENT);
 }
 
 static const Tile *focused(const Rd *v) {
@@ -1105,55 +1081,15 @@ static bool radio_draw_shelf(float x, float y) {
     return true;
 }
 
-#define OV_LEFT 700
+static void ov_cover(float x, float y, float size, float a) { draw_logo(&pl.st, x, y, size, size, size / 2, a); }
 static void radio_overlay(void) {
-    static float vis, bright = 1;
-    static double last_change;
-    static char last_key[300];
+    static NowBox box = {.bright = 1};
     Screen *top = app_top();
-    double now = app_time();
     bool here = top && top->name && !strcmp(top->name, "radio");
-    bool want = rd_playing() && !here;
     char key[300];
     snprintf(key, sizeof key, "%s|%s", pl.st.name, pl.title);
-    if (strcmp(key, last_key) || (want && vis < 0.01f)) { copy_s(last_key, sizeof last_key, key); last_change = now; }
-    bool oled = oled_on();
-    float target = now - last_change < 8 ? 1 : oled ? 0.55f : 0.72f;
-    vis += ((want ? 1 : 0) - vis) * 0.12f;
-    bright += (target - bright) * 0.05f;
-    if (vis < 0.01f) return;
-    float a = vis * bright;
-    const char *title = pl.st.name, *sub = pl.buffering ? T("Connecting…") : pl.title[0] ? pl.title : T("Radio");
-    float h = 64, lg = 48, tw = text_width(F_SEMI, 22, title), sw = text_width(F_REG, 18, sub);
-    float textw = tw > sw ? tw : sw;
-    if (textw > 300) textw = 300;
-    float w = 8 + lg + 14 + textw + 18 + 20 + 18;
-    bool busy_bar = top && top->name && (!strcmp(top->name, "home") || !strcmp(top->name, "iptv"));
-    float right = busy_bar ? UI_W - 560 : UI_W - 96 - text_width(F_SEMI, 34, "00:00") - 32;
-    float avail = app_overlay_place ? app_overlay_place(right, 0) : right, row_y = 49;
-    if (avail - w < OV_LEFT) { textw = -18; w = 8 + lg + 14 + 20 + 18; }
-    bool row2 = avail - w < OV_LEFT;
-    if (row2) { avail = right; row_y = 49 + h + 16; }
-    float x = row2 || !app_overlay_place ? avail - w : app_overlay_place(avail, w * vis) - w * (1 - vis), y = row_y - (1 - vis) * 14;
-    /* burn-in: the box can stand for hours on the home screen - it glides very slowly and steps back */
-    float ox = 0, oy = 0;
-    bool drift = false;
-    if (oled) {
-        oled_offset(6, 149, 109, &ox, &oy);
-        drift = gfx_drift_begin && gfx_drift_begin(x - 24, y - 20, w + 48, h + 48);
-        if (!drift) { x += lroundf(ox); y += lroundf(oy); }
-    }
-    draw_shadow(x, y, w, h, h / 2, 18, 0.6f * a);
-    fill_rrect(x, y, w, h, h / 2, RGBA(18, 20, 28, (uint8_t)(215 * a)));
-    stroke_rrect(x, y, w, h, h / 2, 1, RGBA(255, 255, 255, (uint8_t)(22 * a)));
-    draw_logo(&pl.st, x + 8, y + 8, lg, lg, lg / 2, a);
-    float tx = x + 8 + lg + 14;
-    if (textw > 0) {
-        text_draw_clip(F_SEMI, 22, tx, y + 9, textw, color_alpha(C_TEXT, a), AL_LEFT, title);
-        text_draw_clip(F_REG, 18, tx, y + 36, textw, color_alpha(C_TEXT2, a), AL_LEFT, sub);
-    }
-    draw_bars(tx + textw + 18, y + h / 2 + 10, a, !pl.buffering);
-    if (drift) gfx_drift_end(ox, oy);
+    now_box(&box, rd_playing() && !here, key, pl.st.name, pl.buffering ? T("Connecting…") : pl.title[0] ? pl.title : T("Radio"),
+            true, !pl.buffering, oled_on(), RD_ACCENT, ov_cover);
 }
 
 /* ---------- the app (see NotaApp in tv.h) ---------- */

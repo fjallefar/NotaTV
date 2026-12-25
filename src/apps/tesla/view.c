@@ -799,7 +799,6 @@ void view_draw(TView *v) {
     side_draw(&v->side);
 }
 
-
 /* returns VIEW_SERVER when the user wants another server, VIEW_CLOSE on Back, else 0 */
 int view_input(TView *v, const InputEvent *ev) {
     int n = tm_cars(vbuf, TM_MAX_CARS);

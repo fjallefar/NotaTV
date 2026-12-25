@@ -7,6 +7,8 @@
  * chosen with the chips at the top (also in Settings); the first time the app asks for the grid company.
  * Built as app.so (see src/apps/README.md). */
 #include "tv.h"
+#include "file_replace.h"
+#include "json_util.h"
 #include "vendor/cJSON.h"
 #include <math.h>
 #include <stdio.h>
@@ -122,11 +124,7 @@ static void fetch_work(void *arg) {
     char *url = str_printf(EDS_BASE "/dataset/DayAheadPrices?start=%s&end=%s"
                            "&filter=%%7B%%22PriceArea%%22:%%5B%%22%s%%22%%5D%%7D&sort=TimeUTC%%20asc&limit=500",
                            j->start, j->end, j->area);
-    HttpBuf b;
-    memset(&b, 0, sizeof b);
-    cJSON *d = NULL;
-    if (http_request("GET", url, NULL, NULL, &b, 20) && b.status == 200 && b.data) d = cJSON_Parse(b.data);
-    http_free(&b);
+    cJSON *d = json_get(url, NULL, 20);
     free(url);
     if (!d) return;
     /* the prices come per quarter (from October 2025) or per hour: averaged per hour */
@@ -214,11 +212,7 @@ static void tr_work(void *arg) {
     char *url = str_printf(EDS_BASE "/dataset/DatahubPricelist?start=2015-01-01&end=now%%2BP3D"
                            "&filter=%s&sort=ValidFrom%%20desc&limit=%d", ef, MAX_TR);
     free(ef);
-    HttpBuf b;
-    memset(&b, 0, sizeof b);
-    cJSON *d = NULL;
-    if (http_request("GET", url, NULL, NULL, &b, 20) && b.status == 200 && b.data) d = cJSON_Parse(b.data);
-    http_free(&b);
+    cJSON *d = json_get(url, NULL, 20);
     free(url);
     if (!d) return;
     j->answered = cJSON_IsArray(cJSON_GetObjectItem(d, "records"));
@@ -546,15 +540,14 @@ static void api_reset(void) {
 /* the prices are remembered, so a restart or a refused fetch still shows them: first line the area, then "time spot" */
 static void cache_path(char *p, size_t n) { snprintf(p, n, "%s/electricity-prices.txt", data_dir()); }
 static void prices_save(void) {
-    char p[512], tmp[520];
+    char p[512];
     cache_path(p, sizeof p);
-    snprintf(tmp, sizeof tmp, "%s.tmp", p);
-    FILE *f = fopen(tmp, "w");
+    ReplaceFile r;
+    FILE *f = replace_open(&r, p);
     if (!f) return;
     fprintf(f, "%s\n", P.area);
     for (int i = 0; i < P.n; i++) fprintf(f, "%lld %.5f\n", (long long)P.h[i].t, P.h[i].spot);
-    if (fclose(f) == 0) rename(tmp, p);
-    else remove(tmp);
+    replace_done(&r);
 }
 static void prices_load(void) {
     if (P.ok) return;

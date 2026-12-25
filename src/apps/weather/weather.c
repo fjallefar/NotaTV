@@ -67,21 +67,12 @@ typedef struct {
     Wx out;
 } FetchJob;
 
-static cJSON *get_json(const char *url) {
-    HttpBuf b;
-    memset(&b, 0, sizeof b);
-    cJSON *j = NULL;
-    if (http_request("GET", url, NULL, NULL, &b, 15) && b.status == 200 && b.data) j = cJSON_Parse(b.data);
-    http_free(&b);
-    return j;
-}
-
 static void fetch_work(void *arg) {
     FetchJob *j = arg;
     if (j->geo) {
         char *q = url_encode(j->geo_q);
         char *url = str_printf("https://geocoding-api.open-meteo.com/v1/search?name=%s&count=1&language=%s&format=json", q, j->lang);
-        cJSON *g = get_json(url), *r = cJSON_GetArrayItem(cJSON_GetObjectItem(g, "results"), 0);
+        cJSON *g = json_get(url, NULL, 15), *r = cJSON_GetArrayItem(cJSON_GetObjectItem(g, "results"), 0);
         if (r) {
             j->geo_ok = true;
             j->glat = json_num(r, "latitude");
@@ -102,7 +93,7 @@ static void fetch_work(void *arg) {
                            "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum"
                            "&timezone=auto&forecast_days=7&wind_speed_unit=ms",
                            j->lat, j->lon);
-    cJSON *d = get_json(url);
+    cJSON *d = json_get(url, NULL, 15);
     free(url);
     if (!d) return;
     Wx *w = &j->out;
@@ -213,7 +204,7 @@ static void search_work(void *arg) {
     SearchJob *s = arg;
     char *q = url_encode(s->q);
     char *url = str_printf("https://geocoding-api.open-meteo.com/v1/search?name=%s&count=8&language=%s&format=json", q, s->lang);
-    cJSON *g = get_json(url), *r;
+    cJSON *g = json_get(url, NULL, 15), *r;
     s->failed = !g;
     cJSON_ArrayForEach(r, cJSON_GetObjectItem(g, "results")) {
         if (s->n >= 8) break;

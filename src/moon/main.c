@@ -5,6 +5,7 @@
  */
 #define _GNU_SOURCE
 #include "tvmoon.h"
+#include "lan_scan.h"
 #include <gamestream/client.h>
 #include <gamestream/errors.h>
 #include <avahi-client/client.h>
@@ -13,8 +14,6 @@
 #include <avahi-common/simple-watch.h>
 #include <arpa/inet.h>
 #include <curl/curl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -147,64 +146,18 @@ static bool host_name(const char *ip, char *out, size_t n) {
 }
 
 static void port_scan(void) {
-    enum { MAXH = 1024, BATCH = 256 };
-    static uint32_t hosts[MAXH];
-    int nh = 0;
-    struct ifaddrs *ifa;
-    if (getifaddrs(&ifa) < 0) return;
-    for (struct ifaddrs *i = ifa; i; i = i->ifa_next) {
-        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !i->ifa_netmask) continue;
-        if ((i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
-        uint32_t self = ((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr;
-        uint32_t mask = ntohl(((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr);
-        if (~mask + 1u > 1024u) mask = 0xffffff00; /* bigger than /22: only our own /24 */
-        uint32_t net = ntohl(self) & mask, size = ~mask + 1u;
-        for (uint32_t h = 1; h + 1 < size && nh < MAXH; h++) {
-            uint32_t ip = htonl(net + h);
-            bool dup = ip == self;
-            for (int k = 0; k < nh && !dup; k++) dup = hosts[k] == ip;
-            if (!dup) hosts[nh++] = ip;
-        }
-    }
-    freeifaddrs(ifa);
-    /* non-blocking connect in batches of 256, 0.8 s per batch (a /24 = one batch) */
-    for (int base = 0; base < nh; base += BATCH) {
-        int cnt = nh - base < BATCH ? nh - base : BATCH, np = 0, left_n;
-        struct pollfd pf[BATCH];
-        uint32_t ipof[BATCH];
-        for (int k = 0; k < cnt; k++) {
-            int s = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-            if (s < 0) break;
-            struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(47989), .sin_addr.s_addr = hosts[base + k]};
-            if (connect(s, (struct sockaddr *)&a, sizeof a) < 0 && errno != EINPROGRESS) { close(s); continue; }
-            pf[np] = (struct pollfd){s, POLLOUT, 0};
-            ipof[np++] = hosts[base + k];
-        }
-        double end = now_s() + 0.8;
-        left_n = np;
-        while (left_n > 0) {
-            int ms = (int)((end - now_s()) * 1000);
-            if (ms <= 0 || poll(pf, np, ms) <= 0) break;
-            for (int k = 0; k < np; k++) {
-                if (pf[k].fd < 0 || !pf[k].revents) continue;
-                int err = 0;
-                socklen_t el = sizeof err;
-                getsockopt(pf[k].fd, SOL_SOCKET, SO_ERROR, &err, &el);
-                close(pf[k].fd);
-                pf[k].fd = -1;
-                left_n--;
-                if (err || !(pf[k].revents & POLLOUT) || n_found >= (int)(sizeof found / sizeof found[0])) continue;
-                char ip[INET_ADDRSTRLEN], name[64];
-                inet_ntop(AF_INET, &ipof[k], ip, sizeof ip);
-                if (!host_name(ip, name, sizeof name)) continue; /* something else listens on 47989 */
-                Found *f = &found[n_found++];
-                snprintf(f->name, sizeof f->name, "%s", name);
-                snprintf(f->addr, sizeof f->addr, "%s", ip);
-                f->port = 47989;
-                tlog("discover: %s (%s) found by port scan", ip, name);
-            }
-        }
-        for (int k = 0; k < np; k++) if (pf[k].fd >= 0) close(pf[k].fd);
+    LanNet nets[8];
+    uint32_t open[64];
+    int n = lan_scan(nets, lan_nets(nets, 8), 47989, false, open, 64);
+    for (int i = 0; i < n && n_found < (int)(sizeof found / sizeof found[0]); i++) {
+        char ip[INET_ADDRSTRLEN], name[64];
+        inet_ntop(AF_INET, &open[i], ip, sizeof ip);
+        if (!host_name(ip, name, sizeof name)) continue; /* something else listens on 47989 */
+        Found *f = &found[n_found++];
+        snprintf(f->name, sizeof f->name, "%s", name);
+        snprintf(f->addr, sizeof f->addr, "%s", ip);
+        f->port = 47989;
+        tlog("discover: %s (%s) found by port scan", ip, name);
     }
 }
 

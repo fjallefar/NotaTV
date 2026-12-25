@@ -1,5 +1,6 @@
 /* NotaTV shell - graphics: primitives, text (stb_truetype atlas), images, icons */
 #include "tv.h"
+#include "file_replace.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -781,13 +782,11 @@ void gfx_idle_tick(void) {
     if (seen_dirty && now - t_save > 30) {
         t_save = now;
         seen_dirty = false;
-        char tmp[520];
-        snprintf(tmp, sizeof tmp, "%s.tmp", seen_path);
-        FILE *f = fopen(tmp, "w");
+        ReplaceFile r;
+        FILE *f = replace_open(&r, seen_path);
         if (f) {
             for (int i = 0; i < n_seen; i++) fprintf(f, "%d %d\n", seen[i].font, seen[i].px);
-            fclose(f);
-            rename(tmp, seen_path);
+            replace_done(&r);
         }
     }
     if (prewarm_done || !R || now < 2 || now - input_last_activity() < 0.7) return;
@@ -2201,7 +2200,6 @@ void gfx_lost(void) {
     clip_n = 0;
     R = NULL;
 }
-
 
 /* ---------- QR-kode ---------- */
 #include "vendor/qrcodegen.h"

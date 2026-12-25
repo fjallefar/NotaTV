@@ -148,7 +148,6 @@ void phone_qr_open(void) {
     app_push(s);
 }
 
-
 /* ---------- the guide ---------- */
 #define LEFT_X 120.0f
 #define LEFT_W 640.0f

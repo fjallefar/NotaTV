@@ -1,6 +1,7 @@
 /* Peezy: accounts and servers. Saved as JSON in the app's data folder (0600) - tokens never go into notatv.conf.
  * Signing out of one account removes it and its servers; forget() (sign out of everything / uninstall) wipes it all. */
 #include "pz.h"
+#include "file_replace.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -110,26 +111,18 @@ static void store(void) {
     char *txt = cJSON_PrintUnformatted(j);
     cJSON_Delete(j);
     if (!txt) return;
-    char *p = store_path(), *tmp = str_printf("%s.tmp", p);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    bool ok = false;
-    if (fd >= 0) {
-        size_t n = strlen(txt), w = 0;
-        while (w < n) {
-            ssize_t r = write(fd, txt + w, n - w);
-            if (r < 0 && errno == EINTR) continue;
-            if (r <= 0) break;
-            w += (size_t)r;
-        }
-        ok = w == n && fsync(fd) == 0;
-        ok = close(fd) == 0 && ok;
+    char *p = store_path();
+    ReplaceFile r;
+    FILE *f = replace_open(&r, p);
+    if (f) {
+        setvbuf(f, NULL, _IONBF, 0); /* no copy of the tokens left in a buffer */
+        fputs(txt, f);
+        fsync(fileno(f));
+        replace_done(&r);
     }
-    if (ok) rename(tmp, p);
-    else unlink(tmp);
     explicit_bzero(txt, strlen(txt));
     free(txt);
     free(p);
-    free(tmp);
 }
 void pz_save(void) {
     store();

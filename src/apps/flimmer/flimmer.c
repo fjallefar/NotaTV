@@ -5,8 +5,10 @@
  * movies and series (choosing seasons), and follow and withdraw your own requests. The token works nowhere else
  * on the server. Written from the API description - none of Flimmertv's own code is used. */
 #include "flimmer.h"
-#include "vendor/cJSON.h"
-#include <fcntl.h>
+#include "file_replace.h"
+#include "json_util.h"
+#include "../common/request_ui.h"
+#include "../common/server_find.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -33,11 +35,7 @@ static void tok_save(const char *t) {
     char p[512];
     tok_path(p, sizeof p);
     snprintf(tok, sizeof tok, "%s", t ? t : "");
-    int fd = open(p, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
-    if (fd < 0) return;
-    fchmod(fd, 0600);
-    if (write(fd, tok, strlen(tok)) < 0) SDL_Log("flimmer: could not save the sign-in");
-    close(fd);
+    file_replace(p, tok);
 }
 static void tok_wipe(void) {
     char p[512];
@@ -47,7 +45,6 @@ static void tok_wipe(void) {
 }
 
 /* ---------- items ---------- */
-enum { ST_NONE, ST_PENDING, ST_PROCESSING, ST_PARTIAL, ST_AVAILABLE };
 static int media_status(const char *s) {
     if (!s) return ST_NONE;
     if (!strcmp(s, "pending")) return ST_PENDING;
@@ -55,15 +52,6 @@ static int media_status(const char *s) {
     if (!strcmp(s, "partial")) return ST_PARTIAL;
     if (!strcmp(s, "available")) return ST_AVAILABLE;
     return ST_NONE;
-}
-static const char *status_text(int st) {
-    switch (st) {
-    case ST_PENDING: return T("Requested");
-    case ST_PROCESSING: return T("Processing");
-    case ST_PARTIAL: return T("Partly available");
-    case ST_AVAILABLE: return T("Available");
-    default: return NULL;
-    }
 }
 
 typedef struct {
@@ -74,34 +62,26 @@ typedef struct {
 
 static void fitem_free(FItem *f) { free(f->title); free(f->poster); free(f->overview); }
 
-static char *jdup(cJSON *o, const char *k) {
-    cJSON *v = cJSON_GetObjectItem(o, k);
-    return cJSON_IsString(v) && v->valuestring[0] ? str_dup(v->valuestring) : NULL;
-}
-static int jint(cJSON *o, const char *k, int def) {
-    cJSON *v = cJSON_GetObjectItem(o, k);
-    return cJSON_IsNumber(v) ? v->valueint : def;
-}
 /* only https images (TMDB through the server's URLs); anything else is not fetched */
 static char *jimg(cJSON *o, const char *k) {
-    char *u = jdup(o, k);
+    char *u = json_dup(o, k);
     if (u && strncmp(u, "https://", 8)) { free(u); u = NULL; }
     return u;
 }
 
 static bool fitem_parse(FItem *f, cJSON *o) {
     memset(f, 0, sizeof *f);
-    char *mt = jdup(o, "mediaType");
+    char *mt = json_dup(o, "mediaType");
     f->tv = mt && !strcmp(mt, "tv");
     bool ok = !mt || !strcmp(mt, "movie") || f->tv;
     free(mt);
-    f->tmdb = jint(o, "tmdbId", 0);
-    f->title = jdup(o, "title");
+    f->tmdb = json_int(o, "tmdbId", 0);
+    f->title = json_dup(o, "title");
     if (!ok || f->tmdb <= 0 || !f->title) { fitem_free(f); return false; }
-    f->year = jint(o, "year", 0);
+    f->year = json_int(o, "year", 0);
     f->poster = jimg(o, "posterUrl");
-    f->overview = jdup(o, "overview");
-    char *st = jdup(o, "mediaStatus");
+    f->overview = json_dup(o, "overview");
+    char *st = json_dup(o, "mediaStatus");
     f->status = media_status(st);
     free(st);
     return true;
@@ -243,7 +223,7 @@ static void row_done(void *ud, cJSON *json, long status) {
         if (dup) { fitem_free(&it); continue; }
         row_push(r, &it);
     }
-    r->pages = jint(json, "totalPages", r->page);
+    r->pages = json_int(json, "totalPages", r->page);
 }
 static void row_fetch(FRow *r) {
     r->loading = true;
@@ -366,14 +346,14 @@ static void requests_done(void *ud, cJSON *json, long status) {
     cJSON_ArrayForEach(o, json) {
         FRequest *r = &v->rq[k];
         if (!fitem_parse(&r->it, o)) continue;
-        r->id = jint(o, "id", 0);
-        char *st = jdup(o, "status");
+        r->id = json_int(o, "id", 0);
+        char *st = json_dup(o, "status");
         r->status = request_status(st);
         free(st);
-        char *at = jdup(o, "requestedAt"); /* ISO time: the day is enough */
+        char *at = json_dup(o, "requestedAt"); /* ISO time: the day is enough */
         if (at) snprintf(r->date, sizeof r->date, "%.10s", at);
         free(at);
-        char *why = jdup(o, "reason");
+        char *why = json_dup(o, "reason");
         if (why) snprintf(r->reason, sizeof r->reason, "%s", why);
         free(why);
         cJSON *se = cJSON_GetObjectItem(o, "seasons"), *s;
@@ -444,7 +424,7 @@ static void home_done(void *ud, cJSON *json, long status) {
     cJSON *o;
     cJSON_ArrayForEach(o, json) {
         if (home_n == HOME_MAX) break;
-        char *st = jdup(o, "status");
+        char *st = json_dup(o, "status");
         int rs = request_status(st);
         free(st);
         if (rs == RQ_REMOVED || rs == RQ_DECLINED || !fitem_parse(&home_got[home_n].it, o)) continue;
@@ -528,7 +508,7 @@ static void build_side(Fl *v) {
 
 /* ---------- sign-in ---------- */
 static void me_parse(Fl *v, cJSON *u) {
-    char *n = jdup(u, "name");
+    char *n = json_dup(u, "name");
     snprintf(v->user, sizeof v->user, "%s", n ? n : "");
     free(n);
     cJSON *l = cJSON_GetObjectItem(u, "requestsLeft");
@@ -643,7 +623,7 @@ static void url_done(void *ud, const char *text) {
     else ask_login(v);
 }
 
-static FlFound found[FL_MAX_FOUND];
+static FoundServer found[FOUND_MAX];
 static int n_found;
 static void enter_address(Fl *v) {
     keyboard_open(T("Flimmertv address (e.g. 192.168.1.10:7676)"), fl_url(), false, url_done, v);
@@ -655,27 +635,30 @@ static void found_pick(void *ud, int idx) {
     url_done(v, found[idx].url);
 }
 static int disc_prev_state;
-static void disc_done(void *ud, const FlFound *f, int n) {
+/* anything can use port 7676: Flimmertv says that it is one (no sign-in needed) */
+static bool is_flimmer(const char *base, char *name, size_t n) {
+    (void)name; (void)n;
+    char u[128];
+    snprintf(u, sizeof u, "%s/api/v1/app/server", base);
+    cJSON *j = json_get(u, NULL, 3);
+    bool ok = !strcmp(json_str(j, "service"), "flimmertv");
+    cJSON_Delete(j);
+    return ok;
+}
+static void found_menu(void *ud, const FoundServer *f, int n) {
     Fl *v = ud;
     if (v != live || v->state != 1) return;
     v->state = disc_prev_state;
     if (!n) { app_toast("%s", T("No Flimmertv server found - enter the address")); return; }
-    n_found = n < FL_MAX_FOUND ? n : FL_MAX_FOUND;
-    const char *items[FL_MAX_FOUND + 1];
-    char lbl[FL_MAX_FOUND][200];
-    for (int i = 0; i < n_found; i++) {
-        found[i] = f[i];
-        snprintf(lbl[i], sizeof lbl[i], "%s   ·   %s", f[i].name, f[i].url + 7);
-        items[i] = lbl[i];
-    }
-    items[n_found] = T("Enter address manually");
-    choice_open(n_found == 1 ? T("Found 1 Flimmertv server") : T("Flimmertv servers on the network"), items, n_found + 1, 0, found_pick, v);
+    n_found = n;
+    memcpy(found, f, sizeof *f * (size_t)n);
+    server_menu(n == 1 ? T("Found 1 Flimmertv server") : T("Flimmertv servers on the network"), found, n, found_pick, v);
 }
 static void find_servers(Fl *v) {
     disc_prev_state = v->state == 1 ? 0 : v->state;
     v->state = 1;
     snprintf(v->msg, sizeof v->msg, "%s", T("Searching for Flimmertv on the network…"));
-    flimmer_discover(disc_done, v);
+    server_find("Flimmertv", 7676, is_flimmer, found_menu, v);
 }
 
 static void sign_out_done(void) {
@@ -767,42 +750,14 @@ static void fl_update(Screen *s, float dt) {
         v->rscroll = anim_to(v->rscroll, t > 0 ? t : 0, dt, 12);
         return;
     }
-    if (v->view == V_GRID) {
-        float ty = v->row <= 0 ? 0 : v->row * 480 - 200;
-        v->sy = anim_to(v->sy, ty < 0 ? 0 : ty, dt, 12);
-        return;
-    }
-    v->sy = anim_to(v->sy, v->row * 530.0f, dt, 12);
-    float avail = UI_W - (SIDE_W + 60) - 120;
-    for (int r = 0; r < v->n_rows; r++) {
-        float target = 0;
-        if (r == v->row) {
-            float sel = v->col * 280;
-            if (sel > avail - 250) target = sel - (avail - 250);
-        }
-        v->sx[r] = anim_to(v->sx[r], target, dt, 12);
-    }
+    shelf_update(v->view == V_GRID, v->row, v->col, &v->sy, v->sx, v->n_rows, dt);
 }
 
 static void draw_poster(const FItem *it, float x, float y, float w, float h, bool f) {
-    float fa = ui_focus(it, f), sc = 1 + 0.07f * fa, ww = w * sc, hh = h * sc, xx = x - (ww - w) / 2, yy = y - (hh - h) / 2;
-    ui_focus_under(xx, yy, ww, hh, 14, fa);
-    fill_rrect(xx, yy, ww, hh, 14, C_SURFACE);
-    if (!img_draw_cover(img_get(it->poster), xx, yy, ww, hh, 14, 1))
-        text_draw_wrap(F_SEMI, 24, xx + 16, yy + 20, ww - 32, 4, 30, C_TEXT2, it->title);
-    const char *st = status_text(it->status);
-    if (st) {
-        Color c = it->status >= ST_PARTIAL ? C_OK : ACCENT;
-        float bw = text_width(F_BOLD, 18, st) + 20;
-        fill_rrect(xx + 10, yy + 10, bw, 30, 15, c);
-        text_draw(F_BOLD, 18, xx + 10 + bw / 2, yy + 15, C_TEXT, AL_CENTER, st);
-    }
-    ui_focus_over(xx, yy, ww, hh, 14, fa);
-    text_draw_clip(F_SEMI, 22, x, y + h + 14, w, f ? C_TEXT : C_TEXT2, AL_LEFT, it->title);
     char sub[64];
     if (it->year) snprintf(sub, sizeof sub, "%d · %s", it->year, it->tv ? T("Series") : T("Movie"));
     else snprintf(sub, sizeof sub, "%s", it->tv ? T("Series") : T("Movie"));
-    text_draw_clip(F_REG, 20, x, y + h + 42, w, C_TEXT3, AL_LEFT, sub);
+    poster_card(it, x, y, w, h, f, it->poster, it->title, sub, it->status, 0, ACCENT);
 }
 
 static int setup_buttons(Fl *v, const char **b) {
@@ -861,24 +816,13 @@ static void fl_draw(Screen *s) {
     draw_topbar(NULL);
     float x0 = SIDE_W + 60, cx = x0 + (UI_W - x0) / 2;
     if (v->state != 2) {
-        draw_icon(ICON_FILM, cx, 300, 120, ACCENT);
+        const char *b[3], *title = NULL, *text = v->msg;
+        int nb = setup_buttons(v, b);
         if (v->state == 0) {
-            text_draw(F_BOLD, 42, cx, 430, C_TEXT, AL_CENTER, T("Connect to Flimmertv"));
-            text_wrap_centered(F_REG, 28, cx - 520, 500, 1040, 6, 40, C_TEXT2,
-                           T("Find and request movies and series on your Flimmertv server.\n\nFind it on the network, or enter its address, e.g. 192.168.1.10:7676. Then sign in with your Flimmertv email and password."));
-        } else if (v->state == 1) {
-            draw_spinner(cx, 520, 30, C_TEXT);
-            text_draw(F_REG, 26, cx, 580, C_TEXT2, AL_CENTER, v->msg);
-        } else {
-            text_draw(F_BOLD, 42, cx, 430, C_TEXT, AL_CENTER, T("Could not sign in"));
-            text_wrap_centered(F_REG, 28, cx - 520, 500, 1040, 4, 40, C_TEXT2, v->msg);
-        }
-        if (v->state != 1) {
-            const char *b[3];
-            int nb = setup_buttons(v, b);
-            draw_buttons(cx, 780, b, nb, v->side.open ? -1 : v->btn);
-            text_draw(F_REG, 22, cx, UI_H - 70, C_TEXT3, AL_CENTER, T("Left (from the first button): menu"));
-        }
+            title = T("Connect to Flimmertv");
+            text = T("Find and request movies and series on your Flimmertv server.\n\nFind it on the network, or enter its address, e.g. 192.168.1.10:7676. Then sign in with your Flimmertv email and password.");
+        } else if (v->state == 3) title = T("Could not sign in");
+        setup_page(cx, ICON_FILM, ACCENT, title, text, b, nb, v->side.open ? -1 : v->btn);
         side_draw(&v->side);
         return;
     }
@@ -1034,7 +978,6 @@ Screen *flimmer_screen(void) {
 }
 
 /* ---------- detail page: the title, its buttons (Request, Withdraw, Trailer) and "More like this" ---------- */
-#define MAX_SEASONS 64
 typedef struct FDetail {
     unsigned id; /* its own number: answers find it by that (never by address - a closed page's may be used again) */
     struct FDetail *next_open;
@@ -1042,10 +985,7 @@ typedef struct FDetail {
     char *backdrop, *trailer, *tagline;
     char genres[200], extra[160];
     int request_id;
-    int seasons[MAX_SEASONS], sstat[MAX_SEASONS], eps[MAX_SEASONS], n_seasons;
-    bool picker, pick[MAX_SEASONS];
-    int psel;
-    float pscroll;
+    Seasons se;
     bool requesting, loaded, failed;
     FItem sim[24];
     int n_sim, scol, focus, btn; /* focus: 0 buttons, 1 "More like this" */
@@ -1074,7 +1014,7 @@ static int detail_buttons(FDetail *d, int *k) {
     if (d->trailer) k[n++] = B_TRAILER;
     return n;
 }
-static bool can_request(FDetail *d) { return d->it.status == ST_NONE || (d->it.status == ST_PARTIAL && d->it.tv); }
+static bool can_request(FDetail *d) { return d->it.status < ST_PENDING || (d->it.status == ST_PARTIAL && d->it.tv); }
 
 static void add_sim(FDetail *d, cJSON *arr) {
     cJSON *o;
@@ -1094,17 +1034,17 @@ static void details_done(void *ud, cJSON *json, long status) {
     if (!d) return;
     if (status != 200 || !json) { d->failed = true; return; }
     d->loaded = true;
-    char *st = jdup(json, "mediaStatus");
+    char *st = json_dup(json, "mediaStatus");
     if (st) d->it.status = media_status(st);
     free(st);
-    char *ov = jdup(json, "overview");
+    char *ov = json_dup(json, "overview");
     if (ov) { free(d->it.overview); d->it.overview = ov; }
     free(d->backdrop); d->backdrop = jimg(json, "backdropUrl");
-    free(d->tagline); d->tagline = jdup(json, "tagline");
-    char *tr = jdup(json, "trailerUrl");
+    free(d->tagline); d->tagline = json_dup(json, "tagline");
+    char *tr = json_dup(json, "trailerUrl");
     if (tr && (strstr(tr, "youtube.com/") || strstr(tr, "youtu.be/")) && !strncmp(tr, "https://", 8)) d->trailer = tr;
     else free(tr);
-    d->request_id = jint(json, "requestId", 0);
+    d->request_id = json_int(json, "requestId", 0);
     cJSON *g;
     d->genres[0] = 0;
     cJSON_ArrayForEach(g, cJSON_GetObjectItem(json, "genres")) {
@@ -1113,27 +1053,20 @@ static void details_done(void *ud, cJSON *json, long status) {
         size_t l = strlen(d->genres);
         snprintf(d->genres + l, sizeof d->genres - l, "%s%s", l ? ", " : "", n->valuestring);
     }
-    int rt = jint(json, "runtime", 0);
-    if (!rt) rt = jint(json, "episodeRuntime", 0);
-    char *cert = jdup(json, "certification");
+    int rt = json_int(json, "runtime", 0);
+    if (!rt) rt = json_int(json, "episodeRuntime", 0);
+    char *cert = json_dup(json, "certification");
     d->extra[0] = 0;
     if (rt > 0) snprintf(d->extra, sizeof d->extra, T("%d min"), rt);
     if (cert) { size_t l = strlen(d->extra); snprintf(d->extra + l, sizeof d->extra - l, "%s%s", l ? "   " : "", cert); }
     free(cert);
-    d->n_seasons = 0;
+    d->se.n = 0;
     cJSON *se;
-    cJSON_ArrayForEach(se, cJSON_GetObjectItem(json, "seasons")) {
-        int num = jint(se, "seasonNumber", -1);
-        if (num <= 0 || d->n_seasons >= MAX_SEASONS) continue; /* season 0 = specials: not offered */
-        char *ss = jdup(se, "status");
-        d->sstat[d->n_seasons] = media_status(ss);
-        free(ss);
-        d->eps[d->n_seasons] = jint(se, "episodeCount", 0);
-        d->seasons[d->n_seasons++] = num;
-    }
-    if (d->it.tv && d->n_seasons) {
+    cJSON_ArrayForEach(se, cJSON_GetObjectItem(json, "seasons"))
+        season_add(&d->se, json_int(se, "seasonNumber", 0), media_status(json_str(se, "status")), json_int(se, "episodeCount", 0));
+    if (d->it.tv && d->se.n) {
         size_t l = strlen(d->extra);
-        snprintf(d->extra + l, sizeof d->extra - l, d->n_seasons == 1 ? T("%s%d season") : T("%s%d seasons"), l ? "   " : "", d->n_seasons);
+        snprintf(d->extra + l, sizeof d->extra - l, d->se.n == 1 ? T("%s%d season") : T("%s%d seasons"), l ? "   " : "", d->se.n);
     }
     add_sim(d, cJSON_GetObjectItem(json, "recommendations"));
     add_sim(d, cJSON_GetObjectItem(json, "similar"));
@@ -1152,8 +1085,7 @@ static void detail_update(Screen *s, float dt) {
     d->scroll = anim_to(d->scroll, d->focus ? 470 : 0, dt, 12);
     float t = d->scol * 230 - 560;
     d->ssx = anim_to(d->ssx, t > 0 ? t : 0, dt, 14);
-    float pt = (d->psel - 7) * 66.0f;
-    d->pscroll = anim_to(d->pscroll, pt > 0 ? pt : 0, dt, 14);
+    seasons_update(&d->se, dt);
 }
 
 static void request_done(void *ud, cJSON *json, long status) {
@@ -1161,13 +1093,12 @@ static void request_done(void *ud, cJSON *json, long status) {
     if (!d) return;
     d->requesting = false;
     if (status == 200 || status == 201) {
-        char *st = jdup(json, "status"); /* pending, or straight to processing (auto-approve) */
+        char *st = json_dup(json, "status"); /* pending, or straight to processing (auto-approve) */
         int rs = request_status(st);
         free(st);
-        d->request_id = jint(json, "id", d->request_id);
-        bool rest = false;
-        for (int i = 0; i < d->n_seasons; i++) { if (d->pick[i]) d->sstat[i] = rs == RQ_PENDING ? ST_PENDING : ST_PROCESSING; if (d->sstat[i] == ST_NONE) rest = true; }
-        d->it.status = rest ? ST_PARTIAL : rs == RQ_PENDING ? ST_PENDING : ST_PROCESSING;
+        d->request_id = json_int(json, "id", d->request_id);
+        int now = rs == RQ_PENDING ? ST_PENDING : ST_PROCESSING;
+        d->it.status = seasons_sent(&d->se, now) ? ST_PARTIAL : now;
         d->btn = 0;
         app_toast(rs == RQ_PENDING ? T("Requested: %s - waiting for approval") : T("Requested: %s - on its way"), d->it.title);
         if (live && live->left > 0) { live->left--; build_side(live); }
@@ -1181,11 +1112,7 @@ static void send_request(FDetail *d) {
     cJSON *o = cJSON_CreateObject();
     cJSON_AddStringToObject(o, "mediaType", d->it.tv ? "tv" : "movie");
     cJSON_AddNumberToObject(o, "tmdbId", d->it.tmdb);
-    if (d->it.tv) {
-        cJSON *arr = cJSON_AddArrayToObject(o, "seasons");
-        for (int i = 0; i < d->n_seasons; i++)
-            if (d->pick[i]) cJSON_AddItemToArray(arr, cJSON_CreateNumber(d->seasons[i]));
-    }
+    if (d->it.tv) seasons_json(&d->se, o);
     char *body = cJSON_PrintUnformatted(o);
     cJSON_Delete(o);
     d->requesting = true;
@@ -1198,7 +1125,7 @@ static void withdrawn(void *ud, cJSON *json, long status) {
     if (status == 204 || status == 200) {
         d->it.status = ST_NONE;
         d->request_id = 0;
-        for (int i = 0; i < d->n_seasons; i++) if (d->sstat[i] == ST_PENDING) d->sstat[i] = ST_NONE;
+        for (int i = 0; i < d->se.n; i++) if (d->se.st[i] == ST_PENDING) d->se.st[i] = ST_NONE;
         d->btn = 0;
         app_toast("%s", T("Request withdrawn"));
         if (live && live->left >= 0) { live->left++; build_side(live); }
@@ -1226,34 +1153,6 @@ static void play_trailer(FDetail *d) {
     free(t);
 }
 
-static bool picker_input(FDetail *d, const InputEvent *ev) {
-    int rows = d->n_seasons + 2;
-    switch (ev->a) {
-    case A_UP: if (d->psel > 0) d->psel--; break;
-    case A_DOWN: if (d->psel < rows - 1) d->psel++; break;
-    case A_BACK: d->picker = false; break;
-    case A_OK:
-        if (ev->repeat) break;
-        if (d->psel == 0) { /* all seasons that can still be requested, or none */
-            bool all = true;
-            for (int i = 0; i < d->n_seasons; i++) if (d->sstat[i] == ST_NONE && !d->pick[i]) all = false;
-            for (int i = 0; i < d->n_seasons; i++) d->pick[i] = d->sstat[i] == ST_NONE && !all;
-        } else if (d->psel < rows - 1) {
-            int i = d->psel - 1;
-            if (d->sstat[i] == ST_NONE) d->pick[i] = !d->pick[i];
-        } else {
-            int n = 0;
-            for (int i = 0; i < d->n_seasons; i++) n += d->pick[i];
-            if (!n) { app_toast("%s", T("Select at least one season")); break; }
-            d->picker = false;
-            send_request(d);
-        }
-        break;
-    default: break;
-    }
-    return true;
-}
-
 static void detail_destroy(Screen *s) {
     FDetail *d = s->st;
     for (FDetail **p = &open_details; *p; p = &(*p)->next_open)
@@ -1264,17 +1163,6 @@ static void detail_destroy(Screen *s) {
     for (int i = 0; i < d->n_sim; i++) fitem_free(&d->sim[i]);
     free(d);
     free(s);
-}
-
-static void draw_btn(float x, float y, const char *label, IconId ic, bool f, Color bg_off) {
-    float w = text_width(F_SEMI, 28, label) + 110;
-    Color bg = f ? C_FOCUS : bg_off;
-    if (f) ui_focus_under(x, y, w, 76, 38, 1);
-    fill_rrect(x, y, w, 76, 38, bg);
-    Color fg = f ? RGB(10, 10, 10) : C_TEXT;
-    draw_icon(ic, x + 42, y + 38, 26, fg);
-    text_draw(F_SEMI, 28, x + 70, y + 20, fg, AL_LEFT, label);
-    if (f) ui_focus_over(x, y, w, 76, 38, 1);
 }
 
 static void detail_draw(Screen *s) {
@@ -1299,24 +1187,17 @@ static void detail_draw(Screen *s) {
     if (d->btn >= nb) d->btn = nb - 1;
     float bx = x, by = 720 - sc;
     for (int i = 0; i < nb; i++) {
-        bool f = !d->focus && !d->picker && d->btn == i;
-        char lbl[64];
-        if (k[i] == B_REQUEST) {
-            const char *st = status_text(it->status);
-            if (d->failed && can_request(d)) snprintf(lbl, sizeof lbl, "%s", T("Try again"));
-            else if (d->requesting) snprintf(lbl, sizeof lbl, "%s", T("Sending…"));
-            else if (can_request(d)) snprintf(lbl, sizeof lbl, "%s", it->status == ST_PARTIAL ? T("Request more seasons") : T("Request"));
-            else snprintf(lbl, sizeof lbl, "%s", st ? st : T("Requested"));
-            bool on = can_request(d) && !d->requesting;
-            draw_btn(bx, by, lbl, on && d->failed ? ICON_RESTART : on ? ICON_STAR : ICON_CHECK, f, on ? RGBA(255, 255, 255, 40) : it->status >= ST_PARTIAL ? C_OK : ACCENT);
-        } else if (k[i] == B_WITHDRAW) {
-            snprintf(lbl, sizeof lbl, "%s", T("Withdraw request"));
-            draw_btn(bx, by, lbl, ICON_BACK, f, RGBA(255, 255, 255, 40));
-        } else {
-            snprintf(lbl, sizeof lbl, "%s", T("Trailer"));
-            draw_btn(bx, by, lbl, ICON_FILM, f, RGBA(255, 255, 255, 40));
-        }
-        bx += text_width(F_SEMI, 28, lbl) + 110 + 24;
+        bool f = !d->focus && !d->se.open && d->btn == i;
+        Color off = RGBA(255, 255, 255, 40);
+        if (k[i] == B_WITHDRAW) { bx = pill_button(bx, by, T("Withdraw request"), ICON_BACK, f, off); continue; }
+        if (k[i] == B_TRAILER) { bx = pill_button(bx, by, T("Trailer"), ICON_FILM, f, off); continue; }
+        const char *st = status_text(it->status), *lbl;
+        bool can = can_request(d), on = can && !d->requesting;
+        if (d->failed && can) lbl = T("Try again");
+        else if (d->requesting) lbl = T("Sending…");
+        else if (can) lbl = it->status == ST_PARTIAL ? T("Request more seasons") : T("Request");
+        else lbl = st ? st : T("Requested");
+        bx = pill_button(bx, by, lbl, on && d->failed ? ICON_RESTART : on ? ICON_STAR : ICON_CHECK, f, on ? off : status_color(it->status, ACCENT));
     }
     if (it->status == ST_AVAILABLE) text_draw(F_REG, 24, x, 820 - sc, C_TEXT2, AL_LEFT, T("Already in the library - watch it in Plex or Jellyfin."));
     /* More like this */
@@ -1332,61 +1213,15 @@ static void detail_draw(Screen *s) {
         }
         clip_pop();
     }
-    if (d->picker) { /* season picker */
-        fill_rect(0, 0, UI_W, UI_H, RGBA(0, 0, 0, 170));
-        int rows = d->n_seasons + 2;
-        float rh = 66, pw = 760, vis = rows < 10 ? rows : 10, ph = 130 + vis * rh;
-        float px = (UI_W - pw) / 2, py = (UI_H - ph) / 2;
-        draw_shadow(px, py, pw, ph, 24, 30, 1);
-        fill_rrect(px, py, pw, ph, 24, C_SURFACE2);
-        text_draw(F_BOLD, 34, px + 40, py + 30, C_TEXT, AL_LEFT, T("Choose seasons"));
-        clip_push(px, py + 100, pw, vis * rh);
-        for (int r = 0; r < rows; r++) {
-            float ry = py + 100 + r * rh - d->pscroll;
-            if (ry < py + 100 - rh || ry > py + ph) continue;
-            bool f = d->psel == r;
-            if (f) fill_rrect(px + 16, ry + 4, pw - 32, rh - 8, 14, r == rows - 1 ? C_FOCUS : RGBA(255, 255, 255, 30));
-            if (r == rows - 1) {
-                int n = 0;
-                for (int i = 0; i < d->n_seasons; i++) n += d->pick[i];
-                char t[64];
-                if (!n) snprintf(t, sizeof t, "%s", T("Select at least one season"));
-                else snprintf(t, sizeof t, n == 1 ? T("Request %d season") : T("Request %d seasons"), n);
-                text_draw(F_SEMI, 28, px + pw / 2, ry + 16, f ? RGB(10, 10, 10) : C_TEXT, AL_CENTER, t);
-                continue;
-            }
-            int i = r - 1;
-            bool can = r == 0 || d->sstat[i] == ST_NONE, on;
-            if (r == 0) {
-                bool any = false;
-                on = true;
-                for (int q = 0; q < d->n_seasons; q++) if (d->sstat[q] == ST_NONE) { any = true; if (!d->pick[q]) on = false; }
-                on = on && any;
-            } else on = d->pick[i] || d->sstat[i] != ST_NONE;
-            float cbx = px + 44, cby = ry + rh / 2 - 16;
-            if (on) {
-                fill_rrect(cbx, cby, 32, 32, 8, can ? C_FOCUS : (d->sstat[i] >= ST_PARTIAL ? C_OK : ACCENT));
-                draw_icon(ICON_CHECK, cbx + 16, cby + 16, 20, can ? RGB(10, 10, 10) : C_TEXT);
-            } else stroke_rrect(cbx, cby, 32, 32, 8, 3, can ? C_TEXT : C_TEXT3);
-            char lbl[48];
-            if (r == 0) snprintf(lbl, sizeof lbl, "%s", T("All seasons"));
-            else snprintf(lbl, sizeof lbl, T("Season %d"), d->seasons[i]);
-            text_draw(F_SEMI, 28, cbx + 56, ry + 16, can ? C_TEXT : C_TEXT3, AL_LEFT, lbl);
-            char info[48] = "";
-            if (r > 0) {
-                const char *st = d->sstat[i] != ST_NONE ? status_text(d->sstat[i]) : NULL;
-                if (st) snprintf(info, sizeof info, "%s", st);
-                else if (d->eps[i]) snprintf(info, sizeof info, T("%d episodes"), d->eps[i]);
-            }
-            text_draw(F_REG, 24, px + pw - 44, ry + 20, C_TEXT3, AL_RIGHT, info);
-        }
-        clip_pop();
-    }
+    if (d->se.open) seasons_draw(&d->se, ACCENT);
 }
 
 static bool detail_input(Screen *s, const InputEvent *ev) {
     FDetail *d = s->st;
-    if (d->picker) return picker_input(d, ev);
+    if (d->se.open) {
+        if (seasons_input(&d->se, ev)) send_request(d);
+        return true;
+    }
     if (d->focus) { /* the "More like this" row */
         if (ev->a == A_UP) d->focus = 0;
         else if (ev->a == A_LEFT) { if (d->scol > 0) d->scol--; }
@@ -1409,16 +1244,8 @@ static bool detail_input(Screen *s, const InputEvent *ev) {
     if (!can_request(d) || d->requesting) return true;
     if (d->failed) { detail_fetch(d); return true; }
     if (!d->loaded) { app_toast("%s", T("Loading…")); return true; }
-    if (d->it.tv) {
-        int n = 0;
-        for (int i = 0; i < d->n_seasons; i++) { d->pick[i] = d->sstat[i] == ST_NONE; n += d->pick[i]; }
-        if (!n) { app_toast("%s", T("All seasons are already requested or available")); return true; }
-        d->picker = true;
-        d->psel = 0;
-        d->pscroll = 0;
-        return true;
-    }
-    send_request(d);
+    if (d->it.tv) seasons_open(&d->se);
+    else send_request(d);
     return true;
 }
 

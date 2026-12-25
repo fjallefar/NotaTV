@@ -9,6 +9,7 @@
  * cfg stats_on=0: nothing is logged (and the log is deleted). */
 #define _GNU_SOURCE
 #include "tv.h"
+#include "file_replace.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,19 +47,18 @@ static void stats_write(char kind, const char *app, double secs, const char *gro
 
 /* keep the lines a filter likes (rewrite through a temp file) */
 static void stats_rewrite(bool (*keep)(const char *line, const void *ud), const void *ud) {
-    char path[512], tmp[540];
+    char path[512];
     log_path(path, sizeof path);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
+    ReplaceFile r;
     FILE *in = fopen(path, "r");
     if (!in) return;
-    FILE *out = fopen(tmp, "w");
+    FILE *out = replace_open(&r, path);
     if (!out) { fclose(in); return; }
     char line[512];
     while (fgets(line, sizeof line, in))
         if (keep(line, ud)) fputs(line, out);
     fclose(in);
-    fclose(out);
-    rename(tmp, path);
+    replace_done(&r);
 }
 
 static bool keep_recent(const char *line, const void *ud) {

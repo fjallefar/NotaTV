@@ -18,6 +18,7 @@
  * counts the seconds itself - so a playing film does not wake the phone every second.
  * <dir> is /run/notatv, TVSHELL_PHONE_DIR overrides it (PC tests with scripts/mocks/phone-mock.py). */
 #include "tv.h"
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 #include "vendor/stb_image_write.h"
 #include <fcntl.h>
@@ -159,17 +160,13 @@ static bool watched(void) {
 }
 
 static void write_state(const char *body) {
-    char p[512], tmp[520];
+    char p[512];
     snprintf(p, sizeof p, "%s/phone-state.json", dir());
-    snprintf(tmp, sizeof tmp, "%s.tmp", p);
-    int fd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0600);
-    if (fd < 0) return;
-    FILE *f = fdopen(fd, "w");
-    if (!f) { close(fd); return; }
+    ReplaceFile r;
+    FILE *f = replace_open(&r, p);
+    if (!f) return;
     fprintf(f, "{\"g\":%d,%s\n", gen, body + 1); /* body starts with "{" */
-    bool ok = fclose(f) == 0;
-    if (ok) rename(tmp, p);
-    else unlink(tmp);
+    replace_done(&r);
 }
 
 void phone_state_tick(void) {

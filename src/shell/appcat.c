@@ -14,6 +14,7 @@
  * Boxes from before the App Store (NotaTV 1.0.x had the apps built in) get the apps they had - every app not turned
  * off with app_<id>=0 - downloaded once by themselves (cfg apps_migrated). */
 #include "tv.h"
+#include "json_util.h"
 #include "vendor/cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -96,7 +97,6 @@ static Color jcolor(cJSON *a) {
     }
     return c;
 }
-static const char *jstr(cJSON *o, const char *k) { const char *s = cJSON_GetStringValue(cJSON_GetObjectItem(o, k)); return s ? s : ""; }
 
 /* ---------- the apps' own pictures (shown in the App Store before an app is installed) ---------- */
 static const char *icon_dir(void) {
@@ -229,10 +229,10 @@ static void tools_parse(cJSON *arr) {
         if (n_tools >= MAX_TOOLS) break;
         CatTool *t = &tools[n_tools];
         memset(t, 0, sizeof *t);
-        snprintf(t->id, sizeof t->id, "%s", jstr(a, "id"));
-        snprintf(t->version, sizeof t->version, "%s", jstr(a, "version"));
-        snprintf(t->file, sizeof t->file, "%s", jstr(a, "file"));
-        snprintf(t->sha, sizeof t->sha, "%s", jstr(a, "sha256"));
+        snprintf(t->id, sizeof t->id, "%s", json_str(a, "id"));
+        snprintf(t->version, sizeof t->version, "%s", json_str(a, "version"));
+        snprintf(t->file, sizeof t->file, "%s", json_str(a, "file"));
+        snprintf(t->sha, sizeof t->sha, "%s", json_str(a, "sha256"));
         /* the same checks apppkg makes */
         bool ok = t->id[0] && strlen(t->id) <= 32 && t->version[0] && t->file[0] && strlen(t->sha) == 64;
         for (const char *p = t->id; ok && *p; p++) ok = (*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '-' || *p == '_';
@@ -280,14 +280,14 @@ static void cat_done(void *arg) {
             if (n_cat >= MAX_CAT) break;
             CatApp *c = &cat[n_cat];
             memset(c, 0, sizeof *c);
-            snprintf(c->id, sizeof c->id, "%s", jstr(a, "id"));
-            snprintf(c->version, sizeof c->version, "%s", jstr(a, "version"));
-            snprintf(c->file, sizeof c->file, "%s", jstr(a, "file"));
-            snprintf(c->sha, sizeof c->sha, "%s", jstr(a, "sha256"));
+            snprintf(c->id, sizeof c->id, "%s", json_str(a, "id"));
+            snprintf(c->version, sizeof c->version, "%s", json_str(a, "version"));
+            snprintf(c->file, sizeof c->file, "%s", json_str(a, "file"));
+            snprintf(c->sha, sizeof c->sha, "%s", json_str(a, "sha256"));
             cJSON *tr = cJSON_GetObjectItem(cJSON_GetObjectItem(a, "i18n"), i18n_lang());
-            snprintf(c->name, sizeof c->name, "%s", *jstr(tr, "name") ? jstr(tr, "name") : jstr(a, "name"));
-            snprintf(c->desc, sizeof c->desc, "%s", *jstr(tr, "desc") ? jstr(tr, "desc") : jstr(a, "desc"));
-            c->icon = icon_by_name(jstr(a, "icon"));
+            snprintf(c->name, sizeof c->name, "%s", *json_str(tr, "name") ? json_str(tr, "name") : json_str(a, "name"));
+            snprintf(c->desc, sizeof c->desc, "%s", *json_str(tr, "desc") ? json_str(tr, "desc") : json_str(a, "desc"));
+            c->icon = icon_by_name(json_str(a, "icon"));
             c->c1 = jcolor(cJSON_GetObjectItem(a, "c1"));
             c->c2 = jcolor(cJSON_GetObjectItem(a, "c2"));
             c->fg = jcolor(cJSON_GetObjectItem(a, "fg"));
@@ -301,7 +301,7 @@ static void cat_done(void *arg) {
             /* what is new: {"summary": "...", "points": ["...", ...]}, translated in i18n.<lang>.changes */
             cJSON *ch = cJSON_GetObjectItem(tr, "changes");
             if (!cJSON_IsObject(ch)) ch = cJSON_GetObjectItem(a, "changes");
-            snprintf(c->news, sizeof c->news, "%s", jstr(ch, "summary"));
+            snprintf(c->news, sizeof c->news, "%s", json_str(ch, "summary"));
             cJSON *pt;
             cJSON_ArrayForEach(pt, cJSON_GetObjectItem(ch, "points")) {
                 if (c->n_points >= 4) break;
@@ -313,8 +313,8 @@ static void cat_done(void *arg) {
             for (const char *p = c->sha; ok && *p; p++) ok = (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f');
             for (const char *p = c->file; ok && *p; p++) ok = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("._-", *p);
             /* the app's own picture: a plain .png name and a hex SHA256, like the package */
-            snprintf(c->icon_file, sizeof c->icon_file, "%s", jstr(a, "icon_file"));
-            snprintf(c->icon_sha, sizeof c->icon_sha, "%s", jstr(a, "icon_sha256"));
+            snprintf(c->icon_file, sizeof c->icon_file, "%s", json_str(a, "icon_file"));
+            snprintf(c->icon_sha, sizeof c->icon_sha, "%s", json_str(a, "icon_sha256"));
             bool iok = strlen(c->icon_sha) == 64 && strlen(c->icon_file) > 4 && !strcmp(c->icon_file + strlen(c->icon_file) - 4, ".png");
             for (const char *p = c->icon_sha; iok && *p; p++) iok = (*p >= '0' && *p <= '9') || (*p >= 'a' && *p <= 'f');
             for (const char *p = c->icon_file; iok && *p; p++) iok = (*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || strchr("._-", *p);

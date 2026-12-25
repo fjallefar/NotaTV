@@ -20,6 +20,7 @@ make -s -C "$ROOT/src/apps" CFLAGS="$SAN" LDFLAGS="-fsanitize=address,undefined"
 # no helper scripts: keys in Settings must never run e.g. "power reboot" or "wifi" on the machine running the test
 mkdir -p "$OUT/no-helpers"
 export TVSHELL_HELPERS="$OUT/no-helpers"
+export TVSHELL_NOSCAN=1 # and never look for servers on the network of the machine running the test
 export ASAN_OPTIONS=detect_leaks=0:halt_on_error=1:abort_on_error=0
 export UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1
 fail=0

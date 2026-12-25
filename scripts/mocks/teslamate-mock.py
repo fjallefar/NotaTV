@@ -1,6 +1,6 @@
 # Fake TeslaMate for UI tests: a tiny MQTT 3.1.1 broker on 127.0.0.1 that publishes made-up cars.
 # Usage: NCARS=3 python3 scripts/mocks/teslamate-mock.py 18830   (then tesla_host=127.0.0.1, tesla_port=18830,
-# TVSHELL_TESLA_NOSCAN=1, and the test script o:app:tesla). Never point the tests at a real TeslaMate.
+# TVSHELL_NOSCAN=1, and the test script o:app:tesla). Never point the tests at a real TeslaMate.
 import socket, sys, threading, json, os
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 18830
 NCARS = int(os.environ.get("NCARS", "2"))

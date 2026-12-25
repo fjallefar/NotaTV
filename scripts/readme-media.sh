@@ -24,7 +24,7 @@ setup() {
 	printf '#!/bin/sh\n[ "$1" = ip ] && echo 192.168.1.20\nexit 0\n' > "$W/helpers/net"
 	chmod +x "$W/helpers/net"
 	ln -sf "$ROOT/external/board/notatv/rootfs-overlay/usr/libexec/notatv/apppkg" "$W/helpers/apppkg"
-	export TVSHELL_HELPERS=$W/helpers TVSHELL_TESLA_NOSCAN=1 TIMEOUT=170
+	export TVSHELL_HELPERS=$W/helpers TVSHELL_NOSCAN=1 TIMEOUT=170
 	make -s -C "$ROOT/src/shell" tvshell; make -s -C "$ROOT/src/apps"
 	MOCK_ART=$DEMO/mock MOCK_STARTED="1:0.42,3:0.71,2:0.18,7:0.55,s:0.35" python3 "$ROOT/scripts/mocks/peezy-mock.py" >/dev/null 2>&1 & MOCKS=$!
 	NCARS=2 python3 "$ROOT/scripts/mocks/teslamate-mock.py" 18830 >/dev/null 2>&1 & MOCKS="$MOCKS $!"

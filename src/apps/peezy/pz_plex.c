@@ -100,10 +100,6 @@ static char *img(const PzServer *s, const char *path, int w, int h) {
     free(e);
     return u;
 }
-static const char *str(const cJSON *o, const char *k) {
-    const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(o, k));
-    return v && *v ? v : NULL;
-}
 
 /* ---------- items ---------- */
 static PzType type_of(const char *t) {
@@ -119,7 +115,7 @@ static PzType type_of(const char *t) {
 static void parse(const PzServer *s, int si, const cJSON *m, PzItem *it) {
     memset(it, 0, sizeof *it);
     it->srv = si;
-    it->type = type_of(str(m, "type"));
+    it->type = type_of(json_opt(m, "type"));
     it->id = json_dup(m, "ratingKey");
     it->title = json_dup(m, "title");
     it->summary = json_dup(m, "summary");
@@ -150,33 +146,33 @@ static void parse(const PzServer *s, int si, const cJSON *m, PzItem *it) {
         it->episode = (int)json_num(m, "index");
     }
     /* images: posters are the show's for episodes; the 16:9 picture is the episode's still or the backdrop */
-    it->playlist = str(m, "type") && !strcmp(str(m, "type"), "playlist");
+    it->playlist = json_opt(m, "type") && !strcmp(json_opt(m, "type"), "playlist");
     if (it->playlist) {
         it->children = (int)json_num(m, "leafCount");
         it->dur = json_num(m, "duration") / 1000.0;
     }
-    const char *poster = it->playlist && str(m, "composite") ? str(m, "composite") : it->type == PT_EPISODE ? (str(m, "grandparentThumb") ? str(m, "grandparentThumb") : str(m, "thumb"))
-                       : it->type == PT_SEASON && !str(m, "thumb") ? str(m, "parentThumb") : str(m, "thumb");
-    const char *art = str(m, "art") ? str(m, "art") : str(m, "grandparentArt");
+    const char *poster = it->playlist && json_opt(m, "composite") ? json_opt(m, "composite") : it->type == PT_EPISODE ? (json_opt(m, "grandparentThumb") ? json_opt(m, "grandparentThumb") : json_opt(m, "thumb"))
+                       : it->type == PT_SEASON && !json_opt(m, "thumb") ? json_opt(m, "parentThumb") : json_opt(m, "thumb");
+    const char *art = json_opt(m, "art") ? json_opt(m, "art") : json_opt(m, "grandparentArt");
     it->poster = img(s, poster, 400, 600);
-    it->thumb = it->type == PT_EPISODE ? img(s, str(m, "thumb"), 768, 432) : img(s, art, 768, 432);
+    it->thumb = it->type == PT_EPISODE ? img(s, json_opt(m, "thumb"), 768, 432) : img(s, art, 768, 432);
     it->backdrop = img(s, art, 1920, 1080);
     /* extras (clips): their own 16:9 still; trailers are found by subtype (Plezy: "trailer", extraType 1) */
-    if (str(m, "type") && !strcmp(str(m, "type"), "clip")) {
-        const char *sub = str(m, "subtype");
+    if (json_opt(m, "type") && !strcmp(json_opt(m, "type"), "clip")) {
+        const char *sub = json_opt(m, "subtype");
         it->trailer = (sub && !strcmp(sub, "trailer")) || json_num(m, "extraType") == 1;
-        if (str(m, "thumb")) { free(it->thumb); it->thumb = img(s, str(m, "thumb"), 768, 432); }
+        if (json_opt(m, "thumb")) { free(it->thumb); it->thumb = img(s, json_opt(m, "thumb"), 768, 432); }
     }
     const cJSON *im;
     cJSON_ArrayForEach(im, cJSON_GetObjectItem(m, "Image")) {
-        const char *ty = str(im, "type");
-        if (ty && !strcmp(ty, "clearLogo")) { it->logo = img(s, str(im, "url"), 900, 260); break; }
+        const char *ty = json_opt(im, "type");
+        if (ty && !strcmp(ty, "clearLogo")) { it->logo = img(s, json_opt(im, "url"), 900, 260); break; }
     }
     /* external ids (folding the same title on two servers) */
     char g[300] = "";
     const cJSON *gu;
     cJSON_ArrayForEach(gu, cJSON_GetObjectItem(m, "Guid")) {
-        const char *id = str(gu, "id");
+        const char *id = json_opt(gu, "id");
         if (id && strlen(g) + strlen(id) + 2 < sizeof g) { strcat(g, id); strcat(g, "|"); }
     }
     if (g[0]) it->guid = str_dup(g);
@@ -188,7 +184,7 @@ static int parse_list(const PzServer *s, int si, const cJSON *arr, PzItem **out,
     int n = n0;
     const cJSON *m;
     cJSON_ArrayForEach(m, arr) {
-        if (!str(m, "ratingKey")) continue;
+        if (!json_opt(m, "ratingKey")) continue;
         *out = xrealloc(*out, sizeof **out * (n + 1));
         parse(s, si, m, &(*out)[n++]);
     }
@@ -203,10 +199,10 @@ static int hubs(const PzServer *s, int si, const char *path, PzRow **out) {
     int n = 0;
     const cJSON *h;
     cJSON_ArrayForEach(h, cJSON_GetObjectItem(mc(j), "Hub")) {
-        const char *id = str(h, "hubIdentifier"), *ty = str(h, "type");
+        const char *id = json_opt(h, "hubIdentifier"), *ty = json_opt(h, "type");
         if (ty && strcmp(ty, "movie") && strcmp(ty, "show") && strcmp(ty, "episode") && strcmp(ty, "mixed") && strcmp(ty, "season")) continue;
         PzRow r = {0};
-        snprintf(r.title, sizeof r.title, "%s", str(h, "title") ? str(h, "title") : "");
+        snprintf(r.title, sizeof r.title, "%s", json_opt(h, "title") ? json_opt(h, "title") : "");
         r.cont = id && (strstr(id, "continue") || strstr(id, "ondeck") || strstr(id, "onDeck") || strstr(id, "inprogress"));
         r.n = parse_list(s, si, cJSON_GetObjectItem(h, "Metadata"), &r.it, 0);
         if (!r.n) { free(r.it); continue; }
@@ -242,7 +238,7 @@ static int p_libraries(const PzServer *s, int si, PzLib **out) {
     int n = 0;
     const cJSON *d;
     cJSON_ArrayForEach(d, cJSON_GetObjectItem(mc(j), "Directory")) {
-        const char *ty = str(d, "type"), *key = str(d, "key");
+        const char *ty = json_opt(d, "type"), *key = json_opt(d, "key");
         if (!ty || !key) continue;
         PzLibKind k = !strcmp(ty, "movie") ? PL_MOVIES : !strcmp(ty, "show") ? PL_SHOWS : !strcmp(ty, "artist") ? PL_MUSIC : PL_OTHER;
         if (k == PL_OTHER) continue;
@@ -252,7 +248,7 @@ static int p_libraries(const PzServer *s, int si, PzLib **out) {
         l->srv = si;
         l->kind = k;
         snprintf(l->id, sizeof l->id, "%s", key);
-        snprintf(l->title, sizeof l->title, "%s", str(d, "title") ? str(d, "title") : key);
+        snprintf(l->title, sizeof l->title, "%s", json_opt(d, "title") ? json_opt(d, "title") : key);
     }
     cJSON_Delete(j);
     return n;
@@ -321,7 +317,7 @@ static int p_genres(const PzServer *s, int si, const PzLib *lib, PzItem **out) {
         free(path);
         const cJSON *d;
         cJSON_ArrayForEach(d, cJSON_GetObjectItem(mc(j), "Directory")) {
-            const char *t = str(d, "title"), *k = str(d, "key");
+            const char *t = json_opt(d, "title"), *k = json_opt(d, "key");
             if (!t || !k) continue;
             char *val = pass ? str_dup(k) : qparam(k, "genre");
             if (!val || !*val) { free(val); continue; }
@@ -332,7 +328,7 @@ static int p_genres(const PzServer *s, int si, const PzLib *lib, PzItem **out) {
             g->type = PT_OTHER;
             g->title = str_dup(t);
             g->id = val;
-            const char *th = str(d, "thumb");
+            const char *th = json_opt(d, "thumb");
             char *art = th ? qparam(th, "url") : NULL; /* the category picture is a transcode of the art */
             g->thumb = img(s, art ? art : th, 768, 432);
             free(art);
@@ -379,7 +375,7 @@ static int p_letters(const PzServer *s, const PzLib *lib, const PzQuery *q, PzLe
     int n = 0;
     const cJSON *d;
     cJSON_ArrayForEach(d, cJSON_GetObjectItem(mc(j), "Directory")) {
-        const char *t = str(d, "title") ? str(d, "title") : str(d, "key");
+        const char *t = json_opt(d, "title") ? json_opt(d, "title") : json_opt(d, "key");
         int c = (int)json_num(d, "size");
         if (!t || c <= 0) continue;
         *out = xrealloc(*out, sizeof **out * (n + 1));
@@ -447,7 +443,7 @@ static int p_cast(const PzServer *s, int si, const PzItem *it, PzItem **out) {
         p->id = json_dup(r, "id");
         p->title = json_dup(r, "tag");
         p->summary = json_dup(r, "role");
-        const char *th = str(r, "thumb");
+        const char *th = json_opt(r, "thumb");
         if (th) p->poster = str_dup(th); /* plex.tv / metadata host - already a full address */
     }
     cJSON_Delete(j);
@@ -540,7 +536,7 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     const cJSON *m = cJSON_GetArrayItem(cJSON_GetObjectItem(mc(j), "Metadata"), 0);
     const cJSON *media = cJSON_GetArrayItem(cJSON_GetObjectItem(m, "Media"), 0);
     const cJSON *part = cJSON_GetArrayItem(cJSON_GetObjectItem(media, "Part"), 0);
-    const char *key = str(part, "key");
+    const char *key = json_opt(part, "key");
     if (!key) { cJSON_Delete(j); return false; }
     out->width = (int)json_num(media, "width");
     /* the tracks chosen in Plex (mpv numbers the audio and the embedded subtitles from 1; files come after) */
@@ -555,21 +551,21 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
         bool sel = cJSON_IsTrue(cJSON_GetObjectItem(st, "selected"));
         if (sel && ty == 2) plex_a = sid;
         if (sel && ty == 3) plex_s = sid;
-        int rk = ty == 2 || ty == 3 ? pz_lang_rank(ty == 2 ? "audio_lang" : "sub_lang", str(st, "languageCode")) : -1;
+        int rk = ty == 2 || ty == 3 ? pz_lang_rank(ty == 2 ? "audio_lang" : "sub_lang", json_opt(st, "languageCode")) : -1;
         if (rk >= 0 && ty == 2 && rk < rank_a) { rank_a = rk; lang_a = sid; }
         if (rk >= 0 && ty == 3 && rk < rank_s && !cJSON_IsTrue(cJSON_GetObjectItem(st, "forced"))) { rank_s = rk; lang_s = sid; }
         /* a choice made on the detail page wins (it is also saved in Plex, but that may have failed) */
         if (pick && ty == 2 && pick->audio > 0) sel = sid == pick->audio;
         if (pick && ty == 3 && pick->sub) sel = pick->sub > 0 && sid == pick->sub;
         if (ty == 1) {
-            const char *trc = str(st, "colorTrc");
+            const char *trc = json_opt(st, "colorTrc");
             if (trc && (!strcmp(trc, "smpte2084") || !strcmp(trc, "arib-std-b67"))) out->hdr = 2;
         } else if (ty == 2) {
             na++;
             if (sel) { aid = na; chosen_a = sid; }
         } else if (ty == 3) {
             if (sel) chosen_sub = sid;
-            const char *k = str(st, "key");
+            const char *k = json_opt(st, "key");
             if (!k) { nemb++; if (sel) sid_emb = nemb; }
             else {
                 next++;
@@ -617,7 +613,7 @@ static bool p_play(const PzServer *s, const PzItem *it, const PzPlayOpt *o, PzPl
     out->extra = ex;
     const cJSON *mk;
     cJSON_ArrayForEach(mk, cJSON_GetObjectItem(m, "Marker")) {
-        const char *ty = str(mk, "type");
+        const char *ty = json_opt(mk, "type");
         if (!ty || out->skip.n >= (int)(sizeof out->skip.m / sizeof out->skip.m[0])) continue;
         bool credits = !strcmp(ty, "credits");
         if (!credits && strcmp(ty, "intro")) continue;
@@ -662,8 +658,8 @@ static int p_extras(const PzServer *s, int si, const PzItem *it, PzItem **out) {
 }
 
 static void label_of(const cJSON *st, char *out, size_t n) {
-    const char *t = str(st, "extendedDisplayTitle") ? str(st, "extendedDisplayTitle") : str(st, "displayTitle");
-    const char *lang = str(st, "language");
+    const char *t = json_opt(st, "extendedDisplayTitle") ? json_opt(st, "extendedDisplayTitle") : json_opt(st, "displayTitle");
+    const char *lang = json_opt(st, "language");
     snprintf(out, n, "%s", t ? t : lang ? lang : T("Unknown"));
 }
 
@@ -679,7 +675,7 @@ static bool p_tracks(const PzServer *s, const PzItem *it, PzTracks *t) {
     if (!part) { cJSON_Delete(j); return false; }
     snprintf(t->part, sizeof t->part, "%d", (int)json_num(part, "id"));
     /* the picture: "4K • HDR" / "1080p • Dolby Vision" */
-    const char *res = str(media, "videoResolution");
+    const char *res = json_opt(media, "videoResolution");
     char rs[16] = "";
     if (res && !strcmp(res, "4k")) snprintf(rs, sizeof rs, "4K");
     else if (res && isdigit((unsigned char)res[0])) snprintf(rs, sizeof rs, "%sp", res);
@@ -689,7 +685,7 @@ static bool p_tracks(const PzServer *s, const PzItem *it, PzTracks *t) {
         int ty = (int)json_num(st, "streamType");
         bool sel = cJSON_IsTrue(cJSON_GetObjectItem(st, "selected"));
         if (ty == 1) {
-            const char *trc = str(st, "colorTrc");
+            const char *trc = json_opt(st, "colorTrc");
             if (cJSON_IsTrue(cJSON_GetObjectItem(st, "DOVIPresent"))) hdr = "Dolby Vision";
             else if (trc && (!strcmp(trc, "smpte2084") || !strcmp(trc, "arib-std-b67"))) hdr = "HDR";
         } else if (ty == 2 && t->na < 24) {
@@ -728,9 +724,9 @@ static int sub_keys(const PzServer *s, const PzItem *it, char ***out) {
     int n = 0;
     const cJSON *st;
     cJSON_ArrayForEach(st, cJSON_GetObjectItem(part, "Stream")) {
-        if ((int)json_num(st, "streamType") != 3 || !str(st, "key")) continue;
+        if ((int)json_num(st, "streamType") != 3 || !json_opt(st, "key")) continue;
         *out = xrealloc(*out, sizeof **out * (n + 1));
-        (*out)[n++] = str_dup(str(st, "key"));
+        (*out)[n++] = str_dup(json_opt(st, "key"));
     }
     cJSON_Delete(j);
     return n;
@@ -750,7 +746,7 @@ static int p_sub_search(const PzServer *s, const PzItem *it, PzSubHit **out) {
         free(path);
         const cJSON *st;
         cJSON_ArrayForEach(st, cJSON_GetObjectItem(mc(j), "Stream")) {
-            const char *k = str(st, "key"), *dt = str(st, "displayTitle"), *t = str(st, "title"), *lg = str(st, "language");
+            const char *k = json_opt(st, "key"), *dt = json_opt(st, "displayTitle"), *t = json_opt(st, "title"), *lg = json_opt(st, "language");
             if (!k || n >= 24) continue;
             *out = xrealloc(*out, sizeof **out * (n + 1));
             PzSubHit *h = &(*out)[n++];
@@ -801,7 +797,7 @@ const PzBackend pz_plex_backend = {p_rows, p_cont, p_libraries, p_items, p_genre
 bool pz_plex_pin_new(PzPin *pin) {
     memset(pin, 0, sizeof *pin);
     cJSON *j = req("POST", PLEX_TV "/api/v2/pins?strong=false", NULL, 15, NULL);
-    const char *code = str(j, "code");
+    const char *code = json_opt(j, "code");
     pin->id = (long)json_num(j, "id");
     if (code) snprintf(pin->code, sizeof pin->code, "%s", code);
     cJSON_Delete(j);
@@ -814,7 +810,7 @@ bool pz_plex_pin_check(PzPin *pin, char *token, size_t n) {
     cJSON *j = req("GET", url, NULL, 10, &st);
     pin->gone = st == 404 || st == 410;
     free(url);
-    const char *t = str(j, "authToken");
+    const char *t = json_opt(j, "authToken");
     bool ok = t != NULL;
     if (ok) snprintf(token, n, "%s", t);
     cJSON_Delete(j);
@@ -828,7 +824,7 @@ static bool pick_uri(const cJSON *res, const char *token, char *out, size_t n) {
         cJSON_ArrayForEach(c, cJSON_GetObjectItem(res, "connections")) {
             bool local = cJSON_IsTrue(cJSON_GetObjectItem(c, "local")), relay = cJSON_IsTrue(cJSON_GetObjectItem(c, "relay"));
             if ((local ? 0 : relay ? 2 : 1) != pass) continue;
-            const char *uri = str(c, "uri");
+            const char *uri = json_opt(c, "uri");
             if (!uri) continue;
             char *url = str_printf("%s/identity", uri);
             long st = 0;
@@ -843,24 +839,24 @@ static bool pick_uri(const cJSON *res, const char *token, char *out, size_t n) {
 void pz_plex_find(const char *token, PzPlexFound *f) {
     memset(f, 0, sizeof *f);
     cJSON *u = req("GET", PLEX_TV "/api/v2/user", token, 15, NULL);
-    const char *un = str(u, "username") ? str(u, "username") : str(u, "title");
+    const char *un = json_opt(u, "username") ? json_opt(u, "username") : json_opt(u, "title");
     if (un) snprintf(f->user, sizeof f->user, "%s", un);
-    if (str(u, "uuid")) snprintf(f->id, sizeof f->id, "%s", str(u, "uuid"));
+    if (json_opt(u, "uuid")) snprintf(f->id, sizeof f->id, "%s", json_opt(u, "uuid"));
     cJSON_Delete(u);
     cJSON *arr = req("GET", PLEX_TV "/api/v2/resources?includeHttps=1&includeRelay=1", token, 20, NULL);
     if (!arr) return;
     f->ok = true;
     const cJSON *r;
     cJSON_ArrayForEach(r, arr) {
-        const char *prov = str(r, "provides");
+        const char *prov = json_opt(r, "provides");
         if (!prov || !strstr(prov, "server") || f->n >= PZ_MAX_SRV) continue;
         PzServer *s = &f->s[f->n];
         memset(s, 0, sizeof *s);
         s->kind = PZ_PLEX;
         s->account = -1;
-        snprintf(s->id, sizeof s->id, "%s", str(r, "clientIdentifier") ? str(r, "clientIdentifier") : "");
-        snprintf(s->name, sizeof s->name, "%s", str(r, "name") ? str(r, "name") : "Plex");
-        snprintf(s->token, sizeof s->token, "%s", str(r, "accessToken") ? str(r, "accessToken") : token);
+        snprintf(s->id, sizeof s->id, "%s", json_opt(r, "clientIdentifier") ? json_opt(r, "clientIdentifier") : "");
+        snprintf(s->name, sizeof s->name, "%s", json_opt(r, "name") ? json_opt(r, "name") : "Plex");
+        snprintf(s->token, sizeof s->token, "%s", json_opt(r, "accessToken") ? json_opt(r, "accessToken") : token);
         s->owned = cJSON_IsTrue(cJSON_GetObjectItem(r, "owned"));
         s->enabled = true;
         if (!s->id[0]) continue;
@@ -869,8 +865,8 @@ void pz_plex_find(const char *token, PzPlexFound *f) {
             const cJSON *c;
             cJSON_ArrayForEach(c, cJSON_GetObjectItem(r, "connections")) {
                 bool local = cJSON_IsTrue(cJSON_GetObjectItem(c, "local")), relay = cJSON_IsTrue(cJSON_GetObjectItem(c, "relay"));
-                if ((local ? 0 : relay ? 2 : 1) != pass || !str(c, "uri") || s->nalt >= 4) continue;
-                snprintf(s->alt[s->nalt++], sizeof s->alt[0], "%s", str(c, "uri"));
+                if ((local ? 0 : relay ? 2 : 1) != pass || !json_opt(c, "uri") || s->nalt >= 4) continue;
+                snprintf(s->alt[s->nalt++], sizeof s->alt[0], "%s", json_opt(c, "uri"));
             }
         }
         pick_uri(r, s->token, s->url, sizeof s->url); /* no address: kept (shown as offline) */

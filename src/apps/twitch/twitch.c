@@ -111,7 +111,6 @@ static void tw_form(const char *url, const char *body, void (*done)(void *, cJSO
     tw_submit(r);
 }
 
-
 /* renewal: the refresh token can only be used once, so both are saved again. Only one renewal at a time: the home row
    and the app may both be told that the token has expired, and the other then waits for the same renewal */
 static bool renewing;

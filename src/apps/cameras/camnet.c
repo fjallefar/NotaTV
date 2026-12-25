@@ -4,13 +4,13 @@
 #define _GNU_SOURCE
 #include "tv.h"
 #include "camnet.h"
+#include "json_util.h"
 #include "vendor/cJSON.h"
+#include "lan_scan.h"
 #include <arpa/inet.h>
 #include <curl/curl.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <ifaddrs.h>
-#include <net/if.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -273,8 +273,6 @@ static cJSON *reo_cmd(const char *base, const char *token, const char *cmd, cJSO
     cJSON_Delete(j);
     return v;
 }
-static const char *jstr(const cJSON *o, const char *k) { const char *s = cJSON_GetStringValue(cJSON_GetObjectItem(o, k)); return s ? s : ""; }
-static int jint(const cJSON *o, const char *k, int def) { const cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsNumber(v) ? v->valueint : def; }
 
 void reolink_setup(const char *host, const char *user, const char *pass, SetupRes *r) {
     memset(r, 0, sizeof *r);
@@ -293,7 +291,7 @@ void reolink_setup(const char *host, const char *user, const char *pass, SetupRe
         cJSON_AddStringToObject(u, "password", pass);
         int code;
         cJSON *v = reo_cmd(bases[i], NULL, "Login", p, &code);
-        const char *t = jstr(cJSON_GetObjectItem(v, "Token"), "name");
+        const char *t = json_str(cJSON_GetObjectItem(v, "Token"), "name");
         if (*t) { snprintf(token, sizeof token, "%s", t); snprintf(base, sizeof base, "%s", bases[i]); }
         else if (code != -2) r->err = SETUP_AUTH; /* it answered as a Reolink, but said no */
         cJSON_Delete(v);
@@ -304,15 +302,15 @@ void reolink_setup(const char *host, const char *user, const char *pass, SetupRe
 
     cJSON *dev = reo_cmd(base, token, "GetDevInfo", NULL, NULL);
     cJSON *di = cJSON_GetObjectItem(dev, "DevInfo");
-    int nch = jint(di, "channelNum", 1);
-    const char *dname = *jstr(di, "name") ? jstr(di, "name") : *jstr(di, "model") ? jstr(di, "model") : "Reolink";
+    int nch = json_int(di, "channelNum", 1);
+    const char *dname = *json_str(di, "name") ? json_str(di, "name") : *json_str(di, "model") ? json_str(di, "model") : "Reolink";
 
     /* RTSP is off by default on newer firmware: turn it on (that is what the user is setting up) */
     int rtsp_port = 554;
     cJSON *np = reo_cmd(base, token, "GetNetPort", NULL, NULL);
     cJSON *port = cJSON_GetObjectItem(np, "NetPort");
     if (port) {
-        rtsp_port = jint(port, "rtspPort", 554);
+        rtsp_port = json_int(port, "rtspPort", 554);
         cJSON *en = cJSON_GetObjectItem(port, "rtspEnable");
         if (cJSON_IsNumber(en) && en->valueint == 0) {
             cJSON *p = cJSON_CreateObject(), *cp = cJSON_Duplicate(port, true);
@@ -333,9 +331,9 @@ void reolink_setup(const char *host, const char *user, const char *pass, SetupRe
         const cJSON *it;
         cJSON_ArrayForEach(it, cJSON_GetObjectItem(csv, "status")) {
             if (nc >= 16) break;
-            if (!jint(it, "online", 1)) continue;
-            chans[nc] = jint(it, "channel", nc);
-            snprintf(names[nc], sizeof names[nc], "%s", *jstr(it, "name") ? jstr(it, "name") : dname);
+            if (!json_int(it, "online", 1)) continue;
+            chans[nc] = json_int(it, "channel", nc);
+            snprintf(names[nc], sizeof names[nc], "%s", *json_str(it, "name") ? json_str(it, "name") : dname);
             nc++;
         }
         cJSON_Delete(csv);
@@ -351,7 +349,7 @@ void reolink_setup(const char *host, const char *user, const char *pass, SetupRe
         cJSON *pe = cJSON_CreateObject();
         cJSON_AddNumberToObject(pe, "channel", ch);
         cJSON *encv = reo_cmd(base, token, "GetEnc", pe, NULL);
-        bool h265 = !strcmp(jstr(cJSON_GetObjectItem(cJSON_GetObjectItem(encv, "Enc"), "mainStream"), "vType"), "h265");
+        bool h265 = !strcmp(json_str(cJSON_GetObjectItem(cJSON_GetObjectItem(encv, "Enc"), "mainStream"), "vType"), "h265");
         cJSON_Delete(encv);
         ProbeTask t[4];
         memset(t, 0, sizeof t);
@@ -405,76 +403,21 @@ void reolink_setup(const char *host, const char *user, const char *pass, SetupRe
 }
 
 /* ---------- the search ---------- */
-typedef struct { uint32_t ip; } Host;
-#define MAX_HOSTS 1024
 enum { P_RTSP, P_HTTP, P_HTTPS, P_SYNO, P_SYNOS, NPORTS };
 static const int scan_ports[NPORTS] = {554, 80, 443, 5000, 5001};
 
-static int scan_hosts(Host *h, int max) {
-    int n = 0;
+static int scan_hosts(uint32_t *h, int max) {
     const char *env = getenv("NOTATV_CAMSCAN_HOSTS"); /* tests: only these addresses */
-    if (env && *env) {
-        char *s = str_dup(env), *save = NULL;
-        for (char *t = strtok_r(s, ",", &save); t && n < max; t = strtok_r(NULL, ",", &save)) {
-            struct in_addr a;
-            if (inet_pton(AF_INET, t, &a) == 1) h[n++].ip = ntohl(a.s_addr);
-        }
-        free(s);
-        return n;
+    if (!env || !*env) {
+        LanNet nets[8];
+        return lan_hosts(nets, lan_nets(nets, 8), false, h, max);
     }
-    struct ifaddrs *ifa = NULL;
-    if (getifaddrs(&ifa) < 0) return 0;
-    for (struct ifaddrs *i = ifa; i; i = i->ifa_next) {
-        if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || !i->ifa_netmask) continue;
-        if ((i->ifa_flags & IFF_LOOPBACK) || !(i->ifa_flags & IFF_UP)) continue;
-        if (!strncmp(i->ifa_name, "docker", 6) || !strncmp(i->ifa_name, "veth", 4) || !strncmp(i->ifa_name, "br-", 3)) continue;
-        uint32_t ip = ntohl(((struct sockaddr_in *)i->ifa_addr)->sin_addr.s_addr);
-        uint32_t mask = ntohl(((struct sockaddr_in *)i->ifa_netmask)->sin_addr.s_addr);
-        if (mask < 0xFFFFFC00u) mask = 0xFFFFFF00u; /* bigger than /22: only our own /24 */
-        uint32_t net = ip & mask, bc = net | ~mask;
-        for (uint32_t a = net + 1; a < bc && n < max; a++) if (a != ip) h[n++].ip = a;
-    }
-    freeifaddrs(ifa);
+    int n = 0;
+    char *s = str_dup(env), *save = NULL;
+    for (char *t = strtok_r(s, ",", &save); t && n < max; t = strtok_r(NULL, ",", &save))
+        if (inet_pton(AF_INET, t, &h[n]) == 1) n++;
+    free(s);
     return n;
-}
-
-/* which ports answer: non-blocking connects, a batch at a time */
-static void port_scan(const Host *h, int nh, unsigned char *open, int off) {
-    int total = nh * NPORTS;
-    for (int start = 0; start < total; start += 384) {
-        int cnt = total - start < 384 ? total - start : 384;
-        struct pollfd pf[384];
-        for (int k = 0; k < cnt; k++) {
-            int idx = start + k, hi = idx / NPORTS, pi = idx % NPORTS;
-            pf[k].fd = -1;
-            pf[k].events = POLLOUT;
-            pf[k].revents = 0;
-            int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-            if (fd < 0) continue;
-            struct sockaddr_in sa = {.sin_family = AF_INET, .sin_port = htons(scan_ports[pi] + off), .sin_addr.s_addr = htonl(h[hi].ip)};
-            if (connect(fd, (struct sockaddr *)&sa, sizeof sa) == 0) { open[idx] = 1; close(fd); continue; }
-            if (errno != EINPROGRESS) { close(fd); continue; }
-            pf[k].fd = fd;
-        }
-        double end = SDL_GetTicks() + 900;
-        for (;;) {
-            int left = (int)(end - SDL_GetTicks());
-            if (left <= 0) break;
-            int pending = 0;
-            for (int k = 0; k < cnt; k++) if (pf[k].fd >= 0) pending++;
-            if (!pending || poll(pf, cnt, left) <= 0) break;
-            for (int k = 0; k < cnt; k++) {
-                if (pf[k].fd < 0 || !pf[k].revents) continue;
-                int err = 0;
-                socklen_t el = sizeof err;
-                getsockopt(pf[k].fd, SOL_SOCKET, SO_ERROR, &err, &el);
-                if (!err && (pf[k].revents & POLLOUT)) open[start + k] = 1;
-                close(pf[k].fd);
-                pf[k].fd = -1;
-            }
-        }
-        for (int k = 0; k < cnt; k++) if (pf[k].fd >= 0) close(pf[k].fd);
-    }
 }
 
 static bool is_syno(const char *base, bool *has_ss) {
@@ -495,7 +438,7 @@ static bool is_reolink(const char *base) {
 typedef struct { uint32_t ip; const unsigned char *open; int off; Found f; bool hit; } Classify;
 static int classify_thread(void *arg) {
     Classify *c = arg;
-    struct in_addr a = {.s_addr = htonl(c->ip)};
+    struct in_addr a = {.s_addr = c->ip};
     char ip[32];
     inet_ntop(AF_INET, &a, ip, sizeof ip);
     snprintf(c->f.host, sizeof c->f.host, "%s", ip);
@@ -517,12 +460,13 @@ static int classify_thread(void *arg) {
 }
 
 int cam_scan(Found *out, int max) {
-    Host *h = xcalloc(MAX_HOSTS, sizeof *h);
-    int nh = scan_hosts(h, MAX_HOSTS);
+    uint32_t *h = xcalloc(LAN_MAX_HOSTS, sizeof *h);
+    int nh = scan_hosts(h, LAN_MAX_HOSTS), ports[NPORTS];
     const char *offs = getenv("NOTATV_CAMSCAN_PORTOFF"); /* tests: mocks on 20554, 20080, 25000 ... */
     int off = offs ? atoi(offs) : 0;
     unsigned char *open = xcalloc((size_t)nh * NPORTS + 1, 1);
-    port_scan(h, nh, open, off);
+    for (int p = 0; p < NPORTS; p++) ports[p] = scan_ports[p] + off;
+    lan_probe(h, nh, ports, NPORTS, open);
     /* look closer at every host with an interesting port (a thread each, a few at a time) */
     int nf = 0;
     Classify *cl = xcalloc(16, sizeof *cl);
@@ -533,7 +477,7 @@ int cam_scan(Found *out, int max) {
             const unsigned char *o = open + (size_t)i * NPORTS;
             if (!o[P_RTSP] && !o[P_HTTP] && !o[P_HTTPS] && !o[P_SYNO] && !o[P_SYNOS]) continue;
             memset(&cl[k], 0, sizeof cl[k]);
-            cl[k].ip = h[i].ip;
+            cl[k].ip = h[i];
             cl[k].open = o;
             cl[k].off = off;
             th[k] = SDL_CreateThread(classify_thread, "camscan", &cl[k]);
@@ -592,7 +536,7 @@ static int syno_auth_ver(const char *base, bool *ss) {
     cJSON *j = lan_json("GET", u, NULL, 6);
     free(u);
     cJSON *d = cJSON_GetObjectItem(j, "data");
-    int v = jint(cJSON_GetObjectItem(d, "SYNO.API.Auth"), "maxVersion", 0);
+    int v = json_int(cJSON_GetObjectItem(d, "SYNO.API.Auth"), "maxVersion", 0);
     *ss = cJSON_GetObjectItem(d, "SYNO.SurveillanceStation.Camera") != NULL;
     cJSON_Delete(j);
     return v > 6 ? 6 : v;
@@ -618,11 +562,11 @@ static int syno_auth(SynoAcc *a, const char *otp, char sid[160]) {
     int r;
     if (cJSON_IsTrue(cJSON_GetObjectItem(j, "success"))) {
         cJSON *d = cJSON_GetObjectItem(j, "data");
-        snprintf(sid, 160, "%s", jstr(d, "sid"));
-        if (*jstr(d, "did")) snprintf(a->did, sizeof a->did, "%s", jstr(d, "did"));
+        snprintf(sid, 160, "%s", json_str(d, "sid"));
+        if (*json_str(d, "did")) snprintf(a->did, sizeof a->did, "%s", json_str(d, "did"));
         r = sid[0] ? SETUP_OK : SETUP_UNREACHABLE;
     } else {
-        int code = jint(cJSON_GetObjectItem(j, "error"), "code", 0);
+        int code = json_int(cJSON_GetObjectItem(j, "error"), "code", 0);
         r = code == 403 || code == 406 ? SETUP_OTP : code == 404 ? SETUP_OTP_BAD : code == 401 || code == 402 ? SETUP_PERM : SETUP_AUTH;
     }
     cJSON_Delete(j);
@@ -714,7 +658,7 @@ static cJSON *syno_call(const SynoAcc *a, const char *params) {
         cJSON *j = lan_json("POST", u, body, 10);
         free(es); free(body); free(u);
         if (cJSON_IsTrue(cJSON_GetObjectItem(j, "success"))) return j;
-        int code = jint(cJSON_GetObjectItem(j, "error"), "code", 0);
+        int code = json_int(cJSON_GetObjectItem(j, "error"), "code", 0);
         cJSON_Delete(j);
         if (code != 105 && code != 106 && code != 107 && code != 119) return NULL;
     }
@@ -730,10 +674,10 @@ int syno_list(const SynoAcc *a, SynoCam *out, int max) {
         if (n >= max) break;
         cJSON *en = cJSON_GetObjectItem(it, "enabled");
         if (cJSON_IsFalse(en)) continue;
-        int id = jint(it, "id", -1);
+        int id = json_int(it, "id", -1);
         if (id < 0) continue;
         snprintf(out[n].id, sizeof out[n].id, "%d", id);
-        const char *nm = *jstr(it, "newName") ? jstr(it, "newName") : *jstr(it, "name") ? jstr(it, "name") : NULL;
+        const char *nm = *json_str(it, "newName") ? json_str(it, "newName") : *json_str(it, "name") ? json_str(it, "name") : NULL;
         if (nm) snprintf(out[n].name, sizeof out[n].name, "%s", nm);
         else snprintf(out[n].name, sizeof out[n].name, "Camera %d", id);
         n++;
@@ -747,7 +691,7 @@ char *syno_live_url(const SynoAcc *a, const char *id) {
     free(eid);
     cJSON *j = syno_call(a, p);
     free(p);
-    const char *u = jstr(cJSON_GetArrayItem(cJSON_GetObjectItem(j, "data"), 0), "rtspPath");
+    const char *u = json_str(cJSON_GetArrayItem(cJSON_GetObjectItem(j, "data"), 0), "rtspPath");
     char *r = NULL;
     if (*u) { /* older versions send it in quotes */
         r = str_dup(u[0] == '"' ? u + 1 : u);
@@ -856,8 +800,8 @@ char *ha_hls_url(const char *base, const char *token, const char *entity) {
         cJSON *j = cJSON_Parse(msg);
         free(msg);
         msg = NULL;
-        if (jint(j, "id", 0) == 1) {
-            const char *u = jstr(cJSON_GetObjectItem(j, "result"), "url");
+        if (json_int(j, "id", 0) == 1) {
+            const char *u = json_str(cJSON_GetObjectItem(j, "result"), "url");
             if (cJSON_IsTrue(cJSON_GetObjectItem(j, "success")) && *u) res = u[0] == '/' ? str_printf("%s%s", base, u) : str_dup(u);
             cJSON_Delete(j);
             break;

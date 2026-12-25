@@ -12,7 +12,6 @@
 #include <time.h>
 #include <unistd.h>
 
-
 typedef struct Section { const char *name; IconId icon; const Item *items; int n; const struct Section *subs; } Section;
 
 void home_begin_edit(void); /* ui_home.c */
@@ -381,7 +380,6 @@ static void act_audio_test(void) { helper_bg("audio test"); app_toast(T("Playing
 static void cec_done(char *out, void *ud) { (void)ud; str_trim(out); app_toast("%s", *out ? tr_msg(out) : T("Sent")); }
 static void act_cec_on(void) { run_async(cec_done, NULL, "cec tv-on"); }
 static void act_cec_off(void) { run_async(cec_done, NULL, "cec tv-off"); }
-
 
 /* sign out of an app: confirm first, then everything saved for the account is deleted (see the *_forget functions) */
 static void (*signout_fn)(void);

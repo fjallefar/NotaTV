@@ -33,7 +33,6 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-
 /* ---------- the system's own apps ---------- */
 const NotaApp app_appstore = {
     NOTA_API, "appstore", "App Store", N_("Install and uninstall apps"), TV_VERSION, 900, APP_SYSTEM,

@@ -2,6 +2,7 @@
 #include "plex.h"
 #include <ctype.h>
 #include <math.h>
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 #include "json_util.h"
 #include <stdarg.h>
@@ -85,11 +86,9 @@ static void srv_save(void) {
     }
     char *txt = cJSON_Print(arr);
     cJSON_Delete(arr);
-    char path[512], tmp[520];
+    char path[512];
     srv_path(path, sizeof path);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (f) { fputs(txt, f); fclose(f); rename(tmp, path); }
+    file_replace(path, txt); /* the servers' tokens are in it */
     free(txt);
     /* for the Settings page */
     cfg_set("plex_server_name", names);
@@ -3070,7 +3069,6 @@ static void detail_destroy(Screen *s) {
     free(s);
 }
 
-
 static void detail_update(Screen *s, float dt) {
     (void)dt;
     Detail *d = s->st;
@@ -3661,20 +3659,12 @@ static void plex_app_apply(void) {
 static cJSON *lib_get(const PSrv *sv, const char *path) {
     char *url = str_printf("%s%s%sX-Plex-Token=%s", sv->uri, path, strchr(path, '?') ? "&" : "?", sv->token);
     const char *hdr[] = {"Accept: application/json", NULL};
-    HttpBuf b;
-    memset(&b, 0, sizeof b);
-    cJSON *j = NULL;
-    if (http_request("GET", url, hdr, NULL, &b, 60) && b.status == 200 && b.data) j = cJSON_Parse(b.data);
-    http_free(&b);
+    cJSON *j = json_get(url, hdr, 60);
     free(url);
     return j;
 }
-static const char *lib_str(const cJSON *o, const char *k) {
-    const char *v = cJSON_GetStringValue(cJSON_GetObjectItem(o, k));
-    return v ? v : "";
-}
 static const char *lib_first_genre(const cJSON *o) {
-    return lib_str(cJSON_GetArrayItem(cJSON_GetObjectItem(o, "Genre"), 0), "tag");
+    return json_str(cJSON_GetArrayItem(cJSON_GetObjectItem(o, "Genre"), 0), "tag");
 }
 static int plex_library(LibItem **out) {
     *out = NULL;
@@ -3688,7 +3678,7 @@ static int plex_library(LibItem **out) {
         cJSON *secs = lib_get(sv, "/library/sections");
         const cJSON *d;
         cJSON_ArrayForEach(d, cJSON_GetObjectItem(cJSON_GetObjectItem(secs, "MediaContainer"), "Directory")) {
-            const char *type = lib_str(d, "type"), *key = lib_str(d, "key");
+            const char *type = json_str(d, "type"), *key = json_str(d, "key");
             char hid[40];
             snprintf(hid, sizeof hid, ",%s,", key);
             if (strstr(sv->hidden, hid) || (strcmp(type, "movie") && strcmp(type, "show"))) continue;
@@ -3701,26 +3691,26 @@ static int plex_library(LibItem **out) {
             cJSON *all = lib_get(sv, path);
             const cJSON *m;
             cJSON_ArrayForEach(m, cJSON_GetObjectItem(cJSON_GetObjectItem(all, "MediaContainer"), "Metadata")) {
-                const char *part = lib_str(cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(m, "Media"), 0), "Part"), 0), "key");
+                const char *part = json_str(cJSON_GetArrayItem(cJSON_GetObjectItem(cJSON_GetArrayItem(cJSON_GetObjectItem(m, "Media"), 0), "Part"), 0), "key");
                 double dur = json_num(m, "duration") / 1000;
                 if (!*part || dur < 60 || n >= 50000) continue;
                 *out = xrealloc(*out, sizeof **out * (n + 1));
                 LibItem *it = &(*out)[n++];
                 memset(it, 0, sizeof *it);
-                snprintf(it->title, sizeof it->title, "%s", lib_str(m, "title"));
+                snprintf(it->title, sizeof it->title, "%s", json_str(m, "title"));
                 it->movie = movie;
                 it->dur = dur;
                 it->year = (int)json_num(m, "year");
                 snprintf(it->url, sizeof it->url, "%s%s?X-Plex-Token=%s", sv->uri, part, sv->token);
                 if (movie) snprintf(it->genre, sizeof it->genre, "%s", lib_first_genre(m));
                 else {
-                    snprintf(it->series, sizeof it->series, "%s", lib_str(m, "grandparentTitle"));
+                    snprintf(it->series, sizeof it->series, "%s", json_str(m, "grandparentTitle"));
                     it->season = (int)json_num(m, "parentIndex");
                     it->episode = (int)json_num(m, "index");
-                    const char *gk = lib_str(m, "grandparentRatingKey");
+                    const char *gk = json_str(m, "grandparentRatingKey");
                     const cJSON *sh;
                     cJSON_ArrayForEach(sh, cJSON_GetObjectItem(cJSON_GetObjectItem(shows, "MediaContainer"), "Metadata"))
-                        if (!strcmp(lib_str(sh, "ratingKey"), gk)) { snprintf(it->genre, sizeof it->genre, "%s", lib_first_genre(sh)); break; }
+                        if (!strcmp(json_str(sh, "ratingKey"), gk)) { snprintf(it->genre, sizeof it->genre, "%s", lib_first_genre(sh)); break; }
                 }
             }
             cJSON_Delete(all);

@@ -1,5 +1,6 @@
 /* NotaTV app package "iptv" - Live TV (IPTV): M3U/Xtream, groups, favorites, EPG (XMLTV) */
 #include "iptv.h"
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 #include <ctype.h>
 #include <glob.h>
@@ -2089,16 +2090,12 @@ static void rem_save(void) {
     char p[512];
     rem_path(p, sizeof p);
     if (!n_rem) { unlink(p); return; }
-    char *tmp = str_printf("%s.tmp", p);
-    FILE *f = fopen(tmp, "w");
-    if (f) {
-        fchmod(fileno(f), 0600); /* the stream address can hold the provider login */
-        for (int i = 0; i < n_rem; i++)
-            fprintf(f, "%lld\t%lld\t%s\t%s\t%s\n", (long long)rem[i].start, (long long)rem[i].stop, rem[i].url, rem[i].chan, rem[i].title);
-        fclose(f);
-        rename(tmp, p);
-    }
-    free(tmp);
+    ReplaceFile r;
+    FILE *f = replace_open(&r, p); /* the stream address can hold the provider login */
+    if (!f) return;
+    for (int i = 0; i < n_rem; i++)
+        fprintf(f, "%lld\t%lld\t%s\t%s\t%s\n", (long long)rem[i].start, (long long)rem[i].stop, rem[i].url, rem[i].chan, rem[i].title);
+    replace_done(&r);
 }
 static void rem_load(void) {
     if (rem_loaded) return;
@@ -2221,12 +2218,10 @@ static void xacc_save(void) {
         cJSON_AddStringToObject(o, "pass", xacc[i].pass);
         cJSON_AddItemToArray(arr, o);
     }
-    char *js = cJSON_PrintUnformatted(arr), path[512], tmp[540];
+    char *js = cJSON_PrintUnformatted(arr), path[512];
     cJSON_Delete(arr);
     xacc_path(path, sizeof path);
-    snprintf(tmp, sizeof tmp, "%s.tmp", path);
-    FILE *f = fopen(tmp, "w");
-    if (f) { fputs(js, f); fclose(f); chmod(tmp, 0600); rename(tmp, path); }
+    file_replace(path, js);
     free(js);
 }
 static int xacc_find(const char *srv, const char *us) {

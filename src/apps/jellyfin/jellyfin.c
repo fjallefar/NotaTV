@@ -2,6 +2,7 @@
 #include "jellyfin.h"
 #include "vendor/cJSON.h"
 #include "json_util.h"
+#include "../common/address.h"
 #include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -130,7 +131,6 @@ static JItem jitem_copy(const JItem *s) {
     d.season_id = str_dup(s->season_id);
     return d;
 }
-
 
 static void jitem_parse(JItem *j, cJSON *o) {
     memset(j, 0, sizeof *j);
@@ -976,47 +976,12 @@ static void user_done(void *ud, const char *u) {
     keyboard_open(T("Jellyfin: password"), "", true, pw_done, ud);
 }
 /* local: localhost, a name without dots or ending in .local, or a private/loopback IPv4 address */
-static bool jf_local_host(const char *t) {
-    const char *h = strstr(t, "://");
-    h = h ? h + 3 : t;
-    size_t hl = strcspn(h, ":/");
-    if (hl == 9 && !strncasecmp(h, "localhost", 9)) return true;
-    if (hl >= 6 && !strncasecmp(h + hl - 6, ".local", 6)) return true;
-    unsigned a, b, c, d;
-    int n = 0;
-    if (sscanf(h, "%u.%u.%u.%u%n", &a, &b, &c, &d, &n) == 4 && (size_t)n == hl &&
-        a < 256 && b < 256 && c < 256 && d < 256)
-        return a == 10 || a == 127 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
-    return hl && !memchr(h, '.', hl);
-}
 /* any IPv4 literal (private or public): such servers rarely have TLS */
-static bool jf_ipv4_literal(const char *t) {
-    const char *h = strstr(t, "://");
-    h = h ? h + 3 : t;
-    size_t hl = strcspn(h, ":/");
-    unsigned a, b, c, d;
-    int n = 0;
-    return sscanf(h, "%u.%u.%u.%u%n", &a, &b, &c, &d, &n) == 4 && (size_t)n == hl &&
-           a < 256 && b < 256 && c < 256 && d < 256;
-}
 static void url_done(void *ud, const char *text) {
     if (!text || !*text) return;
-    char *t = str_dup(text);
-    str_trim(t);
-    size_t n = strlen(t);
-    while (n && t[n - 1] == '/') t[--n] = 0;
-    /* without a scheme: local hosts and IPv4 addresses -> http with Jellyfin's default port (8096)
-       unless a port is given; other domain names (e.g. demo.jellyfin.org/stable) -> https */
-    char *u;
-    if (strstr(t, "://")) u = str_dup(t);
-    else if (jf_local_host(t) || jf_ipv4_literal(t)) {
-        size_t hl = strcspn(t, ":/");
-        if (t[hl] == ':') u = str_printf("http://%s", t);
-        else u = str_printf("http://%.*s:8096%s", (int)hl, t, t + hl);
-    } else u = str_printf("https://%s", t);
+    char *u = address_typed(text, 8096); /* Jellyfin's usual port */
     snprintf(login_url, sizeof login_url, "%s", u);
-    if (!strncasecmp(u, "http://", 7) && !jf_local_host(u)) app_toast(T("Warning: this connection is not encrypted"));
-    free(t);
+    if (address_exposed(u)) app_toast(T("Warning: this connection is not encrypted"));
     free(u);
     keyboard_open(T("Jellyfin: username"), cfg_get("jf_name", ""), false, user_done, ud);
 }
@@ -2418,9 +2383,6 @@ static int ws_thread(void *arg) {
     return 0;
 }
 
-static double num(cJSON *o, const char *k) { cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsNumber(v) ? v->valuedouble : 0; }
-static const char *str(cJSON *o, const char *k) { cJSON *v = cJSON_GetObjectItem(o, k); return cJSON_IsString(v) ? v->valuestring : ""; }
-
 static bool is_control(const char *t) { return strcmp(t, "Play") != 0; }
 
 /* the titles from "Play on" (a season, a playlist or some picked episodes): played one after the other */
@@ -2447,7 +2409,7 @@ static void remote_play_tick(void *ud) {
     while (rpop(&m, is_control)) {
         char a[32];
         if (!strcmp(m.type, "Playstate")) {
-            const char *cmd = str(m.data, "Command");
+            const char *cmd = json_str(m.data, "Command");
             if (!strcmp(cmd, "Pause")) player_cmd((const char *[]){"set", "pause", "yes", NULL});
             else if (!strcmp(cmd, "Unpause")) player_cmd((const char *[]){"set", "pause", "no", NULL});
             else if (!strcmp(cmd, "PlayPause")) player_cmd((const char *[]){"cycle", "pause", NULL});
@@ -2459,24 +2421,24 @@ static void remote_play_tick(void *ud) {
                     player_cmd((const char *[]){"quit", NULL});
                 }
             } else if (!strcmp(cmd, "Seek")) {
-                snprintf(a, sizeof a, "%.1f", num(m.data, "SeekPositionTicks") / TICKS);
+                snprintf(a, sizeof a, "%.1f", json_num(m.data, "SeekPositionTicks") / TICKS);
                 player_cmd((const char *[]){"seek", a, "absolute", NULL});
             }
             if (strcmp(cmd, "Stop")) player_cmd((const char *[]){"script-message", "notatv-show", NULL});
         } else if (!strcmp(m.type, "Queue")) { /* "Play next" / "Add to queue" */
-            if (rlist.n) rlist_add(m.data, !strcmp(str(m.data, "PlayCommand"), "PlayNext"));
+            if (rlist.n) rlist_add(m.data, !strcmp(json_str(m.data, "PlayCommand"), "PlayNext"));
         } else if (!strcmp(m.type, "GeneralCommand")) {
-            const char *name = str(m.data, "Name");
+            const char *name = json_str(m.data, "Name");
             cJSON *args = cJSON_GetObjectItem(m.data, "Arguments");
             if (!strcmp(name, "SetVolume")) {
-                snprintf(a, sizeof a, "%s", str(args, "Volume"));
+                snprintf(a, sizeof a, "%s", json_str(args, "Volume"));
                 player_cmd((const char *[]){"set", "volume", a, NULL});
             } else if (!strcmp(name, "VolumeUp")) player_cmd((const char *[]){"add", "volume", "5", NULL});
             else if (!strcmp(name, "VolumeDown")) player_cmd((const char *[]){"add", "volume", "-5", NULL});
             else if (!strcmp(name, "Mute") || !strcmp(name, "Unmute") || !strcmp(name, "ToggleMute"))
                 player_cmd((const char *[]){!strcmp(name, "ToggleMute") ? "cycle" : "set", "mute",
                                             !strcmp(name, "ToggleMute") ? NULL : !strcmp(name, "Mute") ? "yes" : "no", NULL});
-            else if (!strcmp(name, "DisplayMessage")) player_osd(str(args, "Text"), 4000);
+            else if (!strcmp(name, "DisplayMessage")) player_osd(json_str(args, "Text"), 4000);
         }
         rfree(&m);
     }
@@ -2551,13 +2513,13 @@ void jellyfin_remote_tick(void) {
         if (!strcmp(m.type, "Play")) {
             rlist.n = rlist.at = 0;
             rlist_add(m.data, false);
-            int at = (int)num(m.data, "StartIndex");
+            int at = (int)json_num(m.data, "StartIndex");
             rlist.at = at > 0 && at < rlist.n ? at : 0;
-            rlist_start = num(m.data, "StartPositionTicks") / TICKS;
+            rlist_start = json_num(m.data, "StartPositionTicks") / TICKS;
         } else if (!strcmp(m.type, "Queue")) {
             rlist_add(m.data, false);
-        } else if (!strcmp(m.type, "GeneralCommand") && !strcmp(str(m.data, "Name"), "DisplayMessage")) {
-            app_toast("%s", str(cJSON_GetObjectItem(m.data, "Arguments"), "Text"));
+        } else if (!strcmp(m.type, "GeneralCommand") && !strcmp(json_str(m.data, "Name"), "DisplayMessage")) {
+            app_toast("%s", json_str(cJSON_GetObjectItem(m.data, "Arguments"), "Text"));
         } /* Playstate without playback: nothing to control */
         rfree(&m);
     }

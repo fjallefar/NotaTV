@@ -2,6 +2,7 @@
  * Metadata (title, artist, cover, progress) is read from shairport-sync's metadata pipe in a background thread.
  * The screen opens by itself when someone starts casting. */
 #include "music.h"
+#include "../common/now_playing.h"
 #include <ctype.h>
 #include <fcntl.h>
 #include <math.h>
@@ -10,6 +11,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include "file_replace.h"
 #include "vendor/cJSON.h"
 
 #define META_PIPE "/tmp/shairport-sync-metadata"
@@ -322,19 +324,6 @@ static bool oled_on(void) {
     if (gen != cfg_gen()) { gen = cfg_gen(); on = cfg_int("music_oled", 1) != 0; }
     return on;
 }
-/* a slow orbit of at most amp x 0.7*amp px, under 0.5 px/s. Drawn with gfx_drift it glides (fractions of a pixel);
-   on an older NotaTV without it, it is rounded to whole pixels */
-static void oled_offset(float amp, float px, float py, float *ox, float *oy) {
-    float t = (float)app_time();
-    *ox = amp * sinf(t * TAU / px);
-    *oy = amp * 0.7f * sinf(t * TAU / py + 1);
-}
-/* everything drawn until view_shift(0, 0) is moved (the clip rectangles move along) */
-static void view_shift(int ox, int oy) {
-    SDL_Rect v = {ox, oy, UI_W, UI_H};
-    SDL_SetRenderViewport(gfx_renderer(), ox || oy ? &v : NULL);
-}
-
 /* ---------- screen ---------- */
 typedef struct {
     BtDevice dev[8];
@@ -646,18 +635,17 @@ static void cover_cache_load(void) {
     fclose(f);
 }
 static void cover_cache_save(void) { /* small file (max 256 lines), oldest first */
-    char p[512], tmp[520];
+    char p[512];
     cover_cache_path(p, sizeof p);
-    snprintf(tmp, sizeof tmp, "%s.tmp", p);
-    FILE *f = fopen(tmp, "w");
+    ReplaceFile r;
+    FILE *f = replace_open(&r, p);
     if (!f) return;
     int n = cover_cache_n < COVER_CACHE_N ? cover_cache_n : COVER_CACHE_N;
     for (int k = 0; k < n; k++) {
         int i = (cover_cache_n - n + k) % COVER_CACHE_N;
         if (cover_cache[i].url[0] && !strpbrk(cover_cache[i].key, "\t\n\r")) fprintf(f, "%s\t%s\n", cover_cache[i].key, cover_cache[i].url);
     }
-    fclose(f);
-    rename(tmp, p);
+    replace_done(&r);
 }
 /* uninstall: forget the list of albums (it says what has been played) */
 static int cover_forgets; /* a lookup on its way when all is forgotten is not saved */
@@ -937,13 +925,17 @@ static bool music_draw_shelf(float x, float y) {
 /* ---------- "Now playing" box on top of other screens (app_set_overlay) ----------
  * In the top bar next to the clock (further left on the home screen and in Live TV). Comes in when you leave Music while something plays,
  * is fully visible for 8 s after a new track, then steps back (72 %); goes away 60 s after the music stopped. */
-#define OV_LEFT 700 /* the box does not go further left than this (the greeting / the screen's title is there) */
+static MusicState ov_state; /* what the box shows */
+static void ov_cover(float x, float y, float size, float a) {
+    Image *im = ov_state.cover[0] ? img_get(ov_state.cover) : NULL;
+    if (im && img_state(im) == IMG_READY) img_draw_cover(im, x, y, size, size, size / 2, a);
+    else draw_gen_cover(x, y, size, size / 2, cover_artist(&ov_state), cover_name(&ov_state), a, false);
+}
 static void music_overlay(void) {
-    static float vis, bright = 1;
-    static double last_play, last_change;
-    static char last_key[520];
+    static NowBox box = {.bright = 1};
+    static double last_play;
     if (!ms_mu) return;
-    MusicState s = snapshot();
+    MusicState s = ov_state = snapshot();
     Screen *t = app_top();
     double now = app_time();
     bool here = t && t->name && (!strcmp(t->name, "music") || !strcmp(t->name, "bt-pair"));
@@ -951,56 +943,8 @@ static void music_overlay(void) {
     bool want = s.active && !here && (s.playing || now - last_play < 60) && (s.title[0] || s.sender[0]);
     char key[520];
     snprintf(key, sizeof key, "%s|%s", s.title, s.artist);
-    if (strcmp(key, last_key) || (want && vis < 0.01f)) { snprintf(last_key, sizeof last_key, "%s", key); last_change = now; }
-    bool oled = oled_on();
-    float target = now - last_change < 8 ? 1 : oled ? 0.55f : 0.72f;
-    if (!s.playing) target *= 0.8f;
-    vis += ((want ? 1 : 0) - vis) * 0.12f;
-    bright += (target - bright) * 0.05f;
-    if (vis < 0.01f) return;
-    float a = vis * bright;
-
-    const char *title = s.title[0] ? s.title : s.sender, *sub = s.title[0] ? s.artist : s.source;
-    float h = 64, cov = 48, tw = text_width(F_SEMI, 22, title), sw = text_width(F_REG, 18, sub);
-    float textw = tw > sw ? tw : sw;
-    if (textw > 300) textw = 300;
-    float w = 8 + cov + 14 + textw + 18 + 20 + 18;
-    /* in the top bar, left of the clock; the home screen (network icon, key hint) and Live TV (status text) have
-       things there, so it goes further left */
-    bool busy_bar = t && t->name && (!strcmp(t->name, "home") || !strcmp(t->name, "iptv"));
-    float right = busy_bar ? UI_W - 560 : UI_W - 96 - text_width(F_SEMI, 34, "00:00") - 32;
-    /* other overlays (Tesla's cars on the home screen) may already be in the bar: then it goes left of them. Without room
-       (it would reach the greeting/title) it shrinks to the cover and the bars, and as a last resort it goes below the bar */
-    float avail = app_overlay_place ? app_overlay_place(right, 0) : right, row_y = 49;
-    if (avail - w < OV_LEFT) { textw = -18; w = 8 + cov + 14 + 20 + 18; } /* bars right after the cover */
-    bool row2 = avail - w < OV_LEFT;
-    if (row2) { avail = right; row_y = 49 + h + 16; }
-    float x = row2 || !app_overlay_place ? avail - w : app_overlay_place(avail, w * vis) - w * (1 - vis), y = row_y - (1 - vis) * 14;
-    float ox = 0, oy = 0;
-    bool drift = false;
-    if (oled) { /* the box moves a little too (with its shadow) */
-        oled_offset(6, 149, 109, &ox, &oy);
-        drift = gfx_drift_begin && gfx_drift_begin(x - 24, y - 20, w + 48, h + 48);
-        if (!drift) { x += lroundf(ox); y += lroundf(oy); }
-    }
-    draw_shadow(x, y, w, h, h / 2, 18, 0.6f * a);
-    fill_rrect(x, y, w, h, h / 2, RGBA(18, 20, 28, (uint8_t)(215 * a)));
-    stroke_rrect(x, y, w, h, h / 2, 1, RGBA(255, 255, 255, (uint8_t)(22 * a)));
-    float cx = x + 8, cy = y + 8;
-    Image *im = s.cover[0] ? img_get(s.cover) : NULL;
-    if (im && img_state(im) == IMG_READY) img_draw_cover(im, cx, cy, cov, cov, cov / 2, a);
-    else draw_gen_cover(cx, cy, cov, cov / 2, cover_artist(&s), cover_name(&s), a, false);
-    float tx = cx + cov + 14;
-    if (textw > 0) {
-        text_draw_clip(F_SEMI, 22, tx, y + 9, textw, color_alpha(C_TEXT, a), AL_LEFT, title);
-        text_draw_clip(F_REG, 18, tx, y + 36, textw, color_alpha(C_TEXT2, a), AL_LEFT, sub);
-    }
-    float bx = tx + textw + 18, base = y + h / 2 + 10; /* three small bars: dance while it plays */
-    for (int i = 0; i < 3; i++) {
-        float bh = s.playing ? 6 + 14 * (0.5f + 0.5f * sinf((float)now * (5.0f + i * 1.3f) + i * 1.7f)) : 5;
-        fill_rrect(bx + i * 8, base - bh, 4, bh, 2, color_alpha(MUSIC_ACCENT, a));
-    }
-    if (drift) gfx_drift_end(ox, oy);
+    now_box(&box, want, key, s.title[0] ? s.title : s.sender, s.title[0] ? s.artist : s.source, s.playing, s.playing, oled_on(),
+            MUSIC_ACCENT, ov_cover);
 }
 
 static void cover_src_changed(void) {

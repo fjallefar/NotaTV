@@ -1,5 +1,6 @@
 /* NotaTV shell - home screen */
 #include "tv.h"
+#include "file_replace.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -213,16 +214,15 @@ static void hid_load(void) {
     fclose(f);
 }
 static void hid_save(void) {
-    char p[512], t[520];
+    char p[512];
     hid_path(p, sizeof p);
     if (n_hid <= 0) { unlink(p); return; }
-    snprintf(t, sizeof t, "%s.tmp", p);
-    FILE *f = fopen(t, "w");
+    ReplaceFile r;
+    FILE *f = replace_open(&r, p);
     if (!f) return;
     for (int i = 0; i < n_hid; i++)
         fprintf(f, "%s\t%.4f\t%d\t%s\t%s\n", hid[i].app, hid[i].prog, hid[i].idx, hid[i].title, hid[i].sub && *hid[i].sub ? hid[i].sub : "-");
-    fclose(f);
-    rename(t, p);
+    replace_done(&r);
 }
 /* no tabs or line breaks in what is saved */
 static char *hid_clean(const char *s) {
