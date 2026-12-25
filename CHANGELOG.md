@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.0.50
+
+> **In short:** Tidied up inside, and the box works less while nobody uses it.
+> - The menus rest when nothing on the screen moves
+> - Settings and lists are saved more safely if the power goes
+> - DRTV plays programmes again with a DR account
+> - Open the App Store after updating and choose Update all
+
+<!-- tldr:da
+Kort: Ryddet op indeni, og boksen arbejder mindre, når ingen bruger den.
+- Menuerne hviler, når intet på skærmen rører sig
+- Indstillinger og lister gemmes mere sikkert, hvis strømmen går
+- DRTV afspiller programmer igen med en DR-konto
+- Åbn App Store bagefter og vælg Opdatér alle
+-->
+
+- **Less work while idle:** after 20 seconds without a key, and with nothing moving, the menus are drawn about 4 times a second instead of 30. A key press or
+  anything that moves brings the speed back at once. `idle_30fps=0` in `notatv.conf` turns it off.
+- **Safer files:** more of the files the system and the apps save are replaced in one step, so a power cut does not leave half a file.
+- **DRTV 1.0.10 and 1.0.11:** DR has a new service and requires an account to play programmes. Sign in to DR in the app; live TV needs no account.
+- **Seerr 1.0.13 and Flimmertv 1.0.7:** the list of seasons stops at the last one, and *Requested* has the same focus colour in both.
+- **All apps:** a new version with the code they have in common written once. They look and work as before, and each app still stands alone.
+
+Not tried on a Raspberry Pi before the release: only the menus and every app on a PC.
+
 ## 1.0.49
 
 > **In short:** Casting and mirroring work again: YouTube, Plex, iPhone and Android.
