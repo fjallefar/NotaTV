@@ -5,7 +5,8 @@ drawing, the player, the on-screen keyboard and dialogs, network calls, settings
 adds its own screens and logic.
 
 Every app is a package, i.e. a folder here in `src/apps/`: Live TV (`iptv`), Plex, Jellyfin, YouTube, Twitch, TV 2 Play (`tv2`), DRTV (`drtv`), Weather (`weather`), Electricity price (`electricity`),
-Seerr, Music, Radio, Games, Tesla, Media and Peezy (Plex, Jellyfin and Emby in one app, see `docs/peezy.md`). Each one is built into its own `app.so`. Only Settings and the App Store are part of
+Seerr, Flimmer, Music, Radio, Games, Tesla, Media, Peezy (Plex, Jellyfin and Emby in one app), Channels, Cameras, Home Assistant (`homeassistant`),
+Immich and Retro games (`retro`). Each one is built into its own `app.so`. Only Settings and the App Store are part of
 `tvshell` itself. The image comes without apps: they are downloaded from the App Store (the GitHub release `apps`)
 into `/data/notatv/apps-pkg/<id>/`.
 
@@ -68,7 +69,7 @@ const NotaApp nota_app = {
 
 | Field | Purpose |
 |---|---|
-| `order` | Position on the home screen. Live TV is 10, Plex 20, Jellyfin 30, TV 2 Play 35, DRTV 36, YouTube 40, Twitch 50, Seerr 60, Music 70, Radio 75, Weather 77, Electricity price 78, Games 80, Tesla 85, Media 90. |
+| `order` | Position on the home screen. Live TV is 10, Channels 15, Plex 20, Peezy 22, Jellyfin 30, TV 2 Play 35, DRTV 36, YouTube 40, Twitch 50, Seerr 60, Flimmer 61, Music 70, Radio 75, Weather 77, Electricity price 78, Games 80, Retro games 82, Tesla 85, Home Assistant 86, Cameras 87, Immich 88, Media 90. |
 | `flags` | `APP_DEFAULT_OFF`: not installed from the start. `APP_ROW_LOGOS`: the home row shows logos. `APP_ROW_OPENS`: OK on the home row opens a page, so the button says *Show* and not *Continue*. `APP_ROW_ASK`: the row is off until it is turned on, for personal things like photos. An older NotaTV does not know that flag, so leave the row empty when `home_row_on` is NULL. |
 | `init` | Runs once per run of NotaTV: when it starts, or when the app is installed. Not again if the app is uninstalled and installed again before a restart. |
 | `tick` | Runs every frame while the app is installed. Use it for background services. |
@@ -95,6 +96,24 @@ same way.
 
 Keep your own files in `app_data(&nota_app)`, i.e. `/data/notatv/apps/<id>/`. When the app is uninstalled, that
 folder is wiped. Settings go through `cfg_get`/`cfg_set`. Prefix the keys with something unique to the app.
+
+## Shared code
+
+Code that several apps need is in header-only files (`static inline`). It is built into each app that includes it, so every
+package still stands alone and works on an older NotaTV. Look here before you write your own:
+
+| File | What |
+|---|---|
+| `common/request_ui.h` | Seerr and Flimmer: poster cards, shelves, status, the season picker, the setup page |
+| `common/server_find.h` | Look for a server on the home network by its port |
+| `common/address.h` | Check and tidy an address the user typed |
+| `common/now_playing.h` | Music and Radio: the *Now playing* box, the moving bars, burn-in protection |
+| `json_util.h` | Read fields from JSON, and fetch JSON (`json_get`) |
+| `lan_scan.h` | The box's own networks, and which addresses have a port open |
+| `file_replace.h` | Save a file in one step, so a power cut never leaves half a file. Use it for everything you save |
+
+`common/` is in `src/apps`, the others are next to `tv.h` in `src/shell`: `#include "../common/address.h"`, `#include "json_util.h"`.
+A change in one of them changes every app that includes it, so raise the `version` of them all.
 
 ## Building
 
@@ -196,6 +215,8 @@ ui_focus_over(x2, y2, w2, h2, 14, f);
 - Never hold a lock during a network call if the UI thread takes it too: the picture freezes until the server answers.
 - mpv runs as the user `media` and cannot read what `tvshell` writes. Name subtitle files `/tmp/notatv-sub-*.srt` (WebVTT inside is
   fine) and call `media_share_tmp()` before `sub-add`. Files with that name are also deleted at sign-out.
+- Use only what is in `tv.h` (and the shared headers above). `src/shell/shell.h` is tvshell's own and may change at any time. If an
+  app needs something from it, move it to `tv.h`.
 - Bump `NOTA_API` in `tv.h` whenever something an app uses changes: a struct, a function signature or an enum.
   Packages for the old version are then skipped instead of crashing.
 - A new function can be added to `tv.h` without bumping `NOTA_API`: mark it `NOTA_NEW` (a weak symbol). An app

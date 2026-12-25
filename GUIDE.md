@@ -245,6 +245,8 @@ curl -fsSL https://raw.githubusercontent.com/fjallefar/NotaTV/main/external/boar
 ```
 Then update under *Settings → System → Update NotaTV*. If it says "Restart the box to finish the update", restart once more.
 
+**Menus or a camera's picture stutter after 20 seconds without a key?** From 1.0.50 the menus are drawn only about 4 times a second while nothing moves, and at most 30 when something does. Set `idle_30fps=0` in `/data/notatv/notatv.conf` and restart to turn it off (and tell us).
+
 **Torn frames?** Set `kms_finish=1` in `/data/notatv/notatv.conf` and restart.
 
 **Black screen on a 4K TV since 1.0.28?** From 1.0.28 the menus run in 4K at 60 Hz when the TV offers it. In RGB that is HDMI 2.0, and the TV must switch on "scrambling" when the box asks over HDMI (SCDC). Some TVs do not on some inputs and show nothing. From 1.0.30 the box reads that back: if the TV did not switch it on, it asks "Can you see this?" and switches back after 15 seconds without an answer (4K60 as YCbCr 4:2:0 if the TV offers it, otherwise 1080p60). Choose *Switch back*, or let it happen twice, and the box remembers it for that TV. To turn 4K60 RGB off for every TV: `hdmi20=0` in `/data/notatv/notatv.conf` and restart. Films in 4K at 24/25/30 Hz still play in 4K. No picture to turn on SSH with? The Pi 4's second HDMI port never uses 4K60 RGB: plug the TV in there, turn on *Developer mode (SSH)*, set it, and move the cable back.

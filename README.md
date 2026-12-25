@@ -34,7 +34,7 @@ NotaTV is its own Linux distribution (Buildroot) with its own user interface, wr
 ## What it does
 
 - **Live TV / IPTV** with a TV guide (M3U or Xtream Codes)
-- **Plex** and **Jellyfin** with direct play (4K HDR)
+- **Plex** and **Jellyfin** with direct play (4K HDR), and **Peezy** with Plex, Jellyfin and Emby in one app
 - **YouTube** and **Twitch** with chat
 - **DRTV**, and **TV 2 Play** as an opt-in (it needs a closed DRM module)
 - **Seerr** and **Flimmer**: find and request movies and series

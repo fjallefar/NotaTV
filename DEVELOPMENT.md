@@ -27,7 +27,7 @@ Releases are built by GitHub Actions (`.github/workflows/release.yml`), either o
 2. Tag it: `git tag v1.0.2 && git push origin v1.0.2`. The tag must match `VERSION`.
 3. The runner publishes `notatv-rpi4.img.xz`, `notatv-rpi4-update.tar.gz` and its `.sha256`, and packs the apps (`scripts/apps-catalog.py`) into the pre-release `apps`, the App Store. Raise an app's `version` in its `manifest.json` when it changes, and write what is new in its `changes` (see [src/apps/README.md](src/apps/README.md)).
 4. The Android app follows by itself: `android.yml` builds it after the release and adds `notatv-remote.apk`. It needs the repository secrets `ANDROID_KEYSTORE_B64` and `ANDROID_KEYSTORE_PASSWORD` (see [android/README.md](android/README.md)); without them there is no APK. For a release that exists already: **Run workflow** under *Android* with its tag.
-5. Only apps changed? Push a tag `apps-YYYY-MM-DD` instead (`.github/workflows/apps.yml`): no new system version is needed.
+5. Only apps changed? Push a tag `apps-YYYY-MM-DD` instead (`.github/workflows/apps.yml`): no new system version is needed. The workflow refuses it when `src/shell/tv.h` has changed since the latest `v*` tag, because the apps could then need a tvshell the boxes do not have: make a system release instead.
 
 On the build machine the build folder is kept between releases, so normally only NotaTV's own packages are rebuilt (minutes). Changes to the Makefile, defconfig, packages, kernel fragments, patches, `config.txt`/`cmdline.txt` or the rpi-ffmpeg commit trigger a full build. After a kernel lift, `post-build.sh` removes the old `/lib/modules/<version>` (Buildroot keeps old files in the target folder). The tvshell package is copied from `src/shell` only once, so run `make clean-shell` before a local build that must include shell changes. The Twitch Client ID comes from the repository secret `TWITCH_CLIENT_ID` (likewise `TV2_CLIENT_ID`, `DRTV_CLIENT_ID` and `ELPRISAPI_KEY`; without the last one Electricity price uses Energi Data Service only).
 
@@ -43,7 +43,7 @@ Code and comments are in English, and user-facing text goes through `T("…")` a
 
 **Live updates on a running Pi:** turn on *Settings → Advanced → Developer mode (SSH)* and log in with `ssh root@<ip>` (the password is shown right below the setting). Copy a new `tvshell` to `/usr/bin/tvshell.new`, check that it is not empty, `mv` it into place and run `killall tvshell`; it restarts by itself. Before you replace a shared library, compare its dependencies (`readelf -d … | grep NEEDED`) with what is on the box.
 
-**UI tests without a TV:** `scripts/uitest.sh <dir> "<script>"` runs the UI headless with the app packages from `src/apps/out` and saves screenshots. Example: `w:60;s:home;k:right;k:ok;w:30;s:app;q`. Commands: `w:<frames>` wait, `s:<name>` screenshot, `k:<key>` a key press (up/down/left/right/ok/back/home/menu/pp/bs/yellow/red/green/blue), `r:<key>` the same key as a repeat (held), `t:<text>` typed text, `k:enter` Enter (the on-screen keyboard: Done after `t:`), `o:keyboard` / `o:keyboard-pw` the on-screen keyboard, `o:appstore`, `o:app:<id>` an app directly, `o:settings:<n>` section n of Settings (0 = the first), `o:report` the problem report, `q` quit. Fake servers for apps are in `scripts/mocks/` (TeslaMate over MQTT, Energi Data Service + ElprisAPI, Plex/Jellyfin/Emby for Peezy: `peezy-mock.py <video>`, Cameras: `cameras-mock.py <video.ts> <still.jpg>` (`MOCK_SNAP_DELAY=1` makes every still a second slow; use a video of a minute or more, a short one ends the popup) = Reolink, Synology Surveillance Station with a 2-step code, Home Assistant with WebSocket/HLS and a dead RTSP port on 127.0.0.2-5, start tvshell with `NOTATV_CAMSCAN_HOSTS=127.0.0.2,127.0.0.3,127.0.0.4,127.0.0.5 NOTATV_CAMSCAN_PORTOFF=20000` so the network search only looks there); never point tests at real accounts or servers.
+**UI tests without a TV:** `scripts/uitest.sh <dir> "<script>"` runs the UI headless with the app packages from `src/apps/out` and saves screenshots. Example: `w:60;s:home;k:right;k:ok;w:30;s:app;q`. Commands: `w:<frames>` wait, `s:<name>` screenshot, `k:<key>` a key press (up/down/left/right/ok/back/home/menu/pp/bs/yellow/red/green/blue), `r:<key>` the same key as a repeat (held), `t:<text>` typed text, `k:enter` Enter (the on-screen keyboard: Done after `t:`), `o:keyboard` / `o:keyboard-pw` the on-screen keyboard, `o:appstore`, `o:app:<id>` an app directly, `o:settings:<n>` section n of Settings (0 = the first), `o:report` the problem report, `q` quit. `TVSHELL_NOSCAN=1` keeps tvshell and the apps from looking for servers on your network (`ci-uitest.sh` sets it). Fake servers for apps are in `scripts/mocks/` (TeslaMate over MQTT, Seerr and Flimmer: `request-mock.py`, Energi Data Service + ElprisAPI, Plex/Jellyfin/Emby for Peezy: `peezy-mock.py <video>`, Cameras: `cameras-mock.py <video.ts> <still.jpg>` (`MOCK_SNAP_DELAY=1` makes every still a second slow; use a video of a minute or more, a short one ends the popup) = Reolink, Synology Surveillance Station with a 2-step code, Home Assistant with WebSocket/HLS and a dead RTSP port on 127.0.0.2-5, start tvshell with `NOTATV_CAMSCAN_HOSTS=127.0.0.2,127.0.0.3,127.0.0.4,127.0.0.5 NOTATV_CAMSCAN_PORTOFF=20000` so the network search only looks there); never point tests at real accounts or servers.
 
 **Phone page:** `python3 scripts/mocks/phone-mock.py` serves the page and runs the real handlers (`libexec/notatv/phone/set`, `state`, `logs`) in a sandbox; it prints the address with the QR key and the code. Start tvshell next to it with `TVSHELL_PHONE_DIR=/tmp/phone-mock/run` (what set sends lands in `/tmp/notatv-inbox`, which tvshell reads), e.g. `TVSHELL_PHONE_DIR=/tmp/phone-mock/run scripts/uitest.sh /tmp/out "w:100;o:keyboard;w:5000000"`.
 
@@ -70,6 +70,7 @@ error or undefined behaviour. On GitHub it only runs by hand (Actions > Test, `.
 - Use `draw_panel` for overlays, `choice_open` for choices and `app_toast` for short messages. Keep the player (`notatv-osd.lua`, colours in ASS byte order), the start-up picture (`splash.c`) and the phone page in sync.
 - Use `app_set_panel` for what an app tells on the home screen.
 - Paint a full-screen picture and its shading once, into a layer (`Backdrop` in `tv.h`), never picture plus gradients every frame. `show_fps=1` in `notatv.conf` logs how many times each pixel is painted (*overdraw*). Keep it under 3.
+- After 20 seconds without a key the menus run at 30 frames a second, and at about 4 while every frame is the same (`idle_skip_frame` in `main.c`, `gfx_frame_sig` in `gfx.c`). An app does nothing for this. New code in `src/shell` that puts new pixels into a texture that is already on the screen, like `vview.c`, must call `gfx_changed()`, or its picture drops to 4 a second.
 - Home during a film: `player.c` (LEAVE_*) draws the home screen over the film through mpv, then freezes its last frame. `again.c` remembers what to continue.
 - Keep animation short and reuse cached shadows and layers. Track existing app colour literals with `python3 scripts/ui-colors.py`.
 - README pictures and video: `scripts/readme-media.sh`, and `scripts/readme-room.py` for the living room in Blender.
@@ -86,6 +87,10 @@ external/                       Buildroot BR2_EXTERNAL tree
   board/rpi4/                   Pi: config.txt, kernel/mpv/ffmpeg patches, overclock, updater
   package/                      tvshell, tvmoon, libgamestream, yt-dlp (config only - yt-dlp and Node.js are App Store tools, see src/tools), uxplay, rpi-tools
 src/shell/                      the user interface (C11 + SDL3)
+  tv.h           what the apps may use; a change here needs a system release before the apps' own
+  shell.h        what only tvshell's own files use (includes tv.h)
+  json_util.h lan_scan.h file_replace.h   header-only helpers, also built into apps (lan_scan.h into tvmoon too): JSON,
+                 searching the network, replacing a file in one step
   main.c         screen stack, main loop, inbox
   gfx.c          drawing, text, images, icons, HDR conversion
   input.c        evdev (keyboard, CEC, IR, gamepads), color keys, hold detection
@@ -99,7 +104,8 @@ src/shell/                      the user interface (C11 + SDL3)
   update_notice.c usage_ping.c   update reminder, anonymous daily version ping
   assets/        fonts, home screen photos, app icons and language files
 src/apps/                       the apps, one package per folder, downloaded from the App Store into /data/notatv/apps-pkg
-src/moon/                       tvmoon: game streaming client (Moonlight protocol)
+  common/        header-only code several apps share, built into each of them
+src/moon/                       tvmoon: game streaming client (Moonlight protocol); takes i18n and the header-only helpers from src/shell
 android/                        the Android app: the phone page with a kept key, quick buttons, lock screen (see its README)
 server/stats/                   Cloudflare Worker + D1 for the anonymous usage count and problem reports, with a dashboard (see its README)
 scripts/                        i18n check, UI tests, app catalog, app icons, time zone list
