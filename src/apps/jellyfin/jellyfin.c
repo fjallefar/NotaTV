@@ -442,7 +442,7 @@ static bool jf_streams_wait(const char *id, JStreams *t) {
     return !cancelled;
 }
 
-/* ---------- subtitles (STATUS 130) ----------
+/* ---------- subtitles ----------
  * First the Jellyfin server's own search (/Items/{id}/RemoteSearch/Subtitles - needs a subtitle plugin on the server,
  * e.g. Open Subtitles, and the user's "manage subtitles" right). Choosing one makes the server download it next to the
  * file; it then shows up as a new subtitle stream, which is fetched as .srt. Then OpenSubtitles with the user's own

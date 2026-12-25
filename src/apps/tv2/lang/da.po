@@ -311,15 +311,6 @@ msgstr "Søg…"
 msgid "Clear history"
 msgstr "Ryd historik"
 
-msgid "Continue watching on the home screen"
-msgstr "Fortsæt med at se på forsiden"
-
-msgid "What you can continue on TV 2 Play"
-msgstr "Det du kan fortsætte med på TV 2 Play"
-
-msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
-msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"
-
 msgid "Stays signed in"
 msgstr "Forbliver logget ind"
 

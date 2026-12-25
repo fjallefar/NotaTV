@@ -127,14 +127,8 @@ msgstr "Temperaturen øverst på forsiden"
 msgid "The weather now, the next hours and 7 days"
 msgstr "Vejret nu, de næste timer og 7 dage"
 
-msgid "Weather on NotaTV"
-msgstr "Vejr på NotaTV"
-
 msgid "The weather could not be fetched - check the network, or choose another town at the top."
 msgstr "Vejret kunne ikke hentes - tjek netværket, eller vælg en anden by øverst."
-
-msgid "Change town and turn the temperature on the home screen on or off right at the top of the app - no colored keys"
-msgstr "Skift by og slå temperaturen på forsiden til eller fra øverst i appen - uden farveknapper"
 
 msgid "The weather could not be fetched - check the network. Yellow chooses another town."
 msgstr "Vejret kunne ikke hentes - tjek netværket. Gul vælger en anden by."
@@ -147,15 +141,6 @@ msgstr "Regn fra kl. %s"
 
 msgid "Feels like %s"
 msgstr "Føles som %s"
-
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
-
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
-
-msgid "More air on the page"
-msgstr "Mere luft på siden"
 
 msgid "The weather service did not answer - try again"
 msgstr "Vejrtjenesten svarede ikke - prøv igen"

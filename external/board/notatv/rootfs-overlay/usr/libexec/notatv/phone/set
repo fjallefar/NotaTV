@@ -100,7 +100,7 @@ if [ -n "$ytc" ]; then
 	reply "200 OK" "Approve on the TV"
 fi
 
-# text and keys: right away (_textlive while typing on the phone, _textdone = the text and Done, STATUS 135). Settings: collected and approved on the TV
+# text and keys: right away (_textlive while typing on the phone, _textdone = the text and Done). Settings: collected and approved on the TV
 pend=$IN/.pending.$$
 : > "$pend"
 echo "$data" | tr '&' '\n' | while IFS='=' read -r k val; do

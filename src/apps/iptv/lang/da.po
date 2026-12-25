@@ -372,12 +372,6 @@ msgstr "Åbn"
 msgid "Menu"
 msgstr "Menu"
 
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
-
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
-
 msgid "Each account keeps its own lists"
 msgstr "Hver konto har sine egne lister"
 

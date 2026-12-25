@@ -1,4 +1,4 @@
-# Fake Energi Data Service + ElprisAPI for testing Electricity price (STATUS 122) on 127.0.0.1:8765.
+# Fake Energi Data Service + ElprisAPI for testing Electricity price on 127.0.0.1:8765.
 # MODE=ok: EDS works and ElprisAPI differs at 17:00 (cross-check). MODE=edsdown: EDS fails (reserve).
 # Build the app against it: make -C src/apps CFLAGS_electricity='-DELPRISAPI_KEY=\"testkey\" -DAPI_BASE=\"http://127.0.0.1:8765/api/v1\" -DEDS_BASE=\"http://127.0.0.1:8765\"'
 import json, os, sys, datetime as dt

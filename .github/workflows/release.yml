@@ -180,7 +180,7 @@ jobs:
           grep -aq "NotaTV/$V" pkg.tvshell || { echo "update package: tvshell was not built with version $V"; exit 1; }
           ! grep -Eq '^rootfs/(data|dev|proc|sys|tmp|run|media|mnt)/.' pkg.list || { echo "update package: contains runtime folders"; exit 1; }
           rm -f pkg.list pkg.release pkg.tvshell
-          # the A/B files (docs/plan-ab.md): a squashfs system file, the boot files with the initramfs, their checksums
+          # the A/B files: a squashfs system file, the boot files with the initramfs, their checksums
           [ "$(head -c 4 notatv-rpi4-system.sqfs)" = hsqs ] || { echo "A/B: the system file is not squashfs"; exit 1; }
           tar -tzf notatv-rpi4-boot.tar.gz > pkg.list
           for f in Image start4.elf fixup4.dat notatv-initrd.img bcm2711-rpi-4-b.dtb bcm2712-rpi-5-b.dtb bcm2712d0-rpi-5-b.dtb; do
@@ -234,7 +234,7 @@ jobs:
               if rel is None:
                   rel = call(api, json.dumps({"tag_name": tag, "name": "NotaTV " + ver, "body": body, "draft": True,
                                               "generate_release_notes": True}).encode())
-          # (the old update package for boxes from before A/B, the A/B files for the rest - docs/plan-ab.md; the
+          # (the old update package for boxes from before A/B, the A/B files for the rest; the
           # checksum files last, so a box never finds a checksum file for files that are not there yet)
           names = ["notatv-rpi4.img.xz", "notatv-rpi4-update.tar.gz", "notatv-rpi4-system.sqfs", "notatv-rpi4-boot.tar.gz",
                    "notatv-rpi4-update.tar.gz.sha256", "notatv-rpi4-ab.sha256"]

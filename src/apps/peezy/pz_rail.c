@@ -1,4 +1,4 @@
-/* Peezy: the browse rail - Plezy's TV home layout 1:1 (docs/plan-peezy.md "Design"), drawn our way:
+/* Peezy: the browse rail - Plezy's TV home layout 1:1, drawn our way:
  *   spotlight: the focused title's backdrop over the whole screen, its logo/title, metadata and summary at the
  *   bottom left above the rows;
  *   one active row at a time at the bottom (title strip, cards, the next row's title peeking in below), the

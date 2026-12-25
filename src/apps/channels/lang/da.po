@@ -60,12 +60,6 @@ msgstr "Dine egne tv-kanaler af dine film og serier"
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
 
-msgid "More stable while playing"
-msgstr "Mere stabil under afspilning"
-
-msgid "The library is no longer replaced while a channel plays, which could show the wrong title or stop it"
-msgstr "Biblioteket skiftes ikke længere ud, mens en kanal spiller, hvilket kunne vise en forkert titel eller stoppe den"
-
 msgid "Hidden channels and starting up"
 msgstr "Skjulte kanaler og opstart"
 

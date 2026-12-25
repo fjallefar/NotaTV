@@ -80,7 +80,6 @@ static _Noreturn void quit_now(int code) {
     _exit(code);
 }
 void app_quit(void) { running = false; }
-float app_boot_time(void) { return boot_time; }
 int app_cfg_gen(void) { return ext_cfg_gen; }
 void app_cfg_changed(void) { ext_cfg_gen++; }
 static double redraw_req_t = -100;
@@ -939,7 +938,7 @@ bool buttons_nav(int *sel, int n, const InputEvent *ev) {
 
 /* ---------- inbox (phone web page / scripts) ---------- */
 /* phone page: settings and accounts are only saved once they are approved here on the TV */
-typedef struct { char *kv; char from[64]; char name[64]; } Pending;
+typedef struct { char *kv; char from[64]; } Pending;
 static void pending_cb(void *ud, bool yes) {
     Pending *p = ud;
     if (yes) {

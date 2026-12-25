@@ -282,15 +282,6 @@ msgstr "Afslutter login hos Flimmertv og sletter adressen og login fra boksen"
 msgid "Find and request movies and series on your Flimmertv server"
 msgstr "Find og anmod om film og serier på din Flimmertv-server"
 
-msgid "Your requests on the home screen"
-msgstr "Dine anmodninger på forsiden"
-
-msgid "What you have requested, and whether it is ready"
-msgstr "Det du har anmodet om, og om det er klar"
-
-msgid "Less work for the graphics on pages with artwork"
-msgstr "Mindre arbejde for grafikken på sider med billeder"
-
 msgid "Try again"
 msgstr "Prøv igen"
 

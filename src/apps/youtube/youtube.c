@@ -799,7 +799,7 @@ static void play_or_wait(Yt *y, Video *v) {
     yt_play(v);
 }
 
-/* OK on a video: its sheet, Play first (OK, OK = play) - the same rule as everywhere (STATUS 104) */
+/* OK on a video: its sheet, Play first (OK, OK = play) - the same rule as everywhere */
 static void video_sheet_done(void *ud, int idx) {
     Yt *y = ud;
     if (y != sheet_yt || idx < 0) return;

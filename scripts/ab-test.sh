@@ -1,5 +1,5 @@
 #!/bin/bash
-# A/B system (docs/plan-ab.md): tests the real initramfs script (external/board/rpi4/initramfs/init) in QEMU on the PC.
+# A/B system: tests the real initramfs script (external/board/rpi4/initramfs/init) in QEMU on the PC.
 # The PC's own kernel and a static x86 BusyBox stand in for the Pi's; the disk is a small copy of a NotaTV card
 # (disk id 7b0c5a01: 1 boot (FAT), 2 the old system, 3 data with /system/a.sqfs and b.sqfs). Each fake system only
 # says what it sees (root, data, the layer) and powers off.

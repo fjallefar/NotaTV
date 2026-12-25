@@ -33,15 +33,6 @@ msgstr "Denne pakke er bygget uden RetroArch. Opdatér appen fra App Store."
 msgid "This system is not in the package"
 msgstr "Denne konsol er ikke med i pakken"
 
-msgid "Retro games on NotaTV"
-msgstr "Retrospil på NotaTV"
-
-msgid "NES, Game Boy, Game Boy Advance and PlayStation with RetroArch"
-msgstr "NES, Game Boy, Game Boy Advance og PlayStation med RetroArch"
-
-msgid "Your own games from USB or network drives, with box art"
-msgstr "Dine egne spil fra USB- eller netværksdrev, med coverbilleder"
-
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
 

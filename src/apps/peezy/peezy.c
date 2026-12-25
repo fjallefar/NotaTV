@@ -1,4 +1,4 @@
-/* NotaTV app package "peezy" - Plex, Jellyfin and Emby in one app (STATUS 134, docs/plan-peezy.md).
+/* NotaTV app package "peezy" - Plex, Jellyfin and Emby in one app.
  * A native NotaTV app (our own code): the layout follows Plezy's TV layout 1:1, in NotaTV's look. See pz.h. */
 #include "pz.h"
 

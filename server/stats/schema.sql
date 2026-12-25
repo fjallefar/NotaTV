@@ -7,7 +7,7 @@ CREATE TABLE IF NOT EXISTS pings (
   PRIMARY KEY (day, version)
 );
 
--- Problem reports sent from a box (STATUS 123): only what the user saw and agreed to on the TV.
+-- Problem reports sent from a box: only what the user saw and agreed to on the TV.
 -- The log is scrubbed on the box (addresses, logins, keys). No IP or box id is stored.
 CREATE TABLE IF NOT EXISTS reports (
   id      INTEGER PRIMARY KEY AUTOINCREMENT,

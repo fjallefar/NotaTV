@@ -171,7 +171,7 @@ def main():
     if '--pot' in sys.argv:
         with open(os.path.join(LANG_DIR, 'notatv.pot'), 'w', encoding='utf-8') as f:
             f.write('# NotaTV translation template. Copy to <code>.po, fill in msgstr and add the language to\n'
-                    '# i18n_langs in src/shell/i18n.c (and src/moon/i18n.c).\n'
+                    '# i18n_langs in src/shell/i18n.c.\n'
                     'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n')
             for i in sorted(ids, key=str.lower):
                 f.write(f'#: {ids[i]}\nmsgid {po_quote(i)}\nmsgstr ""\n\n')

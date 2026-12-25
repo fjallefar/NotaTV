@@ -1,5 +1,5 @@
 /* NotaTV - translations. The source text (msgid) is English; other languages are gettext .po files
- * in <assets>/lang/<code>.po. Self-contained file (libc only), so src/moon can use an identical copy.
+ * in <assets>/lang/<code>.po. Self-contained file (libc only), and src/moon builds it in too.
  * T(text) looks up; N_(text) marks text in static tables, which is translated when shown. */
 #include "i18n.h"
 #include <stdio.h>

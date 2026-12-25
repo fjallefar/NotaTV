@@ -1,4 +1,4 @@
-/* Peezy: the detail page, Plezy's TV detail layout 1:1 in NotaTV's look (docs/plan-peezy.md "Design"):
+/* Peezy: the detail page, Plezy's TV detail layout 1:1 in NotaTV's look:
  *   the title's backdrop over the whole screen (the home screen's scrims);
  *   at the left, bottom-aligned above the rows: logo (or title), the focused episode's title, metadata, summary
  *   (up to 3 lines) and the action row: Play/Resume, Trailer (when there is one), Watched, More;

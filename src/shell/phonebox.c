@@ -5,7 +5,7 @@
  *   phonebox newkey <keyfile>  a new random 32-byte key (0600, replaced atomically); prints it as base64url, for the
  *                              QR code's #k= (the part after # is never sent over the network).
  *   phonebox seal <keyfile>    stdin: a short answer (at most 64 KB). stdout: base64url of nonce + secretbox, which the
- *                              page opens with nacl.secretbox.open - the state for the phone page (STATUS 135) is
+ *                              page opens with nacl.secretbox.open - the state for the phone page is
  *                              sent encrypted the same way the phone's requests are.
  * The key is made by the TV and only shown as a QR code on its screen: whoever can open the box had the TV's QR
  * code, so the box is also the login. Runs as root (phone-agent); the key file is root-only. */

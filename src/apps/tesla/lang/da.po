@@ -447,30 +447,6 @@ msgstr "Trykket er fint"
 msgid "Change car - left on the first car opens the menu"
 msgstr "Skift bil - venstre på den første bil åbner menuen"
 
-msgid "A new, calmer look"
-msgstr "Et nyt og roligere udseende"
-
-msgid "Tabs at the top with all your cars - left and right change car"
-msgstr "Faner øverst med alle dine biler - venstre og højre skifter bil"
-
-msgid "Battery, place and four tiles on one screen, without scrolling"
-msgstr "Batteri, placering og fire felter på én skærm, uden at scrolle"
-
-msgid "The map is dark and sits in the place card"
-msgstr "Kortet er mørkt og ligger i placeringskortet"
-
-msgid "Battery on the new home screen"
-msgstr "Batteri på den nye forside"
-
-msgid "See the charge level of the first car pinned to the home screen"
-msgstr "Se batteriniveauet for den første bil, du har valgt til forsiden"
-
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
-
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
-
 msgid "Choosing a server is more stable"
 msgstr "Mere stabilt valg af server"
 

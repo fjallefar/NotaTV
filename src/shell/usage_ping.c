@@ -1,4 +1,4 @@
-/* NotaTV shell - anonymous usage count (STATUS 121).
+/* NotaTV shell - anonymous usage count.
  *
  * Once a day (UTC) the box sends only its version number to our Cloudflare Worker (server/stats):
  *   POST https://notatv-stats.notaapp.workers.dev/ping   {"v":"1.0.26"}

@@ -363,35 +363,8 @@ msgstr "Afsnit, markér sæsonen som set"
 msgid "Play, mark as watched"
 msgstr "Afspil, markér som set"
 
-msgid "Easier sign-in and long lists"
-msgstr "Lettere login og lange lister"
-
-msgid "The sign-in code is replaced by a new one when it expires or the network was away"
-msgstr "Login-koden skiftes ud med en ny, når den udløber, eller netværket var væk"
-
-msgid "Many servers or libraries: the list scrolls"
-msgstr "Mange servere eller biblioteker: listen ruller"
-
-msgid "Continue watching is fetched after signing out and in again"
-msgstr "Fortsæt med at se hentes, når du har logget ud og ind igen"
-
-msgid "Resume from the home screen"
-msgstr "Fortsæt fra forsiden"
-
-msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
-msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"
-
-msgid "Less work for the graphics on pages with artwork"
-msgstr "Mindre arbejde for grafikken på sider med billeder"
-
 msgid "NotaTV can't show this from Plex"
 msgstr "NotaTV kan ikke vise dette fra Plex"
-
-msgid "A server that does not answer is shown"
-msgstr "Det vises, når serveren ikke svarer"
-
-msgid "You get a message and Try again, not an empty list"
-msgstr "Du får en besked og Prøv igen, ikke en tom liste"
 
 msgid "Plex cast"
 msgstr "Plex-cast"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NotaTV: build the A/B initramfs (docs/plan-ab.md) - a gzip'ed newc cpio with our init script, BusyBox, e2fsck
+"""NotaTV: build the A/B initramfs - a gzip'ed newc cpio with our init script, BusyBox, e2fsck
 and the libraries they need, all taken from the target. Needs no root and no host tools (no cpio, no readelf).
 
 usage: mkinitrd.py <target dir> <init script> <output .img>

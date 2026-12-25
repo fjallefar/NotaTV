@@ -73,7 +73,6 @@ typedef struct { uint8_t r, g, b, a; } Color;
 extern const Color C_BG, C_BG2, C_SURFACE, C_SURFACE2, C_TEXT, C_TEXT2, C_TEXT3,
     C_ACCENT, C_FOCUS, C_DANGER, C_OK;
 #define C_INK RGB(26, 13, 18)
-#define C_APP(app) ((app)->c1)
 Color color_alpha(Color c, float a);
 static inline Color bg_fade(float alpha) { return color_alpha(C_BG, alpha); }
 Color color_mix(Color a, Color b, float t);
@@ -109,7 +108,6 @@ static inline char *num_text(char *s) {
 }
 
 void input_init(bool use_evdev);
-void input_shutdown(void);
 bool input_evdev_active(void);
 /* Reads evdev devices (non-blocking) and puts events in the queue */
 void input_poll(void);
@@ -127,7 +125,6 @@ typedef enum { F_REG, F_SEMI, F_BOLD,
 typedef enum { AL_LEFT, AL_CENTER, AL_RIGHT } Align;
 
 bool gfx_init(SDL_Renderer *r, int out_w, int out_h);
-void gfx_shutdown(void);
 void gfx_lost(void); /* the renderer disappeared - all textures are invalid */
 void gfx_set_hdr(bool on);
 bool gfx_get_hdr(void);
@@ -445,7 +442,6 @@ NOTA_NEW bool phone_page_url(char *out, size_t n, const char *part);
    must be cheap and consume nothing; true = leave the playback so it can start. Check it is not NULL (older
    NotaTV has no symbol). Same app_id replaces; waiting = NULL removes. */
 NOTA_NEW void cast_set_waiting(const char *app_id, bool (*waiting)(void));
-float app_boot_time(void);
 int app_cfg_gen(void); /* counted up when the configuration is changed from outside (phone) */
 void app_cfg_changed(void); /* count it up (e.g. an app saved something that came from the phone) */
 
@@ -631,7 +627,6 @@ typedef struct {
 } CatApp;
 typedef enum { CAT_NONE, CAT_LOADING, CAT_OK, CAT_ERROR } CatState;
 CatState appcat_state(void);
-const char *appcat_error(void);
 void appcat_refresh(void);                 /* fetch the catalog (in the background) */
 int appcat_count(void);
 const CatApp *appcat_at(int i);
@@ -702,7 +697,7 @@ bool buttons_nav(int *sel, int n, const InputEvent *ev);
 /* a row of small buttons ("chips") on a screen, left-aligned from x: the screen's own actions and choices, e.g.
    "East (DK2)" · "Grid company: N1" in Electricity price. sel = the chip in focus, -1 = none. Returns the x after
    the last one. Use buttons_nav for left/right. Everything a screen can do must be reachable like this (or in a
-   list/sheet) with the arrows, OK and Back - the color keys and Menu are only shortcuts (docs/navigation-redesign.md) */
+   list/sheet) with the arrows, OK and Back - the color keys and Menu are only shortcuts */
 NOTA_NEW float draw_chips(float x, float y, const char *const *labels, int n, int sel);
 char *fmt_duration(double secs, char *buf, size_t n);
 char *str_dup(const char *s);
@@ -717,7 +712,7 @@ NOTA_NEW int board_pi(void);
 typedef void (*KbDone)(void *ud, const char *text); /* text NULL = cancelled */
 void keyboard_open(const char *title, const char *initial, bool password, KbDone cb, void *ud);
 void keyboard_inject(const char *text);
-/* the phone page (STATUS 135): mode 0 = as before (text + toast), 1 = live while typing on the phone (no toast,
+/* the phone page: mode 0 = as before (text + toast), 1 = live while typing on the phone (no toast,
    nothing if no keyboard is open), 2 = the text and Done */
 void keyboard_inject_ex(const char *text, int mode);
 /* the open on-screen keyboard, if it is the top screen: its id (a new one for each keyboard, 0 = none), title, password */
@@ -734,11 +729,6 @@ typedef void (*ChoiceDone)(void *ud, int idx); /* -1 = cancelled */
 /* a list to choose from (a sheet over the screen). "Title\nExplanation" shows a short explanation under the title
    (NotaTV 1.0.16+; older ones show it on one line) */
 void choice_open(const char *title, const char *const *items, int n, int sel, ChoiceDone cb, void *ud);
-
-/* "Next episode" countdown overlay (auto-advance). play=true: the user pressed OK or the countdown ran out;
-   play=false: the user pressed Back. */
-typedef void (*NextUpDone)(void *ud, bool play);
-void nextup_open(const char *poster, const char *title, const char *subtitle, int seconds, NextUpDone cb, void *ud);
 
 /* Side menu: a narrow icon bar that slides out when you press left from the content */
 #define SIDE_W 112      /* bredde lukket */
@@ -797,8 +787,8 @@ void settings_wifi(void);         /* search for and choose Wi-Fi (from Settings)
 void settings_apply_name(void);   /* device name changed: restart AirPlay/CEC/BT/DLNA */
 void update_install_open(const char *ver); /* update_notice.c: install the GitHub update with a progress bar, then offer a restart */
 void app_background_tick(bool playing); /* main.c: jobs, inbox, Bluetooth, installs (+ services when not playing) */
-void power_warn_tick(void);       /* power_warn.c: notification once per start on under-voltage (STATUS 125) */
-void report_open(void);           /* report.c: Settings -> System -> Send a problem report (STATUS 123) */
+void power_warn_tick(void);       /* power_warn.c: notification once per start on under-voltage */
+void report_open(void);           /* report.c: Settings -> System -> Send a problem report */
 void report_scrub_test(const char *path); /* TVSHELL_REPORT_SCRUB: prints a file scrubbed like a report's log */
 void phone_state_tick(void);      /* phone_state.c: what the phone page may know (only while a phone asks) */
 void phone_state_play(const char *title, const char *sub, double pos, double dur, bool paused, bool live);

@@ -1,5 +1,5 @@
 #!/bin/bash
-# A/B system (docs/plan-ab.md): tests the updater's A/B part on the PC - install, the trial at the next start, making
+# A/B system: tests the updater's A/B part on the PC - install, the trial at the next start, making
 # it permanent, a failed trial, "Undo last update" and the next update in the other slot. The real functions from
 # external/board/rpi4/overlay/usr/libexec/notatv/update run against a fake boot partition, /data and release in a
 # work folder; mounting, downloading and restarting are stubbed (a squashfs "mount" is unsquashfs).

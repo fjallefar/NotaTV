@@ -1,5 +1,5 @@
 #!/bin/sh
-# NotaTV initramfs (A/B system, STATUS A2, docs/plan-ab.md).
+# NotaTV initramfs (A/B system).
 # Starts system a or b - /data/system/<x>.sqfs, read-only, with a writable layer on top - and never leaves the box
 # without a system: anything wrong goes back to what worked.
 #

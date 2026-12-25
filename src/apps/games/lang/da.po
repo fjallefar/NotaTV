@@ -117,18 +117,6 @@ msgstr "OK = start · Under spillet: Rød på fjernbetjeningen åbner menuen, Se
 msgid "Settings"
 msgstr "Indstillinger"
 
-msgid "The list of PCs stays right"
-msgstr "Listen over pc'er passer"
-
-msgid "Going back quickly no longer mixes up the lists of PCs and games"
-msgstr "Et hurtigt tryk på tilbage blander ikke længere listerne med pc'er og spil sammen"
-
-msgid "Scroll through long lists"
-msgstr "Rul gennem lange lister"
-
-msgid "The list follows your selection even with more than ten games or PCs"
-msgstr "Listen følger markeringen, også når du har mere end ti spil eller pc’er"
-
 msgid "Says why a stream failed"
 msgstr "Viser hvorfor en stream fejlede"
 

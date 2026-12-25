@@ -455,7 +455,7 @@ static int p_cast(const PzServer *s, int si, const PzItem *it, PzItem **out) {
 }
 
 /* ---------- playback ---------- */
-/* surround when the server transcodes (as the Plex app, STATUS 2): Plex's Chrome profile (the only platform the
+/* surround when the server transcodes (as the Plex app): Plex's Chrome profile (the only platform the
    transcoder takes from us) allows AAC stereo; X-Plex-Client-Profile-Extra can widen it, but the syntax is not
    documented, so the server is asked first (/video/:/transcode/universal/decision answers what it would give without
    starting) and the first extension that gives more than 2 channels is used - remembered per server while Peezy runs.
@@ -716,7 +716,7 @@ static bool p_set_tracks(const PzServer *s, const PzItem *it, const PzTracks *t)
     return put_streams(s, t->part, t->na ? t->a[t->asel].id : 0, t->ssel >= 0 ? t->s[t->ssel].id : -1);
 }
 
-/* ---------- subtitles from the server's own search (as the Plex app; STATUS 130) ---------- */
+/* ---------- subtitles from the server's own search (as the Plex app) ---------- */
 /* the keys of the subtitle files the server has for it (to find the new one) */
 static int sub_keys(const PzServer *s, const PzItem *it, char ***out) {
     *out = NULL;

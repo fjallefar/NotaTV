@@ -1,5 +1,5 @@
 #!/bin/sh
-# Phone page: what the TV shows right now (STATUS 135) - the keyboard is open (the page shows its own text field),
+# Phone page: what the TV shows right now - the keyboard is open (the page shows its own text field),
 # something plays (title, position), the box sleeps. Runs as root under phone-agent, like set and logs.
 # A long poll: the page sends since=<k> (what it has), the answer comes as soon as something changes, at the
 # latest after 20 s. tvshell only writes /run/notatv/phone-state.json while a phone asks (this touches

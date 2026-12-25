@@ -50,7 +50,7 @@ int pz_lang_rank(const char *key, const char *code) {
     return -1;
 }
 
-/* ---------- subtitles found by the server (STATUS 130) ---------- */
+/* ---------- subtitles found by the server ---------- */
 int pz_sub_langs(char out[2][4], bool three) {
     static const char *map[][2] = {{"da", "dan"}, {"en", "eng"}, {"sv", "swe"}, {"no", "nor"}, {"de", "ger"}, {"fr", "fre"},
                                    {"es", "spa"}, {"ar", "ara"}, {"tr", "tur"}, {"pl", "pol"}, {"nl", "dut"}, {"fi", "fin"}};

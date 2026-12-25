@@ -30,7 +30,7 @@
 #   notatv-slot.txt switched. A kernel that does not start: a power cycle starts the old set, and the boot step
 #   puts the old files back ("Undo last update") - no new flash. State in /.notatv-kernel-try.
 #
-# A/B system (STATUS A2, docs/plan-ab.md) - used as soon as the running kernel can read squashfs and the release has
+# A/B system - used as soon as the running kernel can read squashfs and the release has
 # the A/B files (cfg update_ab=0 keeps the old way):
 # - the whole system is one read-only file, /data/system/a.sqfs or b.sqfs. The kernel set in the root of the boot
 #   partition belongs to a, the one in nota-b/ to b; each set has its own cmdline.txt (notatv.sys=a|b) and the
@@ -580,7 +580,7 @@ install() {
 	echo OK
 }
 
-# ---------------------------------------------------------------- A/B system (docs/plan-ab.md)
+# ---------------------------------------------------------------- A/B system
 set_sys() { [ "$1" = "$SLOTB" ] && echo b || echo a; } # the system that belongs to a kernel set
 # a system file the updater finished: <x>.sqfs with the size in <x>.ok (the initramfs checks the same)
 sys_ok() {
@@ -864,7 +864,7 @@ resume() {
 	return 0
 }
 
-# test hook (docs/plan-ab.md, testing on a box over SSH): NOTATV_UPDATE_LOCAL=<folder on the box> takes the release
+# test hook (testing on a box over SSH): NOTATV_UPDATE_LOCAL=<folder on the box> takes the release
 # from there (its files and "tag", e.g. v1.0.38) instead of GitHub. Only root can set it; the checks are the same.
 if [ -n "${NOTATV_UPDATE_LOCAL:-}" ]; then
 	latest() {

@@ -7,7 +7,7 @@
 #include <time.h>
 
 typedef struct {
-    int period, chip;
+    int period;
     bool on_list;
     StatRow *apps, *groups;
     int n_apps, n_groups, lines;

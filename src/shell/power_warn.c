@@ -1,4 +1,4 @@
-/* NotaTV shell - warning about a power supply that is too weak (STATUS 125).
+/* NotaTV shell - warning about a power supply that is too weak.
  *
  * The Pi's firmware sets bits in its "throttled" value when the voltage drops below about 4.63 V:
  *   0x1     under-voltage right now

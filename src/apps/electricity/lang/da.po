@@ -138,15 +138,6 @@ msgstr "kr/kWh  ·  %s %s-%s"
 msgid "Use the arrows to see the price hour by hour"
 msgstr "Brug pilene for at se prisen time for time"
 
-msgid "The right grid tariff"
-msgstr "Den rigtige nettarif"
-
-msgid "Tariffs that have been valid for more than a year are found"
-msgstr "Tariffer, der har været gældende i over et år, findes nu (Læsø)"
-
-msgid "Without a valid tariff from your grid company the prices come from ElprisAPI instead of being too low"
-msgstr "Uden en gyldig tariff fra dit netselskab kommer priserne fra ElprisAPI i stedet for at være for lave"
-
 msgid "Right now"
 msgstr "Lige nu"
 
@@ -155,15 +146,6 @@ msgstr "Nu"
 
 msgid "Cheapest %s-%s  ·  %s kr"
 msgstr "Billigst kl. %s-%s  ·  %s kr"
-
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
-
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
-
-msgid "More air on the page"
-msgstr "Mere luft på siden"
 
 msgid "The right prices after a new area"
 msgstr "Rigtige priser efter skift af område"

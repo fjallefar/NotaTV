@@ -276,23 +276,8 @@ msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en 
 msgid "Your username and password are sent to this server. Only choose a server you know. The connection on your network is not encrypted (http)."
 msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en server, du kender. Forbindelsen på dit netværk er ikke krypteret (http)."
 
-msgid "Resume from the home screen"
-msgstr "Fortsæt fra forsiden"
-
-msgid "Go on with a film after Home. Turn it on under Settings → Home screen"
-msgstr "Fortsæt en film efter Hjem. Slå det til under Indstillinger → Forside"
-
-msgid "Less work for the graphics on pages with artwork"
-msgstr "Mindre arbejde for grafikken på sider med billeder"
-
 msgid "Loading…"
 msgstr "Henter…"
-
-msgid "A server that does not answer is shown"
-msgstr "Det vises, når serveren ikke svarer"
-
-msgid "You get a message and Try again, not an empty list"
-msgstr "Du får en besked og Prøv igen, ikke en tom liste"
 
 msgid "\"Play on\" takes over playback"
 msgstr "\"Afspil på\" overtager afspilningen"

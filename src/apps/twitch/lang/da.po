@@ -159,12 +159,6 @@ msgstr "Kvalitet: %s"
 msgid "Menu and search"
 msgstr "Menu og søg"
 
-msgid "Live channels on the home screen"
-msgstr "Livekanaler på forsiden"
-
-msgid "The channels you follow that are live now"
-msgstr "De kanaler du følger, som er live nu"
-
 msgid "Expired sign-ins are shown"
 msgstr "Udløbet login vises"
 

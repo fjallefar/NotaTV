@@ -324,21 +324,6 @@ msgstr "Prøv igen"
 msgid "No connection to YouTube - check the network"
 msgstr "Ingen forbindelse til YouTube - tjek netværket"
 
-msgid "Resume from the home screen"
-msgstr "Fortsæt fra forsiden"
-
-msgid "Go on with a video after Home. Turn it on under Settings → Home screen"
-msgstr "Fortsæt en video efter Hjem. Slå det til under Indstillinger → Forside"
-
-msgid "Removing the account removes everything"
-msgstr "Fjernes kontoen, fjernes alt"
-
-msgid "Removing the last account also deletes its subscriptions and history"
-msgstr "Fjerner du den sidste konto, slettes også abonnementer og historik"
-
-msgid "Casting stops accepting phones after signing out"
-msgstr "Cast tager ikke længere imod telefoner efter log ud"
-
 msgid "Casting from the YouTube app works again"
 msgstr "Cast fra YouTube-appen virker igen"
 

@@ -2407,7 +2407,7 @@ static void draw_search_filter(Tv2 *v) {
 }
 
 /* the search page: a Search button, the earlier searches and (with any) a Clear button - all reached with ↑/↓ */
-/* help line at the bottom instead of a button bar (STATUS 104): what OK does, and ← for the side menu */
+/* help line at the bottom instead of a button bar: what OK does, and ← for the side menu */
 static void tv2_hints(const char *ok, bool menu) {
     float x = SIDE_W + 60;
     if (ok) { draw_hint(x, UI_H - 62, "OK", ok); x += text_width(F_SEMI, 20, "OK") + 30 + text_width(F_REG, 22, ok) + 44; }

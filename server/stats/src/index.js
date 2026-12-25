@@ -1,7 +1,7 @@
-// NotaTV anonymous usage stats (STATUS 121).
+// NotaTV anonymous usage stats.
 //
 // POST /ping        body {"v":"1.0.26"}  -> counts one ping for (today, version)
-// POST /report      body {"v","model","up","desc","log"} -> a problem report (STATUS 123), answers {"id":N}
+// POST /report      body {"v","model","up","desc","log"} -> a problem report, answers {"id":N}
 // GET  /            dashboard (HTTP Basic auth, password = secret DASH_KEY)
 // GET  /api/stats   JSON for the dashboard (same auth)
 // GET  /api/reports, GET /api/reports/<id>, POST /api/reports/<id>/status {"status":"done"|"new"} (same auth;

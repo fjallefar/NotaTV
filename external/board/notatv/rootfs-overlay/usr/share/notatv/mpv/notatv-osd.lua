@@ -343,19 +343,6 @@ local function glass(parts, x, y, w, h, r)
     table.insert(parts, rrect(x, y, w, math.min(h, 160), r, "FFFFFF", "F0"))
 end
 
--- a soft vertical gradient made of bands (libass has no gradients): alpha a0 at the top -> a1 at the bottom
--- (ASS alpha: 0 = solid, 255 = invisible)
-local function vgrad(parts, x, y, w, h, color, a0, a1, n)
-    -- the bands lie exactly edge to edge: overlapping by a pixel drew darker lines across the picture
-    n = n or 10
-    for i = 0, n - 1 do
-        local y0, y1 = math.floor(y + h * i / n + 0.5), math.floor(y + h * (i + 1) / n + 0.5)
-        local t = (i + 0.5) / n
-        local a = math.floor(a0 + (a1 - a0) * t * t * (3 - 2 * t) + 0.5)
-        if y1 > y0 then table.insert(parts, rect(x, y0, w, y1 - y0, color, string.format("%02X", a))) end
-    end
-end
-
 local function cut(s, n)
     s = tostring(s or "")
     if #s <= n then return s end

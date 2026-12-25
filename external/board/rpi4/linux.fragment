@@ -6,7 +6,7 @@ CONFIG_LOCALVERSION="-notatv"
 CONFIG_INPUT_UINPUT=y
 CONFIG_USB_PULSE8_CEC=m
 CONFIG_USB_RAINSHADOW_CEC=m
-# A/B system (docs/plan-ab.md): the initramfs starts the system from a squashfs file with an overlay on top
+# A/B system: the initramfs starts the system from a squashfs file with an overlay on top
 CONFIG_SQUASHFS=y
 CONFIG_SQUASHFS_ZSTD=y
 CONFIG_OVERLAY_FS=y

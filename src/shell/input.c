@@ -91,12 +91,6 @@ void input_init(bool use_evdev) {
     }
 }
 
-void input_shutdown(void) {
-    while (n_dev) close_dev(0);
-    if (ino_fd >= 0) close(ino_fd);
-    ino_fd = -1;
-}
-
 int input_fds(int *fds, int max) {
     int n = 0;
     for (int i = 0; i < n_dev && n < max; i++) fds[n++] = dev_fd[i];

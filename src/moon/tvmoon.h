@@ -37,7 +37,6 @@ void video_stats(char *out, size_t n, VStat *st); /* this second's numbers; rese
 void overlay_init(int fd, uint32_t crtc, int crtc_idx, int mode_w, int mode_h);
 void overlay_set_text(const char *const *lines, int n, int highlight, bool hdr); /* highlight: highlighted line, -1 = none */
 void overlay_show(bool on);
-bool overlay_visible(void);
 bool overlay_dirty(void);
 void overlay_commit(void *atomic_req);
 void overlay_committed(bool ok); /* that commit was accepted or not */

@@ -218,7 +218,6 @@ void overlay_set_text(const char *const *lines, int n, int highlight, bool hdr) 
     pthread_mutex_unlock(&O.mu);
 }
 
-bool overlay_visible(void) { return O.want; }
 
 void overlay_show(bool on) {
     pthread_mutex_lock(&O.mu);

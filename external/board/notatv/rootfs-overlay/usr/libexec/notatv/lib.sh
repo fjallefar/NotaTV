@@ -32,7 +32,7 @@ board_pi() {
 	case "$c" in *brcm,bcm2712*) echo 5 ;; *brcm,bcm2711*) echo 4 ;; *) echo 0 ;; esac
 }
 
-# a partition on the system disk (its /sys path): the one / is on, or - with the A/B system (docs/plan-ab.md), where /
+# a partition on the system disk (its /sys path): the one / is on, or - with the A/B system, where /
 # is an overlay on a system file - the data partition the initramfs mounted (it found the disk by the disk id)
 sys_part() {
 	for m in / /data; do

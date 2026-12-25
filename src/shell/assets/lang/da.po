@@ -430,20 +430,8 @@ msgstr "Gå til kanal"
 msgid "Go to the home screen"
 msgstr "Gå til forsiden"
 
-msgid "Good afternoon"
-msgstr "God eftermiddag"
-
 msgid "Move with the arrows · OK when you are done"
 msgstr "Flyt med pilene · OK, når du er færdig"
-
-msgid "Good evening"
-msgstr "God aften"
-
-msgid "Good morning"
-msgstr "Godmorgen"
-
-msgid "Good night"
-msgstr "God nat"
 
 msgid "Hardware"
 msgstr "Hardware"
@@ -1230,12 +1218,6 @@ msgstr "Opdateringen kunne ikke installeres"
 
 msgid "No earlier version saved"
 msgstr "Ingen tidligere version gemt"
-
-msgid "Starts in %d s"
-msgstr "Starter om %d s"
-
-msgid "OK: play now · Back: cancel"
-msgstr "OK: afspil nu · Tilbage: annullér"
 
 msgid "Cast and sharing"
 msgstr "Cast og deling"

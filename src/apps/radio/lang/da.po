@@ -177,21 +177,6 @@ msgstr "Menu og søg"
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "Easier to read"
-msgstr "Lettere at læse"
-
-msgid "The key hints no longer lie on top of the stations"
-msgstr "Tasthjælpen ligger ikke længere oven på stationerne"
-
-msgid "Search: a Danish or accented letter can also be the first one you type"
-msgstr "Søg: det første bogstav, du skriver, kan også være æ, ø eller å"
-
-msgid "The same look as the rest of NotaTV"
-msgstr "Samme udseende som resten af NotaTV"
-
-msgid "Titles in the same type as on the home screen"
-msgstr "Overskrifter i samme skrift som på forsiden"
-
 msgid "A server that does not answer is shown"
 msgstr "Det vises, når serveren ikke svarer"
 

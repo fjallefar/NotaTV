@@ -1,4 +1,4 @@
-/* NotaTV - translations (see i18n.c). Identical copy in src/moon. */
+/* NotaTV - translations (see i18n.c). src/moon uses it too. */
 #pragma once
 #include <stdbool.h>
 

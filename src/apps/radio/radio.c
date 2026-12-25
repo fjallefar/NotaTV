@@ -771,7 +771,7 @@ static void build_side(Rd *v) {
     side_clear(&v->side);
     const char *cc = radio_cc();
     copy_s(v->side.subtitle, sizeof v->side.subtitle, *cc ? cc_name(cc, NULL) : T("Whole world"));
-    side_add(&v->side, T("Favourites"), ICON_STAR, false); /* first: what you listen to (STATUS 100) */
+    side_add(&v->side, T("Favourites"), ICON_STAR, false); /* first: what you listen to */
     side_add(&v->side, T("Popular"), ICON_MUSIC, false);
     side_add(&v->side, T("Recently played"), ICON_CLOCK, false);
     side_add(&v->side, T("Genres"), ICON_FOLDER, false);
@@ -956,7 +956,7 @@ static void play_or_stop(const Station *s) {
     else rd_play(s);
 }
 
-/* OK on a station: its sheet, Listen (or Stop) first - OK, OK = listen (the same rule as everywhere, STATUS 104) */
+/* OK on a station: its sheet, Listen (or Stop) first - OK, OK = listen (the same rule as everywhere) */
 static struct { Rd *v; Station st; int i; } sheet;
 static void fav_toggle_at(Rd *v, Station *st, int i) {
     fav_toggle(st);

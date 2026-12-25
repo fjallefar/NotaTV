@@ -714,7 +714,7 @@ static void plex_progress(void *ud, double pos, double dur, bool ended, bool pau
              p->rating_key, p->rating_key, paused ? "paused" : "playing", (int)(pos * 1000), (int)(dur * 1000));
 }
 
-/* ---------- subtitles (STATUS 130) ----------
+/* ---------- subtitles ----------
  * First the Plex server's own search (as the official apps: GET {item}/subtitles, PUT {item}/subtitles?key= makes
  * the server download it, and it then shows up as a new subtitle stream of the file) - no OpenSubtitles key needed.
  * Then OpenSubtitles with the user's key, if one is set. Runs in the player's subtitle thread, one at a time. */
@@ -1011,7 +1011,7 @@ static bool plex_ensure_full(PItem *it) {
     return true;
 }
 
-/* ---------- surround when the server transcodes (STATUS 2) ----------
+/* ---------- surround when the server transcodes ----------
  * The transcode address must say X-Plex-Platform=Chrome (Linux/Generic give 400), and Plex's Chrome profile only
  * allows AAC stereo. The profile can be extended with X-Plex-Client-Profile-Extra, but its syntax is not documented
  * and an earlier try did not work, so the app asks the server first: /video/:/transcode/universal/decision answers

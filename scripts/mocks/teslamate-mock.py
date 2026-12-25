@@ -1,4 +1,4 @@
-# Fake TeslaMate for UI tests (STATUS 133): a tiny MQTT 3.1.1 broker on 127.0.0.1 that publishes made-up cars.
+# Fake TeslaMate for UI tests: a tiny MQTT 3.1.1 broker on 127.0.0.1 that publishes made-up cars.
 # Usage: NCARS=3 python3 scripts/mocks/teslamate-mock.py 18830   (then tesla_host=127.0.0.1, tesla_port=18830,
 # TVSHELL_TESLA_NOSCAN=1, and the test script o:app:tesla). Never point the tests at a real TeslaMate.
 import socket, sys, threading, json, os

@@ -1214,7 +1214,7 @@ static void tvimg_trim_work(void *arg) {
         snprintf(p, sizeof p, "/tmp/tvimg/%s", e->d_name);
         struct stat st;
         if (stat(p, &st) || !S_ISREG(st.st_mode)) continue;
-        if (n == cap) { cap = cap ? cap * 2 : 256; f = realloc(f, sizeof *f * (size_t)cap); }
+        if (n == cap) { cap = cap ? cap * 2 : 256; f = xrealloc(f, sizeof *f * (size_t)cap); }
         snprintf(f[n].name, sizeof f[n].name, "%s", e->d_name);
         f[n].t = st.st_mtime;
         f[n].sz = st.st_size;
@@ -2202,7 +2202,6 @@ void gfx_lost(void) {
     R = NULL;
 }
 
-void gfx_shutdown(void) { gfx_lost(); }
 
 /* ---------- QR-kode ---------- */
 #include "vendor/qrcodegen.h"

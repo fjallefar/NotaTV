@@ -1,5 +1,5 @@
 {
-  // NotaTV anonymous usage stats (STATUS 121). Deploy: see README.md
+  // NotaTV anonymous usage stats. Deploy: see README.md
   "name": "notatv-stats",
   "main": "src/index.js",
   "compatibility_date": "2026-06-01",

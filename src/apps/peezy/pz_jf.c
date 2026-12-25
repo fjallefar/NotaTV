@@ -637,7 +637,7 @@ static bool j_set_tracks(const PzServer *s, const PzItem *it, const PzTracks *t)
 }
 
 /* ---------- subtitles from the server's own search (RemoteSearch: needs a subtitle plugin on the server and the
-   user's right to manage subtitles; STATUS 130) ---------- */
+   user's right to manage subtitles) ---------- */
 static int sub_streams(const PzServer *s, const PzItem *it, int *out, int max, char *msid, size_t msn) {
     char *p = str_printf("/Users/%s/Items/%s?Fields=MediaSources", s->user, it->id);
     cJSON *j = get(s, p);

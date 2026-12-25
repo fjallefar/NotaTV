@@ -129,7 +129,7 @@ cJSON as well.
 
 ## Look and feel
 
-The system owns navigation, card movement and focus. Use `side_*` for menus, `C_BG` and `bg_fade(alpha)` for the background, and `C_INK` on `C_FOCUS`. Use `F_TITLE` for the title of a page, a film or a series. Keep your brand colour in the app descriptor (`C_APP(&nota_app)`). Status colours may carry information such as charging, a warning or a high electricity price. Document these in `scripts/ui-colors.py` when migrating an app.
+The system owns navigation, card movement and focus. Use `side_*` for menus, `C_BG` and `bg_fade(alpha)` for the background, and `C_INK` on `C_FOCUS`. Use `F_TITLE` for the title of a page, a film or a series. Keep your brand colour in the app descriptor (`nota_app.c1`). Status colours may carry information such as charging, a warning or a high electricity price. Document these in `scripts/ui-colors.py` when migrating an app.
 
 For scrollable lists, use the same row measurements for drawing and scrolling. Include headings, artwork
 and spacing. In [Plex](plex/plex.c), `row_layout()` supplies both calculations. A 25 px difference per row

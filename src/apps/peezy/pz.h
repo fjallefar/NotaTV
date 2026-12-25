@@ -1,4 +1,4 @@
-/* Peezy - Plex, Jellyfin and Emby in one app (STATUS 134, docs/plan-peezy.md).
+/* Peezy - Plex, Jellyfin and Emby in one app.
  * Our own code: Plezy is only the list of what the app should do.
  *
  *   pz_store.c  accounts and servers (saved in the app's data folder, 0600), sign-out
@@ -162,7 +162,7 @@ typedef struct {
     int (*extras)(const PzServer *s, int si, const PzItem *it, PzItem **out);
     bool (*tracks)(const PzServer *s, const PzItem *it, PzTracks *out);
     bool (*set_tracks)(const PzServer *s, const PzItem *it, const PzTracks *t);
-    /* subtitle search in the player (STATUS 130): the server searches in the user's subtitle languages; fetching one
+    /* subtitle search in the player: the server searches in the user's subtitle languages; fetching one
        makes the server download it, and when it shows up as a new track it is saved to a local .srt (malloc'd path) */
     int (*sub_search)(const PzServer *s, const PzItem *it, PzSubHit **out);
     char *(*sub_fetch)(const PzServer *s, const PzItem *it, const PzSubHit *hit, int idx);

@@ -1,5 +1,5 @@
 #!/bin/sh
-# A/B (docs/plan-ab.md): a new version started once with tryboot keeps the hardware watchdog going until the user
+# A/B: a new version started once with tryboot keeps the hardware watchdog going until the user
 # interface has run for a minute - then the updater makes the version permanent and writes /run/notatv/ab-ok. Not
 # there after 4 minutes: restart. The tryboot flag is gone by then, so the box goes back to the version that worked.
 # A hang restarts it as well (the watchdog is no longer fed). The initramfs started the watchdog; until this script

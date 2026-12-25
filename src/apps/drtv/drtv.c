@@ -1294,14 +1294,14 @@ typedef struct {
     char *url;
     PlaySkip skip;
     long status;
-    /* direct .mp4 (STATUS 99): set when DR's HLS is one plain .mp4 per quality */
+    /* direct .mp4: set when DR's HLS is one plain .mp4 per quality */
     char *video, *audio;
     int hdr, width;
     int nsub;
     char *sub_pl[MAX_SUBS], *sub_name[MAX_SUBS], *sub_lang[MAX_SUBS];
 } VodJob;
 
-/* ---------- direct .mp4 instead of HLS (STATUS 99) ----------
+/* ---------- direct .mp4 instead of HLS ----------
  * DR's VOD is HLS fMP4 where every quality is ONE .mp4 file (segments are byte ranges in it, with a sidx index) and
  * the sound is a second .mp4. Through ffmpeg's HLS demuxer a seek during playback took 50-90+ s (it reads segment
  * after segment); the same .mp4 opened directly seeks in under a second (measured 26/11: 0.4-0.6 s, start 1.2 s
@@ -1752,7 +1752,7 @@ static bool play_vod_item(Dr *v, DItem *t, bool from_start) {
     char *audio_arg = NULL;
     const char *extra[2] = {NULL, NULL};
     SDL_SetAtomicInt(&sub_ready, 0);
-    if (j->video) { /* direct .mp4 (STATUS 99) */
+    if (j->video) { /* direct .mp4 */
         rq.url = j->video;
         if (j->audio) { audio_arg = str_printf("--audio-file=%s", j->audio); extra[0] = audio_arg; rq.extra = extra; }
         rq.media_hdr = j->hdr;
@@ -2438,7 +2438,7 @@ static void dr_draw(Screen *s) {
         draw_buttons(cx, UI_H / 2 + 180, b, 1, cf ? 0 : -1);
     }
     bool chan = v->nrows && v->row < v->nrows && v->col < v->rows[v->row].n && v->rows[v->row].it[v->col].kind == K_CHANNEL;
-    { /* help line instead of a button bar (STATUS 104): OK, and ← for the side menu */
+    { /* help line instead of a button bar: OK, and ← for the side menu */
         const char *ok_l = chan ? T("Watch") : T("Open");
         draw_hint(x0, UI_H - 62, "OK", ok_l);
         draw_hint(x0 + text_width(F_SEMI, 20, "OK") + 30 + text_width(F_REG, 22, ok_l) + 44, UI_H - 62, "←", T("Menu and search"));

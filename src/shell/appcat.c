@@ -27,7 +27,6 @@ static CatApp cat[MAX_CAT];
 static int n_cat;
 static CatState state = CAT_NONE;
 static int cat_gen; /* counted up for every catalog read */
-static char cat_err[160];
 static bool restart_needed;
 
 IconId icon_by_name(const char *n) {
@@ -81,7 +80,6 @@ static const char *store_url(char *buf, size_t n, bool beta) {
 
 /* ---------- the catalog ---------- */
 CatState appcat_state(void) { return state; }
-const char *appcat_error(void) { return cat_err; }
 int appcat_count(void) { return state == CAT_OK ? n_cat : 0; }
 const CatApp *appcat_at(int i) { return i >= 0 && i < appcat_count() ? &cat[i] : NULL; }
 const CatApp *appcat_find(const char *id) {
@@ -271,8 +269,7 @@ static void cat_done(void *arg) {
     cJSON *root = j->out ? cJSON_Parse(j->out) : NULL;
     cJSON *apps = cJSON_GetObjectItem(root, "apps");
     if (!cJSON_IsArray(apps)) {
-        snprintf(cat_err, sizeof cat_err, "%s", j->out && *j->out && j->out[0] != '{' ? j->out : "Could not reach the App Store");
-        str_trim(cat_err);
+        SDL_Log("app store: no catalog - %.160s", j->out && *j->out && j->out[0] != '{' ? j->out : "no answer");
         state = CAT_ERROR;
     } else {
         cat_beta = j->beta; /* installs and icons come from the same store as the catalog */
@@ -325,7 +322,6 @@ static void cat_done(void *arg) {
             if (ok) n_cat++;
         }
         state = CAT_OK;
-        cat_err[0] = 0;
         app_art_changed(); /* pictures from the catalog may now be known */
         icons_fetch();
         tools_parse(cJSON_GetObjectItem(root, "tools"));

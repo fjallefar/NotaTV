@@ -504,7 +504,7 @@ static const char *const as_o[] = {"0", "2", "4", "8", NULL}, *const as_l[] = {N
 static const char *const delay_o[] = {"-300", "-200", "-150", "-100", "-50", "0", "50", "100", "150", "200", "300", NULL};
 static const char *const delay_l[] = {"-300 ms", "-200 ms", "-150 ms", "-100 ms", "-50 ms", "0 ms", "+50 ms", "+100 ms", "+150 ms", "+200 ms", "+300 ms", NULL};
 
-/* STATUS 106: the everyday things first, the technical ones last (Advanced). Each section holds one subject, so a
+/* the everyday things first, the technical ones last (Advanced). Each section holds one subject, so a
    setting is where a non-technical user would look for it. The order is SetSec in settings.h. */
 static const Item net_items[] = {
     {N_("Connection"), IT_INFO, .info_cmd = "net status"},

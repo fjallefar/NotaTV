@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A fake box for the phone page (STATUS 135), to test on the PC.
+"""A fake box for the phone page, to test on the PC.
 
 Serves the real page (www/) and runs the REAL handlers (libexec/notatv/phone/set, state, logs, lang) with their
 paths moved into a sandbox directory, the way phone-agent runs them on the box (the httpd/phone-cgi/phone-agent hop

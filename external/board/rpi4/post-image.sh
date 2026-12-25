@@ -38,7 +38,7 @@ rm -rf "$S"
 (cd "${U%/*}" && sha256sum "${U##*/}" > "${U##*/}.sha256")
 echo "Opdateringspakke: $U ($(du -h "$U" | cut -f1))"
 
-# A/B system (docs/plan-ab.md): the system as one squashfs file, and the boot files with the initramfs that starts it.
+# A/B system: the system as one squashfs file, and the boot files with the initramfs that starts it.
 # Boxes from before A/B keep using the update package above (it is how they get the A/B updater).
 O="$BR2_EXTERNAL_NOTATV_PATH/.."
 python3 "$BR2_EXTERNAL_NOTATV_PATH/board/rpi4/mkinitrd.py" "$TARGET_DIR" "$BR2_EXTERNAL_NOTATV_PATH/board/rpi4/initramfs/init" \

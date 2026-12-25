@@ -301,7 +301,7 @@ enum { SM_DISCOVER, SM_SEARCH, SM_RECENT, SM_MOVIES, SM_TV, SM_NETFLIX, SM_UPCOM
 typedef struct {
     int state; /* 0 setup, 1 signing in, 2 ready, 3 login failed */
     bool relogin; /* a 401/403 has already triggered one re-login */
-    bool need_plex; /* state 3 because nobody is signed in to Plex here (STATUS 101): say so and what to do */
+    bool need_plex; /* state 3 because nobody is signed in to Plex here: say so and what to do */
     char msg[200], user[128];
     SRow rows[SROWS];
     int n_rows, row, col, view;

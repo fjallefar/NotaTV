@@ -255,15 +255,6 @@ msgstr "Vælg Tilføj kamera ovenfor for at søge på netværket eller tilføje 
 msgid "Sign in again with a new 2-step code"
 msgstr "Log ind igen med en ny 2-trins-kode"
 
-msgid "Synology login and doorbell fixed"
-msgstr "Synology-login og dørklokke rettet"
-
-msgid "Synology: a refused login is not tried again at once, so the NAS no longer blocks the box"
-msgstr "Synology: et afvist login prøves ikke igen med det samme, så NAS'en ikke længere spærrer boksen"
-
-msgid "Doorbell: a very short press is noticed too"
-msgstr "Dørklokke: et meget kort tryk opdages også"
-
 msgid "One slow camera server no longer holds up the rest"
 msgstr "Én langsom kameraserver forsinker ikke længere resten"
 

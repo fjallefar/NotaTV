@@ -17,7 +17,7 @@ start)
 	# persistent data partition (created by the installer)
 	dev=$(data_dev)
 	if [ -n "$dev" ] && ab_sys >/dev/null && mountpoint -q /data; then
-		# the A/B system (docs/plan-ab.md): the initramfs checked and mounted it (the system file is on it)
+		# the A/B system: the initramfs checked and mounted it (the system file is on it)
 		echo installed > $RUN/mode
 	else
 		# after a power cut: repair what the journal cannot (-p only fixes what is safe; a clean partition takes ms)

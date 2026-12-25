@@ -1,4 +1,4 @@
-/* NotaTV shell - problem reports (STATUS 123).
+/* NotaTV shell - problem reports.
  *
  * Settings -> System -> "Send a problem report": the user may write what went wrong, sees what will be sent, and
  * only then is it sent to our Cloudflare Worker (server/stats):

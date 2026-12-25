@@ -1,4 +1,4 @@
-/* NotaTV shell - what the phone page may know about the TV (STATUS 135, the new phone page).
+/* NotaTV shell - what the phone page may know about the TV (the new phone page).
  *
  * The page asks the box (libexec/notatv/phone/state, a long poll of at most 20 s) and gets one small JSON:
  *   {"g":7,"name":"Stue","kb":{"id":3,"title":"Search","pw":false},"play":{"t":"Film","s":"S1 E2","pos":12,
