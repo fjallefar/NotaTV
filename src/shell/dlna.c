@@ -2,7 +2,7 @@
  * (e.g. BubbleUPnP, "Cast to device" in Windows, the Plex/Jellyfin servers' DLNA). libupnp (pupnp, BSD) handles
  * discovery (SSDP), SOAP control and events in its own threads; the playback itself happens in the player (mpv)
  * on the main thread. Local network only. */
-#include "tv.h"
+#include "shell.h"
 #include <upnp.h>
 #include <upnptools.h>
 #include <ixml.h>

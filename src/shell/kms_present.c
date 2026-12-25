@@ -12,7 +12,7 @@
  * per frame (P5: ~8 MB read + 8 MB written each frame on the Pi 4). If the driver refuses that, or kms_direct=0
  * is set in notatv.conf, the old path is used: draw into the texture and copy it into the display buffer.
  */
-#include "tv.h"
+#include "shell.h"
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>

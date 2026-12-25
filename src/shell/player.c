@@ -1,6 +1,6 @@
 /* NotaTV shell - player: mpv as a child process, controlled via JSON IPC */
 #define _GNU_SOURCE /* execvpe */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include <errno.h>
 #include <fcntl.h>

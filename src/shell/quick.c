@@ -1,6 +1,6 @@
 /* NotaTV shell - the control center: slides down at the top right (the button by the clock on the home screen, Red, or the Power key).
    Sleep timer, shortcuts into Settings, and sleep / restart / power off. */
-#include "tv.h"
+#include "shell.h"
 #include "settings.h"
 #include <glob.h>
 #include <math.h>

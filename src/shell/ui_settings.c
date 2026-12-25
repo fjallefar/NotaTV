@@ -1,6 +1,6 @@
 /* NotaTV shell - settings */
 #define _GNU_SOURCE /* memrchr */
-#include "tv.h"
+#include "shell.h"
 #include "settings.h"
 #include <fcntl.h>
 #include <math.h>

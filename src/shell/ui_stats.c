@@ -1,6 +1,6 @@
 /* "Your viewing" (Settings → System): what stats.c has logged on this box. Chips choose the period
  * (week, month, year, all); below: hours watched, time per app as bars, and the most watched series/channels. */
-#include "tv.h"
+#include "shell.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

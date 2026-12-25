@@ -1,5 +1,5 @@
 /* NotaTV shell - subtitles from OpenSubtitles (REST API v1) */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>

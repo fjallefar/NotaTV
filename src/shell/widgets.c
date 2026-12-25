@@ -1,5 +1,5 @@
 /* NotaTV shell - dialogs: on-screen keyboard, confirm, choice list, power menu */
-#include "tv.h"
+#include "shell.h"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -752,26 +752,7 @@ void choice_open(const char *title, const char *const *items, int n, int sel, Ch
 }
 
 /* ================= Power ================= */
-static void power_cb(void *ud, int idx) {
-    (void)ud;
-    switch (idx) {
-    case 0: run_cmd("%s/power sleep &", helper_path()); break;
-    case 1: run_cmd("%s/power reboot &", helper_path()); break;
-    case 2: run_cmd("%s/power poweroff &", helper_path()); break;
-    default: break;
-    }
-}
-
-static Screen *power_menu; /* the open Power menu (not opened twice; other choice lists do not stop it) */
-void power_menu_open(void) {
-    if (quick_open) { quick_open(); return; } /* the quick panel has Sleep / Restart / Power off too */
-    Screen *t = app_top();
-    if (t && t == power_menu && t->name && !strcmp(t->name, "choice")) return;
-    static const char *items[3];
-    items[0] = T("Sleep (fast start)"); items[1] = T("Restart"); items[2] = T("Power off");
-    choice_open(T("Power"), items, 3, 0, power_cb, NULL);
-    power_menu = app_top();
-}
+void power_menu_open(void) { quick_open(); } /* the quick panel has Sleep / Restart / Power off */
 
 /* ================= Sidemenu ================= */
 void side_init(SideMenu *m, const char *title, IconId logo, Color accent) {

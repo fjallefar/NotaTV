@@ -8,7 +8,7 @@
  * Lines older than two years are dropped at start. Signing out of an app or uninstalling it deletes its lines.
  * cfg stats_on=0: nothing is logged (and the log is deleted). */
 #define _GNU_SOURCE
-#include "tv.h"
+#include "shell.h"
 #include "file_replace.h"
 #include <stdio.h>
 #include <stdlib.h>

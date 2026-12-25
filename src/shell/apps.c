@@ -18,7 +18,7 @@
  * for existing boxes). A package is never unloaded while tvshell runs: an uninstalled app's code stays mapped until
  * the next start, so nothing in flight (jobs, threads) can call into freed code. */
 #define _GNU_SOURCE /* dl_iterate_phdr */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include <dirent.h>
 #include <dlfcn.h>

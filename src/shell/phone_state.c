@@ -17,7 +17,7 @@
  * Otherwise this is one stat() a second. The position is only written again when it jumps (seek, pause), the page
  * counts the seconds itself - so a playing film does not wake the phone every second.
  * <dir> is /run/notatv, TVSHELL_PHONE_DIR overrides it (PC tests with scripts/mocks/phone-mock.py). */
-#include "tv.h"
+#include "shell.h"
 #include "file_replace.h"
 #include "vendor/cJSON.h"
 #include "vendor/stb_image_write.h"

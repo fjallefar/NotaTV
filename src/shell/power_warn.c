@@ -7,7 +7,7 @@
  * first time either bit is set a notification is shown in the corner (or on the player's message line during
  * video) - once per start, so it does not nag. The Overclock line under Advanced and logkeep's log line stay.
  * On a PC the file does not exist and nothing happens. TVSHELL_THROTTLED points at another file (testing). */
-#include "tv.h"
+#include "shell.h"
 #include <glob.h>
 #include <stdio.h>
 #include <stdlib.h>

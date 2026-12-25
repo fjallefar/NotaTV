@@ -10,7 +10,7 @@
  * A failed ping (no network) is simply tried again an hour later.
  * Never pings from a PC build, a "dev" build, uitest (TVSHELL_SCRIPT) or before the setup guide is done.
  * TVSHELL_USAGE_URL overrides the address (testing against "wrangler dev"; then the Pi and uitest checks are skipped). */
-#include "tv.h"
+#include "shell.h"
 #include <time.h>
 
 #define USAGE_URL "https://notatv-stats.notaapp.workers.dev/ping"

@@ -2,7 +2,7 @@
  * cfg screensaver_photos on, the default) it shows random photos full screen that glide slowly (Ken Burns) and
  * fade over every PHOTO_S seconds, with the clock in a corner that wanders (burn-in). Otherwise the clock and the
  * date glide over black, as before. Only ever 2 photos in use; the next one is fetched while the current shows. */
-#include "tv.h"
+#include "shell.h"
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>

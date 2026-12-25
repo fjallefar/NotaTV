@@ -1,7 +1,7 @@
 /* NotaTV shell - Network monitor: which programs on the box are talking to whom right now.
  * Reads /proc/net/{tcp,tcp6,udp,udp6} and links sockets to processes via /proc/<pid>/fd.
  * Host names are looked up in the background (reverse DNS) and remembered. Everything stays on the box. */
-#include "tv.h"
+#include "shell.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <netdb.h>

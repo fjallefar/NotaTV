@@ -1,4 +1,4 @@
-/* NotaTV shell - shared definitions */
+/* NotaTV shell - what the apps may use (tvshell's own files include shell.h, which has the rest) */
 #ifndef TV_H
 #define TV_H
 
@@ -107,16 +107,8 @@ static inline char *num_text(char *s) {
     return s;
 }
 
-void input_init(bool use_evdev);
-bool input_evdev_active(void);
-/* Reads evdev devices (non-blocking) and puts events in the queue */
-void input_poll(void);
 void input_push(Action a, uint32_t ch, bool repeat);
-bool input_next(InputEvent *ev);
-void input_handle_sdl(const SDL_Event *e);
-int input_fds(int *fds, int max);
 double input_last_activity(void);
-void input_touch(void); /* counts as a key press (activity) - e.g. after game streaming, where tvmoon had the input */
 
 /* ---------- Grafik ---------- */
 typedef enum { F_REG, F_SEMI, F_BOLD,
@@ -124,31 +116,7 @@ typedef enum { F_REG, F_SEMI, F_BOLD,
     F_COUNT } FontId;
 typedef enum { AL_LEFT, AL_CENTER, AL_RIGHT } Align;
 
-bool gfx_init(SDL_Renderer *r, int out_w, int out_h);
-void gfx_lost(void); /* the renderer disappeared - all textures are invalid */
-void gfx_set_hdr(bool on);
-bool gfx_get_hdr(void);
 void fill_vgrad_dither(float x, float y, float w, float h, Color top, Color bot); /* without banding */
-void gfx_stats(int *geom, int *tex_new, int *imgs);
-void gfx_overdraw(double *solid, double *tex, double *grid); /* painted area / screen since the last call (P3) */
-int gfx_batches(void); /* real GPU draw calls since the last call (P6): texture/clip/target changes */
-void gfx_frame_begin(void); /* start of every drawn frame: uploads the glyphs made last frame */
-void gfx_idle_tick(void);   /* once per frame: makes the learned text sizes' atlases in idle time */
-void gfx_frame_times(double *glyph_ms, double *img_ms, double *mip_ms, int *n_glyph, int *n_img, int *n_mip); /* this frame's texture work (and reset) */
-/* own display presentation on the Pi (kms_present.c): UI in 1080p, scaled by the display hardware */
-bool kms_present_init(SDL_Renderer *ren, int w, int h);
-void kms_present_quit(void);
-bool kms_present_active(void);
-SDL_Texture *kms_present_target(void);
-void kms_present_begin(SDL_Renderer *ren); /* before drawing a frame: the display buffer it goes into */
-bool kms_present_display_changed(void); /* every few seconds: true = the display changed, set the video up again */
-bool kms_present_last_mode(int *w, int *h); /* size of the mode the menus last ran in */
-bool kms_present_y420(void);               /* the menus run in 4K60 as packed YCbCr 4:2:0 (SDR only) */
-uint32_t kms_present_y420_id(void);        /* that TV's EDID checksum (0 = not in 4:2:0) */
-uint32_t kms_present_hdmi20_doubt(void);  /* EDID checksum of a TV that did not switch on HDMI 2.0 (0: none) */
-const char *kms_present_rgb_mode(void);    /* while they do: "WxH@R" mpv uses when no other mode fits, else "" */
-bool kms_present_copy_shown(SDL_Renderer *ren); /* the frame on screen into the current target; false = copy K.ui */
-void kms_present_frame(SDL_Renderer *ren); /* debugging: count since the last call */ /* draw the UI in HDR10 (PQ/BT.2020) when the TV is always in HDR */
 SDL_Renderer *gfx_renderer(void);
 float gfx_scale(void);
 
@@ -195,7 +163,6 @@ ImgState img_state(Image *im);
 bool img_draw(Image *im, float x, float y, float w, float h, float radius, float alpha);
 /* draw with "cover" cropping (fills the whole rectangle) */
 bool img_draw_cover(Image *im, float x, float y, float w, float h, float radius, float alpha);
-void img_cache_trim(void);
 NOTA_NEW void img_drop(const char *url); /* a picture that is not shown again (a new still replaced it) */
 void img_cache_clear(void);
 /* save an image (from the cache or fetched now) as raw BGRA scaled to max w*h - for the mpv overlay */
@@ -229,17 +196,13 @@ void draw_icon(IconId id, float cx, float cy, float size, Color c);
 
 /* ---------- Jobs (background threads) ---------- */
 typedef void (*JobFn)(void *arg);
-void jobs_init(int nthreads);
-void jobs_shutdown(void);
 /* work runs in a background thread, done runs on the main thread */
 void job_submit(JobFn work, JobFn done, void *arg); /* fast queue */
 typedef enum { JQ_FAST, JQ_IMAGE, JQ_SLOW, JQ_COUNT } JobQueueId;
 void job_submit_q(JobQueueId q, JobFn work, JobFn done, void *arg);
-void jobs_pump(void);
 
 /* ---------- HTTP ---------- */
 typedef struct { char *data; size_t len; long status; } HttpBuf;
-void http_init(void);
 /* headers: NULL-terminated list "Name: value" */
 bool http_request(const char *method, const char *url, const char *const *headers,
                   const char *body, HttpBuf *out, long timeout_s);
@@ -253,37 +216,20 @@ void http_cookies_forget(void) NOTA_NEW; /* sign-out: drop the cookies http_requ
 char *url_encode(const char *s);
 
 /* ---------- Configuration ---------- */
-void cfg_load(void);
 const char *cfg_get(const char *key, const char *def);
 int cfg_int(const char *key, int def);
 void cfg_set(const char *key, const char *val);
 void cfg_set_int(const char *key, int v);
 int cfg_gen(void);   /* changes whenever a setting changes - for values read every frame */
-void cfg_flush(void); /* fsync the settings now (shutdown); cfg_set leaves that to a thread */
 void cfg_unset(const char *key); /* the default applies again */
-void cfg_reap(void); /* main loop: zero replaced values a minute after (PV3) */
 const char *data_dir(void);
-/* troubleshooting log (Settings → System, cfg debug_log): more details (every network request), and the logs of
-   the user interface and playback are kept in <data>/logs, so they survive a restart. The phone page offers
-   them for download with secrets masked (cgi-bin/logs). */
-bool debug_log_on(void);
-void debug_log_apply(void);      /* after cfg debug_log has changed (and at start) */
-const char *mpv_log_path(void);  /* where mpv writes its log for the next playback */
-const char *asset_dir(void); /* fonts, icons and language files (lang/) */
-void lang_init(void);        /* language from the settings (language), before anything is drawn */
 const char *lang_media_default(const char *key); /* sub_lang/audio_lang default based on the UI language */
-const char *tr_msg(const char *msg);
-bool i18n_load_extra(const char *dir); /* an app package's translations: <dir>/lang/<language>.po */ /* translate a message from a helper script (see util.c) */
+const char *tr_msg(const char *msg); /* translate a message from a helper script (see util.c) */
 
 /* ---------- Systemkald ---------- */
 char *run_capture(const char *cmd); /* malloc'ed output */
 char *run_capture_argv(const char *const *argv); /* without a shell (NULL-terminated argv) */
-char *log_url(const char *url);  /* URL without tokens/passwords for log files (malloc'ed) */
-bool url_path_login(const char *path, const char *end, const char **from, const char **to); /* the login in an Xtream stream address (util.c) */
 int run_cmd(const char *fmt, ...);
-/* SIGTERM, wait up to ms, then SIGKILL and reap: a hung child (mpv, UxPlay) can never block the UI for good.
-   status may be NULL. */
-void proc_stop(int pid, int *status, int ms);
 const char *helper_path(void);
 
 /* ---------- Player ---------- */
@@ -363,26 +309,11 @@ NOTA_NEW VView *vview_open(const char *url, const char *const *opts);
 NOTA_NEW int vview_state(VView *v);
 NOTA_NEW bool vview_draw(VView *v, float x, float y, float w, float h, float r, float alpha);
 NOTA_NEW void vview_close(VView *v);
-void vview_gfx_lost(void); /* the system: the display goes away */
-void drm_reset_hdr(void);
 bool display_hdr_ok(void);                 /* false if the connected display's EDID has no HDR support */
-bool display_known(void);                  /* a display is connected and its EDID could be read */
 bool hdr_cfg(const char *key, int def);    /* HDR setting that only counts if the display supports HDR */
 typedef enum { DA_AC3, DA_EAC3, DA_DTS, DA_DTSHD, DA_TRUEHD, DA_HD } DisplayAudio; /* HD = TrueHD or DTS-HD */
 bool display_audio_ok(DisplayAudio a);     /* false if the display's EDID lists no such audio format */
 bool audio_cfg(const char *key, int def, DisplayAudio a); /* passthrough setting that only counts if the display accepts it */
-void drm_set_ui_hdr(bool on); /* the TV in HDR10 for the UI (on) or back to SDR (off) */
-bool display_mode_for(int w, int h, double hz, char *out, size_t n); /* "WxH@R" of an existing display mode that fits hz (same rate, exact multiple or almost the same); false = none */
-struct _drmModeConnector;
-struct _drmModeModeInfo;
-bool display_pick_mode(int fd, const struct _drmModeConnector *c, struct _drmModeModeInfo *out, bool *no_4k60); /* the mode the menus run in: 4K60 on a 4K TV, never 24/30 Hz unless the display has nothing else */
-double display_mode_hz(const struct _drmModeModeInfo *m);
-uint32_t display_y420_id(void); /* checksum of the EDID of the TV last checked for 4:2:0 */
-bool display_is_y420(const struct _drmModeModeInfo *m); /* the 4K60 4:2:0 mode (1920x2160 packed, see drm_util.c) */
-bool display_hdmi20(void); /* modes above 340 MHz allowed (hdmi20 in notatv.conf, default 1; not on a TV in hdmi20_bad) */
-uint32_t display_edid_id(void); /* EDID checksum of the TV display_pick_mode last looked at (0: none) */
-void display_hdmi20_off(uint32_t id); /* no HDMI 2.0 for that TV until restart */
-bool display_needs_hdmi20(const struct _drmModeModeInfo *m); /* above 340 MHz: the TV must switch on scrambling (SCDC) */
 /* OpenSubtitles */
 int subs_search(int tmdb, const char *query, int season, int episode, char ***labels);
 char *subs_fetch(int idx);
@@ -391,7 +322,6 @@ void player_osd(const char *text, int ms);
    system calls it (once) before video or game streaming needs the audio device. The function must have released the
    device when it returns. NULL = nothing plays */
 NOTA_NEW void audio_bg_set(void (*stop)(void));
-void audio_bg_take(void); /* the system: stop background audio now (player_run, moon_run) */
 
 /* ---------- App / screens ---------- */
 typedef struct Screen Screen;
@@ -425,15 +355,11 @@ void app_toast(const char *fmt, ...);
 void app_toast_secret(const char *fmt, ...); /* shown on screen, but not written to the log (codes) */
 void app_request_redraw(void);
 double app_time(void);
-bool app_video_suspend(void);
 /* moon.c: game streaming via tvmoon (gives up the display meanwhile) */
 int moon_run(char *const *argv, void (*on_line)(const char *line, void *ud), void *ud);
-void moon_inbox(const char *args);
 /* run a program that takes over the display (RetroArch for the app "retro"); Home on the remote, or Back held 2 s,
    stops it (SIGTERM, so it can save). NotaTV after 1.0.30: check it is not NULL */
 NOTA_NEW int app_run_fullscreen(const char *path, char *const *argv, const char *log);
-void app_video_resume(void);
-void app_quit(void);
 const char *app_ip(void);
 /* the phone page's address for a QR code, with the key that lets the phone send logins (encrypted). part = where on
    the page ("youtube" = Add a YouTube account) or NULL. false: no address (the page is off, no network) */
@@ -589,68 +515,9 @@ typedef struct { /* "homeassistant": the connection, for Cameras (camera entitie
 } HomeAssistantIface;
 const void *app_iface(const char *id);
 
-int app_count(void);
-const NotaApp *app_at(int i);            /* sorted by order */
-const NotaApp *app_find(const char *id);
-bool app_installed(const NotaApp *a);
 bool app_on(const char *id);             /* installed (false for unknown ids) */
-bool app_packaged(const NotaApp *a);     /* loaded from a package (not compiled into tvshell) */
 const char *app_pkg_dir(const NotaApp *a); /* the package folder ("" for built-in apps) */
-const char *app_version(const NotaApp *a);      /* the version that runs (from manifest.json) */
-const char *app_next_version(const NotaApp *a); /* a newer version downloaded, used after a restart ("" = none) */
-void app_set_next_version(const NotaApp *a, const char *ver);
 const char *app_data(const NotaApp *a);  /* the app's own data folder, created when asked for */
-void app_install(const NotaApp *a);
-void app_uninstall(const NotaApp *a);    /* forget() + the data folder is wiped; background services stop */
-void apps_init(void);
-const char *apps_pkg_root(void);          /* <data>/apps-pkg: the packages downloaded from the App Store */
-const NotaApp *apps_load_pkg(const char *id); /* load <apps-pkg>/<id> right after it was downloaded */
-/* the app crashed tvshell at start and is skipped (apps.c crash guard); version NULL = any, else true only when
-   the catalog has the same version that crashed */
-bool apps_crash_skipped(const char *id, const char *version);
-
-/* App Store catalog (appcat.c): the apps that can be downloaded from GitHub, and installing them */
-typedef struct {
-    char id[40], version[24], file[128], sha[72], name[96], desc[300];
-    IconId icon;
-    Color c1, c2, fg;
-    int order;
-    bool def;  /* was on by default in NotaTV 1.0 (used when moving such boxes to App Store apps) */
-    long size;  /* download size, bytes */
-    long isize; /* size on the box once installed, bytes (older catalogs: 0) */
-    /* what is new in this version (manifest "changes", translated): one short line and a few points */
-    char news[200], points[4][160];
-    int n_points;
-    bool nonfree; /* needs closed software (e.g. a DRM module): only listed when cfg store_nonfree=1 */
-    char icon_file[96], icon_sha[72]; /* the app's own tile picture in the release ("" = none) */
-    bool experimental; /* not fully tested yet: listed under "Experimental apps" in the App Store */
-} CatApp;
-typedef enum { CAT_NONE, CAT_LOADING, CAT_OK, CAT_ERROR } CatState;
-CatState appcat_state(void);
-void appcat_refresh(void);                 /* fetch the catalog (in the background) */
-int appcat_count(void);
-const CatApp *appcat_at(int i);
-const CatApp *appcat_find(const char *id);
-bool appcat_has_update(const char *id);    /* installed, and the catalog has a newer version (not downloaded yet) */
-int appcat_updates(void);                  /* how many installed apps have an update */
-void appcat_update_all(void);              /* queue every update */
-void appcat_install(const char *id);       /* download + load + install (queued, one at a time) */
-int appcat_pending(const char *id);        /* 0 = not queued, 1 = waiting, 2 = being installed */
-bool appcat_busy(int *done, int *total, const char **current); /* installs left; progress of this round */
-bool appcat_restart_needed(void);          /* an app was updated while loaded: the new version needs a restart */
-void appcat_tick(void);
-bool appcat_icon_path(const CatApp *c, char *out, size_t n); /* where its downloaded picture is (false = none in the catalog) */
-void app_art_changed(void); /* gfx.c: an app's picture may have appeared (installed, downloaded): look again */
-IconId icon_by_name(const char *name);
-int version_cmp(const char *a, const char *b);
-void apps_tick(void);
-int apps_gen(void);                      /* changes when apps are loaded, installed or uninstalled */
-bool apps_inbox(const char *name, const char *val); /* gives an inbox message to the app that takes it */
-Screen *appstore_screen(void);
-/* what is new in a system update (the summary at the top of its release text, update_notice.c) */
-#define UPDATE_NEWS_MAX 5
-typedef struct { char summary[300], points[UPDATE_NEWS_MAX][200]; int n; } UpdateNews;
-bool update_news(const char *ver, UpdateNews *n); /* false = the release says nothing short (or is not known) */
 
 /* shared UI helpers */
 float anim_to(float cur, float target, float dt, float speed);
@@ -673,9 +540,6 @@ NOTA_NEW void focus_over(float x, float y, float w, float h, float r, float f);
 NOTA_NEW void draw_selection(float x, float y, float w, float h, float alpha);
 NOTA_NEW void draw_brand(float x, float y, float scale, float alpha);
 NOTA_NEW Image *home_art(const char *name);
-/* the app's photograph for home_art: "bg-<id>" (kind "bg") or "thumb-<id>"; "coast" for an app without one */
-const char *home_photo(const NotaApp *a, const char *kind, char *buf, size_t n);
-bool home_photo_id(const char *id, const char *kind, char *buf, size_t n); /* false = no photograph for this id */
 void draw_background(void);
 void draw_topbar(const char *title);
 void draw_hint(float x, float y, const char *keys, const char *label);
@@ -711,17 +575,9 @@ NOTA_NEW int board_pi(void);
 /* Dialogs / keyboard */
 typedef void (*KbDone)(void *ud, const char *text); /* text NULL = cancelled */
 void keyboard_open(const char *title, const char *initial, bool password, KbDone cb, void *ud);
-void keyboard_inject(const char *text);
-/* the phone page: mode 0 = as before (text + toast), 1 = live while typing on the phone (no toast,
-   nothing if no keyboard is open), 2 = the text and Done */
-void keyboard_inject_ex(const char *text, int mode);
-/* the open on-screen keyboard, if it is the top screen: its id (a new one for each keyboard, 0 = none), title, password */
-int keyboard_info(char *title, size_t n, bool *password);
 typedef void (*ConfirmDone)(void *ud, bool yes);
 void confirm_open(const char *title, const char *msg, const char *yes, const char *no,
                   ConfirmDone cb, void *ud);
-/* close the question again without an answer, if it is still on top (e.g. the phone gave up). tvshell's own files only */
-void confirm_dismiss(ConfirmDone cb);
 /* "what's new": a small heading, a title, one short summary and up to 8 points; no = "" gives one button */
 void notes_open(const char *kicker, const char *title, const char *summary, const char *const *points, int n,
                 const char *yes, const char *no, ConfirmDone cb, void *ud);
@@ -758,70 +614,13 @@ float draw_ratings(float x, float y, int rt_critic, int rt_audience, int imdb10)
 /* QR code for the screen (e.g. a phone link) */
 void draw_qr(const char *text, float x, float y, float size);
 
-/* Screens of the system (the apps' own screens are in their packages, src/apps) */
-Screen *home_screen(void);
-/* stats.c: viewing statistics, only on this box (Debat 20) */
-typedef struct { char name[160], app[40]; double secs; int count; } StatRow;
-void stats_init(void);
-void stats_app_enter(const char *id);
-void stats_app_leave(void);
-void stats_pause(bool idle); /* the screensaver: the time until a key is pressed again does not count */
-const char *stats_current_app(void);
-void stats_played(const char *title, const char *subtitle, double secs);
-void stats_forget(const char *id);
-void stats_forget_all(void);
-int stats_read(long since, StatRow **apps, int *n_apps, StatRow **groups, int *n_groups, double *total_play);
-Screen *stats_screen(void); /* ui_stats.c */
 /* notify.c: a small notification at the top right for 8 s (also over the screensaver); during video the player's
    message line. title may be NULL. NotaTV after 1.0.30: check it is not NULL */
 NOTA_NEW void app_notify(const char *title, const char *text);
-void notify_draw(void);
-bool notify_active(void);
-/* screensaver.c (main.c runs it) */
-void screensaver_begin(void);
-void screensaver_end(void);
-bool screensaver_animated(void);
-void screensaver_draw(float a, double t);
-Screen *settings_screen(void);
-void settings_wifi(void);         /* search for and choose Wi-Fi (from Settings) */
-void settings_apply_name(void);   /* device name changed: restart AirPlay/CEC/BT/DLNA */
-void update_install_open(const char *ver); /* update_notice.c: install the GitHub update with a progress bar, then offer a restart */
-void app_background_tick(bool playing); /* main.c: jobs, inbox, Bluetooth, installs (+ services when not playing) */
-void power_warn_tick(void);       /* power_warn.c: notification once per start on under-voltage */
-void report_open(void);           /* report.c: Settings -> System -> Send a problem report */
-void report_scrub_test(const char *path); /* TVSHELL_REPORT_SCRUB: prints a file scrubbed like a report's log */
-void phone_state_tick(void);      /* phone_state.c: what the phone page may know (only while a phone asks) */
-void phone_state_play(const char *title, const char *sub, double pos, double dur, bool paused, bool live);
-void phone_state_play_end(void);
-void phone_state_media(const char *poster, const char *tracks); /* the poster's URL, the tracks as JSON (NULL = none) */
-bool player_phone(const char *cmd, const char *arg); /* player.c: seek/sub/audio from the phone; false = nothing plays */
-const NotaApp *home_app_at(int i);                   /* ui_home.c: the apps in the home screen's order, NULL = no more */
-void usage_ping_tick(void);       /* usage_ping.c: anonymous daily version ping (cfg usage_ping) */
-void update_tick(void);           /* update_notice.c: looks for updates on GitHub and reminds every other day */
-Screen *setup_screen(void);       /* setup guide (first boot) */
-const char *phone_pin(void);      /* code for the phone page (created if missing) */
-void phone_pin_new(void);
-void phone_pin_change(void (*done)(void)); /* new random one / choose your own */
-Screen *netwatch_screen(void); /* Settings → Network: who the box talks to */
-/* Bluetooth (bt.c): agent for pairing (the code is shown on the TV), playback info and control via D-Bus/BlueZ */
-void bt_init(void);
-void bt_tick(void);
-void bt_apply(void);              /* bt_enabled / device name changed */
 void bt_wake(double secs);        /* turn the radio on for at least secs seconds (only when in use, cfg bt_ondemand) */
 void bt_media(const char *cmd);   /* "Play", "Pause", "Next", "Previous" to the phone */
 Screen *bt_pair_screen(void);
-Screen *bt_pad_screen(void); /* pair a controller, keyboard or mouse: the box searches for it */
-/* DLNA/UPnP receiver (dlna.c): apps can send video/music/pictures to the TV */
-void dlna_tick(void);
-void dlna_apply(void);
-/* Time zone (tz.c): country/region is chosen manually; tz_dst = follow summer/winter time */
-void tz_init(void);
-void tz_apply(void);
-const char *tz_label(void);
 const char *tz_country_name(const char *code);
-bool kb_layout_da(void); /* Danish keyboard layout: Danish UI or country DK/GL/FO */
-bool tz_zone_has_dst(const char *zone);
-void tz_pick(void (*done)(void *ud, bool ok), void *ud); /* country -> region; saves and applies */
 
 /* Find servers on the local network (netdisc.c): Plex (GDM 32414 + port 32400), Jellyfin (UDP 7359 + port 8096).
    Runs in the background; cb is called on the main thread. */
@@ -830,24 +629,10 @@ typedef struct { char name[128], url[160], id[96]; } DiscServer;
 typedef void (*DiscDone)(void *ud, const DiscServer *s, int n);
 void netdisc_start(DiscKind kind, DiscDone cb, void *ud);
 
-/* screen mirroring (mirror.c): AirPlay via UxPlay + Android (own app, MPEG-TS on port 7400) */
-void mirror_tick(void);
-void mirror_apply(void);
-const char *airplay_pin(void); /* the code a phone enters the first time it mirrors (made once per box) */
 typedef struct { char path[128], name[128]; bool connected, input; } BtDevice; /* input: controller/keyboard (Icon input-*) */
 int bt_devices(BtDevice *out, int max); /* paired devices (blocking, short timeout) */
 void bt_connect(const char *path);      /* the box calls the phone: the music moves to the TV */
 void bt_disconnect(void);               /* disconnect the phone that is playing */
-void bt_forget_all(void);
-void bt_forget(const char *path);       /* forget one paired device */
-void power_menu_open(void);
-NOTA_NEW void quick_open(void); /* the quick panel from the right (sleep timer, settings shortcuts, power) */
-void quick_tick(bool playing); /* the sleep timer */
-void sleep_timer_set(int minutes); /* 0 = off */
-int sleep_timer_left(void);    /* minutes, rounded up; 0 = off */
-bool sleep_timer_due(void);    /* for games and full-screen apps, which have their own loop: time to stop */
-void soft_sleep_wake(void); /* a key press while the box is softly asleep (quick.c): clears /run/notatv/sleeping */
-void idle_sleep_tick(bool playing); /* automatic sleep after cfg auto_sleep hours without a key press (quick.c) */
 
 /* Shared data for the home screen */
 struct HomeItem { char *title, *subtitle, *image, *key; double progress; char *logo; /* title logo (PNG) */ };
@@ -870,25 +655,6 @@ void wipe_file(const char *path);        /* overwrite (small files) and delete *
 void wipe_dir(const char *dir);          /* everything in a folder */
 void wipe_session_traces(void);          /* /tmp leftovers: mpv log, image cache */
 void media_share_tmp(void);              /* mpv as the user media (media_user=1): /tmp files it reads get group media */
-/* again.c: the film you left with Home */
-typedef struct { char app[40]; PlayAgain fn; double pos, dur; char *title, *subtitle, *still; } Again; /* still: its last frame, NULL = none */
-const Again *again_get(void);            /* NULL = none */
-void again_set(const char *app, PlayAgain fn, double pos, double dur, const char *title, const char *subtitle, const char *still);
-void again_forget(const char *app);      /* NULL = whatever it is */
-void again_play(void);
-void again_still_path(char *out, size_t n); /* a new name for a still */
-/* its frame by other means: a second mpv decodes the nearest key frame in software (see player.c) */
-bool again_still_convert(const char *src, const char *dst, bool hdr);
-/* main.c: the home screen over a running film */
-bool app_over_begin(bool hdr);           /* a renderer without the display, when the player has it */
-bool app_over_picture(uint8_t **bgra);   /* the home screen, see-through (UI_W x UI_H, premultiplied, malloc'ed) */
-void app_over_end(bool stay);            /* stay: back into the film */
-void home_over(bool on);                 /* ui_home.c: draw without the background */
-bool home_pictures_there(void);          /* the small pictures are loaded and drawn */
-bool home_backdrop_there(void);
-void home_show_again(void);              /* focus on the film you left */
-void home_hidden_forget(const char *app); /* what was removed from the home row (NULL = all apps) */
-void subs_forget(void);
 
 /* the focus wrappers (see focus_amt above) - inline, so an app works on a NotaTV without them */
 static inline float ui_focus(const void *key, bool on) { return focus_amt ? focus_amt(key, on) : (on ? 1.0f : 0.0f); }

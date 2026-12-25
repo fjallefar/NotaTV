@@ -919,9 +919,6 @@ msgstr "Log ud"
 msgid "Sleep"
 msgstr "Dvale"
 
-msgid "Sleep (fast start)"
-msgstr "Dvale (hurtig opstart)"
-
 msgid "Sleep when the TV turns off"
 msgstr "Gå i dvale når TV slukkes"
 

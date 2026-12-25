@@ -1,5 +1,5 @@
 /* NotaTV shell - home screen */
-#include "tv.h"
+#include "shell.h"
 #include "file_replace.h"
 #include <math.h>
 #include <stdio.h>

@@ -23,7 +23,7 @@ all: tvshell notasplash mediarun cecd phonebox
 tvshell: $(OBJS)
 	$(CC) $(LDFLAGS) -rdynamic -o $@ $(OBJS) $(LIBS) -ldl
 
-%.o: %.c tv.h i18n.h
+%.o: %.c $(wildcard *.h)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 stb_impl.o: override CFLAGS += -Wno-unused-function -Wno-sign-compare

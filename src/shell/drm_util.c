@@ -1,5 +1,5 @@
 /* NotaTV shell - DRM helpers: HDR signaling of the menu (SDR or "always HDR") */
-#include "tv.h"
+#include "shell.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <glob.h>

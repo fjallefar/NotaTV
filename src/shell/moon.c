@@ -1,7 +1,7 @@
 /* NotaTV shell - game streaming: starts tvmoon (its own process, like mpv) and gives up the display meanwhile.
  * A crash in tvmoon does not take the user interface with it; tvshell takes the display back when it ends. */
 #define _GNU_SOURCE /* pipe2 */
-#include "tv.h"
+#include "shell.h"
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>

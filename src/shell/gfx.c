@@ -1,5 +1,5 @@
 /* NotaTV shell - graphics: primitives, text (stb_truetype atlas), images, icons */
-#include "tv.h"
+#include "shell.h"
 #include "file_replace.h"
 #include <math.h>
 #include <stdio.h>

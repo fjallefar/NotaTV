@@ -3,7 +3,7 @@
  * Left: what the step is about. Right: the choices (a list, or the app grid). Daylight saving time follows the
  * region by itself (Settings → System), and the phone page code is shown in the summary.
  * Everything is chosen here on the box; nothing is looked up online. */
-#include "tv.h"
+#include "shell.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

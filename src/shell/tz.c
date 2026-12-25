@@ -4,7 +4,7 @@
  * - tvshell and everything it starts (mpv, scripts) get TZ in the environment.
  * - The rest of the system (e.g. `date` over SSH) follows /etc/localtime -> /data/notatv/localtime (symlink, set here).
  * Fixed standard time: the zone's POSIX rule without the DST part (last line of the TZif file, e.g. "CET-1CEST,M3..." -> "CET-1"). */
-#include "tv.h"
+#include "shell.h"
 #include "tzlist.h"
 static bool tz_da(void) { return !strcmp(i18n_lang(), "da"); }
 static const char *tz_cname(const TzCountry *c) { return tz_da() ? c->name_da : c->name_en; }

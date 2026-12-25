@@ -1,5 +1,5 @@
 /* NotaTV shell - main program: video, screen stack, main loop */
-#include "tv.h"
+#include "shell.h"
 #include "settings.h"
 #include <dirent.h>
 #include <fcntl.h>

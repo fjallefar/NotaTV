@@ -4,7 +4,7 @@
  * - control: pause/play/next/previous are sent back to the phone
  * Everything runs on the main thread: bt_tick() handles D-Bus messages without blocking. */
 #define _GNU_SOURCE /* strchrnul */
-#include "tv.h"
+#include "shell.h"
 #include <dbus/dbus.h>
 #include <stdio.h>
 #include <stdlib.h>

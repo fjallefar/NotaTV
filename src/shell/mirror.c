@@ -6,7 +6,7 @@
  * TCP port 7400 (mDNS _notatv-mirror._tcp), authenticated and encrypted with the key from the box's QR code
  * (phone-key, XSalsa20-Poly1305 via tweetnacl), carrying MPEG-TS (H.264/AAC) which mpv plays from a pipe. */
 #define _GNU_SOURCE
-#include "tv.h"
+#include "shell.h"
 #include "vendor/tweetnacl.h"
 #include <arpa/inet.h>
 #include <errno.h>

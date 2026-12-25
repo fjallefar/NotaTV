@@ -9,7 +9,7 @@
  * listed below it, apart from the other apps. Installed ones are in Installed like any other. Apps that are not fully
  * tested (manifest "experimental") have their own section, Experimental apps, installed or not. */
 #define _GNU_SOURCE /* nftw */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>

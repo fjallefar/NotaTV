@@ -8,7 +8,7 @@
  * addresses, the query part and logins of web addresses, key=value pairs whose name sounds secret (token, key,
  * password ...), and long runs of letters and digits (keys, tokens) are replaced. No settings, no box id.
  * The Worker stores no IP. TVSHELL_REPORT_URL overrides the address (testing against "wrangler dev"). */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include <ctype.h>
 #include <stdio.h>

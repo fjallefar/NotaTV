@@ -1,6 +1,6 @@
 /* NotaTV shell - helper functions: jobs, HTTP, configuration, strings */
 #define _GNU_SOURCE /* pipe2 */
-#include "tv.h"
+#include "shell.h"
 #include <ctype.h>
 #include <curl/curl.h>
 #include <dirent.h>

@@ -13,7 +13,7 @@
  *
  * Boxes from before the App Store (NotaTV 1.0.x had the apps built in) get the apps they had - every app not turned
  * off with app_<id>=0 - downloaded once by themselves (cfg apps_migrated). */
-#include "tv.h"
+#include "shell.h"
 #include "json_util.h"
 #include "vendor/cJSON.h"
 #include <stdio.h>

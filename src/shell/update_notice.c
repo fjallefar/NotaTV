@@ -20,7 +20,7 @@
  * helper writes its step to /tmp/notatv-update-state ("<percent>", or "dl <bytes total> <file>" while downloading,
  * then the bar follows the size of the file) and a line of text to /tmp/notatv-progress. When it is done the same
  * card asks Restart now / Restart later; on an error it shows what went wrong. */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include <stdio.h>
 #include <stdlib.h>

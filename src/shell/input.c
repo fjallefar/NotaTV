@@ -1,5 +1,5 @@
 /* NotaTV shell - input: evdev (keyboard, HDMI-CEC, IR, gamepad) + SDL (development on a PC) */
-#include "tv.h"
+#include "shell.h"
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>

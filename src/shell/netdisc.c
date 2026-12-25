@@ -6,7 +6,7 @@
  *   2. Port scan of our own subnet (at most /22): Plex 32400, Jellyfin 8096 + 30013 (the TrueNAS app's default)
  * Each candidate is confirmed over HTTP (Plex /identity, Jellyfin /System/Info/Public), so only real servers are shown.
  * Everything happens locally; nothing is sent out to the internet. */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/cJSON.h"
 #include "lan_scan.h"
 #include <arpa/inet.h>

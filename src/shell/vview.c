@@ -7,7 +7,7 @@
  * GL: mpv draws in a GL context of its own that shares textures with SDL's renderer, so SDL's cached GL state is never
  * touched. Everything runs on the main thread: the context is switched to mpv's for a new picture and back.
  * In HDR mode (the UI drawn in PQ/BT.2020) mpv draws in PQ too, so the video matches the menus around it. */
-#include "tv.h"
+#include "shell.h"
 #include <GLES2/gl2.h>
 #include <mpv/client.h>
 #include <mpv/render_gl.h>

@@ -1,7 +1,7 @@
 /* NotaTV shell - the film you left with Home: where it was, its last frame, and how its app plays it again.
    Only in memory and /tmp: it is gone when something else is opened or played, when the account is signed out, and
    when the box restarts (the app's own "continue watching" is what lasts). */
-#include "tv.h"
+#include "shell.h"
 #include "vendor/stb_image.h"
 #include <fcntl.h>
 #include <math.h>

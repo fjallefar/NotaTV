@@ -1,7 +1,7 @@
 /* Notifications on the TV (Debat 18): a small card that slides in at the top right for 8 seconds, also over the
  * screensaver ("The washing machine is done"). During video the player's OSD shows the text instead (the UI is
  * not drawn then). Up to 3 wait their turn; Home Assistant is the first user (app_notify from any app). */
-#include "tv.h"
+#include "shell.h"
 #include <stdio.h>
 #include <string.h>
 
