@@ -112,8 +112,8 @@ msgstr "Afbryd forbindelse"
 msgid "AirPlay disconnected"
 msgstr "AirPlay afbrudt"
 
-msgid "The right cover and title"
-msgstr "Rigtigt cover og titel"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "Nothing from the last song stays when a new one starts"
-msgstr "Intet fra den forrige sang bliver stående, når en ny starter"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

@@ -36,8 +36,8 @@ msgstr "Denne konsol er ikke med i pakken"
 msgid "Update NotaTV to use this app"
 msgstr "Opdatér NotaTV for at bruge denne app"
 
-msgid "The chosen system is kept"
-msgstr "Det valgte system huskes"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "The list no longer jumps to another system after a new search"
-msgstr "Listen springer ikke længere til et andet system efter en ny søgning"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

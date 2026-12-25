@@ -117,11 +117,8 @@ msgstr "OK = start · Under spillet: Rød på fjernbetjeningen åbner menuen, Se
 msgid "Settings"
 msgstr "Indstillinger"
 
-msgid "Says why a stream failed"
-msgstr "Viser hvorfor en stream fejlede"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "The message says why the stream stopped"
-msgstr "Beskeden viser, hvorfor streamen stoppede"
-
-msgid "Home works while pairing"
-msgstr "Hjem virker under parring"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

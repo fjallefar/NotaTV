@@ -501,8 +501,8 @@ msgstr "Det er ikke en adresse"
 msgid "%d min"
 msgstr "%d min"
 
-msgid "A server that does not answer is shown"
-msgstr "Det vises, når serveren ikke svarer"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "You get a message and Try again, not an empty list"
-msgstr "Du får en besked og Prøv igen, ikke en tom liste"
+msgid "The list of seasons stops at the last one"
+msgstr "Listen over sæsoner stopper ved den sidste"

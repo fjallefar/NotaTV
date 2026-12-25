@@ -42,11 +42,8 @@ msgstr "Film, musik og billeder fra USB og netværk"
 msgid "Check that the drive is still connected."
 msgstr "Tjek, at drevet stadig er tilsluttet."
 
-msgid "Safer folders"
-msgstr "Mere sikre mapper"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "A drive that is gone is shown clearly"
-msgstr "Et drev, der er væk, vises tydeligt"
-
-msgid "Links cannot lead outside the drives"
-msgstr "Genveje kan ikke føre uden for drevene"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

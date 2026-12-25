@@ -159,11 +159,8 @@ msgstr "Kvalitet: %s"
 msgid "Menu and search"
 msgstr "Menu og søg"
 
-msgid "Expired sign-ins are shown"
-msgstr "Udløbet login vises"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "An expired sign-in asks you to sign in again"
-msgstr "Et udløbet login beder dig logge ind igen"
-
-msgid "The heading stays when the list moves"
-msgstr "Overskriften bliver stående, når listen ruller"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

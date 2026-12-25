@@ -1,6 +1,6 @@
 {
   "id": "cameras",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "api": 2,
   "name": "Cameras",
   "desc": "Live pictures from your cameras and who is at the door",
@@ -24,11 +24,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "One slow camera server no longer holds up the rest",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "One slow Synology no longer holds up the others",
-      "Pictures from Home Assistant come back after it has been away",
-      "Disconnect Synology is in the Add menu"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

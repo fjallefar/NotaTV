@@ -1,6 +1,6 @@
 {
   "id": "weather",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "api": 2,
   "name": "Weather",
   "desc": "The weather now, the next hours and 7 days",
@@ -11,10 +11,9 @@
   "order": 77,
   "default": false,
   "changes": {
-    "summary": "Better town search",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "It says when the weather service does not answer",
-      "A late answer no longer replaces a newer choice"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

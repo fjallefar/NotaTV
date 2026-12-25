@@ -1,6 +1,6 @@
 {
   "id": "retro",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "api": 2,
   "name": "Retro games",
   "desc": "Play your own NES, Game Boy and PlayStation games",
@@ -15,9 +15,9 @@
     "retroarch"
   ],
   "changes": {
-    "summary": "The chosen system is kept",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "The list no longer jumps to another system after a new search"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

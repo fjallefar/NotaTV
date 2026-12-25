@@ -1,6 +1,6 @@
 {
   "id": "peezy",
-  "version": "2.0.6",
+  "version": "2.0.7",
   "api": 2,
   "name": "Peezy",
   "desc": "Plex, Jellyfin and Emby in one app",
@@ -12,11 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Positions and lists stay correct",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "Positions reach the server in order",
-      "Lists are fetched again after playback",
-      "Removing a server clears its titles"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

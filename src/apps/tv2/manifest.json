@@ -1,6 +1,6 @@
 {
   "id": "tv2",
-  "version": "1.0.14",
+  "version": "1.0.15",
   "api": 2,
   "name": "TV 2 Play",
   "desc": "Streaming from TV 2 Play (Widevine)",
@@ -15,10 +15,9 @@
     "wvserve"
   ],
   "changes": {
-    "summary": "Stays signed in",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "A network failure no longer signs you out",
-      "Back returns to the same card"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

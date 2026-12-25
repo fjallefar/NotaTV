@@ -1,6 +1,6 @@
 {
   "id": "youtube",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "api": 2,
   "name": "YouTube",
   "desc": "Search and watch videos on YouTube",
@@ -11,9 +11,9 @@
   "order": 40,
   "default": true,
   "changes": {
-    "summary": "Casting from the YouTube app works again",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "YouTube changed how TVs sign in for casting in December, which stopped it. Phones linked with a TV code must be linked once more"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

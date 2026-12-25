@@ -1,6 +1,6 @@
 {
   "id": "music",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "api": 2,
   "name": "Music",
   "desc": "Play music from your phone via AirPlay",
@@ -23,9 +23,9 @@
   "order": 70,
   "default": true,
   "changes": {
-    "summary": "The right cover and title",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "Nothing from the last song stays when a new one starts"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

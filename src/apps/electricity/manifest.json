@@ -1,6 +1,6 @@
 {
   "id": "electricity",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "api": 2,
   "name": "Electricity price",
   "desc": "The electricity price hour by hour, today and tomorrow",
@@ -11,9 +11,9 @@
   "order": 78,
   "default": false,
   "changes": {
-    "summary": "The right prices after a new area",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "Prices from the old area are no longer shown under the new one"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

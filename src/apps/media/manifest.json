@@ -1,6 +1,6 @@
 {
   "id": "media",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "api": 2,
   "name": "Media",
   "desc": "Movies, music and pictures from USB and network",
@@ -11,10 +11,9 @@
   "order": 90,
   "default": true,
   "changes": {
-    "summary": "Safer folders",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "A drive that is gone is shown clearly",
-      "Links cannot lead outside the drives"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

@@ -1,6 +1,6 @@
 {
   "id": "homeassistant",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "api": 2,
   "name": "Home Assistant",
   "desc": "Lights, heat and scenes in your home - and its messages on the TV",
@@ -12,11 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Says when something did not work",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "A switch that fails goes back and shows a message",
-      "It says when Home Assistant cannot be reached",
-      "The card in focus no longer flickers when it updates"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

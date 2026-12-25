@@ -1,6 +1,6 @@
 {
   "id": "games",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "api": 2,
   "name": "Games",
   "desc": "Play games from your PC via Sunshine (Moonlight)",
@@ -11,10 +11,9 @@
   "order": 80,
   "default": true,
   "changes": {
-    "summary": "Says why a stream failed",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "The message says why the stream stopped",
-      "Home works while pairing"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

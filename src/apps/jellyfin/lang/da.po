@@ -279,8 +279,8 @@ msgstr "Dit brugernavn og din adgangskode sendes til denne server. Vælg kun en 
 msgid "Loading…"
 msgstr "Henter…"
 
-msgid "\"Play on\" takes over playback"
-msgstr "\"Afspil på\" overtager afspilningen"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "A title chosen under \"Play on\" in the Jellyfin app starts, also while something else plays"
-msgstr "En titel valgt under \"Afspil på\" i Jellyfin-appen starter nu, også mens noget andet afspiller"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

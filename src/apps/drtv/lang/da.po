@@ -216,17 +216,8 @@ msgstr "DR afspiller kun dette program med en DR-konto. Den er gratis, og du opr
 msgid "Open DRTV and sign in with a free DR account to watch this"
 msgstr "Åbn DRTV og log ind med en gratis DR-konto for at se dette"
 
-msgid "DRTV moves to DR's new system: new programmes play again"
-msgstr "DRTV er flyttet til DR's nye system: nye programmer kan ses igen"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "New episodes play again when you sign in with a free DR account"
-msgstr "Nye afsnit, fx Den Store Julefortælling, kan ses igen, når du logger ind med en gratis DR-konto"
-
-msgid "Live TV, the guide, lists and search still work without an account"
-msgstr "Live TV, guiden, listerne og søgning virker stadig uden konto"
-
-msgid "DR now asks for an account to play programmes; some older ones still play without"
-msgstr "DR kræver nu en konto for at afspille programmer; nogle ældre kan stadig ses uden"
-
-msgid "Films and single programmes are shown in the lists"
-msgstr "Film og enkeltprogrammer vises på listerne"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

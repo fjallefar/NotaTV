@@ -311,11 +311,8 @@ msgstr "Søg…"
 msgid "Clear history"
 msgstr "Ryd historik"
 
-msgid "Stays signed in"
-msgstr "Forbliver logget ind"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "A network failure no longer signs you out"
-msgstr "Et netværksudfald logger dig ikke længere ud"
-
-msgid "Back returns to the same card"
-msgstr "Tilbage går til det samme kort"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

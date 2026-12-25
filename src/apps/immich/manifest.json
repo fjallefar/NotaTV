@@ -1,6 +1,6 @@
 {
   "id": "immich",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "api": 2,
   "name": "Immich",
   "desc": "Your photos and videos from your own Immich server",
@@ -12,10 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Try again when the server is away",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "Try again when the server cannot be reached",
-      "A slideshow with one photo stays on it"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

@@ -177,8 +177,8 @@ msgstr "Menu og søg"
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "A server that does not answer is shown"
-msgstr "Det vises, når serveren ikke svarer"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "You get a message and Try again, not an empty list"
-msgstr "Du får en besked og Prøv igen, ikke en tom liste"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

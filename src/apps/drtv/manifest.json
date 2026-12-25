@@ -1,6 +1,6 @@
 {
   "id": "drtv",
-  "version": "1.0.10",
+  "version": "1.0.11",
   "api": 2,
   "name": "DRTV",
   "desc": "DR's live channels, and programmes with a free DR account",
@@ -11,12 +11,9 @@
   "order": 36,
   "default": false,
   "changes": {
-    "summary": "DRTV moves to DR's new system: new programmes play again",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "New episodes play again when you sign in with a free DR account",
-      "Live TV, the guide, lists and search still work without an account",
-      "DR now asks for an account to play programmes; some older ones still play without",
-      "Films and single programmes are shown in the lists"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

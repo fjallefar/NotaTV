@@ -147,8 +147,8 @@ msgstr "Nu"
 msgid "Cheapest %s-%s  ·  %s kr"
 msgstr "Billigst kl. %s-%s  ·  %s kr"
 
-msgid "The right prices after a new area"
-msgstr "Rigtige priser efter skift af område"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "Prices from the old area are no longer shown under the new one"
-msgstr "Priser fra det gamle område vises ikke længere under det nye"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

@@ -285,11 +285,8 @@ msgstr "Find og anmod om film og serier på din Flimmertv-server"
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "Signing out and trying again"
-msgstr "Log ud og prøv igen"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "A title page that could not be loaded can be tried again"
-msgstr "En titelside, der ikke kunne hentes, kan prøves igen"
-
-msgid "Nothing from an old sign-in or server stays on the screen"
-msgstr "Intet fra et gammelt login eller en gammel server bliver på skærmen"
+msgid "The list of seasons stops at the last one"
+msgstr "Listen over sæsoner stopper ved den sidste"

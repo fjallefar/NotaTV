@@ -1,6 +1,6 @@
 {
   "id": "iptv",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "api": 2,
   "name": "Live TV",
   "desc": "Watch live TV and channels from your IPTV provider",
@@ -11,10 +11,9 @@
   "order": 10,
   "default": true,
   "changes": {
-    "summary": "Each account keeps its own lists",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "Favorites, recent channels and reminders are kept apart per account",
-      "Changes made on the phone page are followed"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

@@ -1,6 +1,6 @@
 {
   "id": "twitch",
-  "version": "1.0.13",
+  "version": "1.0.14",
   "api": 2,
   "name": "Twitch",
   "desc": "Live streams from the channels you follow and all of Twitch",
@@ -11,10 +11,9 @@
   "order": 50,
   "default": true,
   "changes": {
-    "summary": "Expired sign-ins are shown",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "An expired sign-in asks you to sign in again",
-      "The heading stays when the list moves"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

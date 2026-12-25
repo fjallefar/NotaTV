@@ -145,11 +145,8 @@ msgstr "Føles som %s"
 msgid "The weather service did not answer - try again"
 msgstr "Vejrtjenesten svarede ikke - prøv igen"
 
-msgid "Better town search"
-msgstr "Bedre bysøgning"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "It says when the weather service does not answer"
-msgstr "Den siger til, når vejrtjenesten ikke svarer"
-
-msgid "A late answer no longer replaces a newer choice"
-msgstr "Et sent svar erstatter ikke længere et nyere valg"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

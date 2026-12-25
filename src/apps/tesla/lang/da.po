@@ -447,11 +447,8 @@ msgstr "Trykket er fint"
 msgid "Change car - left on the first car opens the menu"
 msgstr "Skift bil - venstre på den første bil åbner menuen"
 
-msgid "Choosing a server is more stable"
-msgstr "Mere stabilt valg af server"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "A late answer from an old server is ignored"
-msgstr "Et sent svar fra en gammel server ignoreres"
-
-msgid "Less work while the car is shown"
-msgstr "Mindre arbejde, mens bilen vises"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

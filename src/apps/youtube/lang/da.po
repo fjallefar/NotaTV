@@ -324,8 +324,8 @@ msgstr "Prøv igen"
 msgid "No connection to YouTube - check the network"
 msgstr "Ingen forbindelse til YouTube - tjek netværket"
 
-msgid "Casting from the YouTube app works again"
-msgstr "Cast fra YouTube-appen virker igen"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "YouTube changed how TVs sign in for casting in December, which stopped it. Phones linked with a TV code must be linked once more"
-msgstr "YouTube ændrede i december, hvordan TV'er logger ind til cast, og så holdt det op med at virke. Telefoner forbundet med en TV-kode skal forbindes igen"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

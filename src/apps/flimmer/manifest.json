@@ -1,6 +1,6 @@
 {
   "id": "flimmer",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "api": 2,
   "name": "Flimmer",
   "desc": "Find and request movies and series on your Flimmertv server",
@@ -11,10 +11,9 @@
   "order": 61,
   "default": false,
   "changes": {
-    "summary": "Signing out and trying again",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "A title page that could not be loaded can be tried again",
-      "Nothing from an old sign-in or server stays on the screen"
+      "The list of seasons stops at the last one"
     ]
   }
 }

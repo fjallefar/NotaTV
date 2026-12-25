@@ -120,14 +120,8 @@ msgstr "Låser op…"
 msgid "Jammed"
 msgstr "Sidder fast"
 
-msgid "Says when something did not work"
-msgstr "Siger til, når noget ikke virkede"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "A switch that fails goes back and shows a message"
-msgstr "En kontakt, der fejler, springer tilbage og viser en besked"
-
-msgid "It says when Home Assistant cannot be reached"
-msgstr "Den siger til, når Home Assistant ikke kan nås"
-
-msgid "The card in focus no longer flickers when it updates"
-msgstr "Kortet i fokus blinker ikke længere, når det opdateres"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

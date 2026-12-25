@@ -372,11 +372,8 @@ msgstr "Åbn"
 msgid "Menu"
 msgstr "Menu"
 
-msgid "Each account keeps its own lists"
-msgstr "Hver konto har sine egne lister"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "Favorites, recent channels and reminders are kept apart per account"
-msgstr "Favoritter, seneste kanaler og påmindelser holdes adskilt pr. konto"
-
-msgid "Changes made on the phone page are followed"
-msgstr "Ændringer fra telefonsiden slår igennem"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

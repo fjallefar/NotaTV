@@ -399,14 +399,8 @@ msgstr "Erstattet"
 msgid "Stopped"
 msgstr "Stoppet"
 
-msgid "Plex cast is back in the Plex app and app.plex.tv"
-msgstr "Plex cast er tilbage i Plex-appen og app.plex.tv"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "Play and control playback from your phone or app.plex.tv"
-msgstr "Afspil og styr afspilningen fra din telefon eller app.plex.tv"
-
-msgid "No port is opened on the box"
-msgstr "Der åbnes ingen port på boksen"
-
-msgid "Only from your own Plex account"
-msgstr "Kun fra din egen Plex-konto"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

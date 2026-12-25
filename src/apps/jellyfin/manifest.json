@@ -1,6 +1,6 @@
 {
   "id": "jellyfin",
-  "version": "1.0.17",
+  "version": "1.0.18",
   "api": 2,
   "name": "Jellyfin",
   "desc": "Movies and shows from your Jellyfin server",
@@ -11,9 +11,9 @@
   "order": 30,
   "default": false,
   "changes": {
-    "summary": "\"Play on\" takes over playback",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "A title chosen under \"Play on\" in the Jellyfin app starts, also while something else plays"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }

@@ -84,11 +84,8 @@ msgstr "Opdatér NotaTV for at bruge denne app"
 msgid "Try again"
 msgstr "Prøv igen"
 
-msgid "Try again when the server is away"
-msgstr "Prøv igen, når serveren er væk"
+msgid "Tidied up inside, works as before"
+msgstr "Ryddet op indeni, virker som før"
 
-msgid "Try again when the server cannot be reached"
-msgstr "Prøv igen, når serveren ikke kan nås"
-
-msgid "A slideshow with one photo stays on it"
-msgstr "Et diasshow med ét billede bliver på det"
+msgid "The app looks and works the same; it takes up a little less code"
+msgstr "Appen ser ud og virker som før, men med lidt mindre kode"

@@ -1,6 +1,6 @@
 {
   "id": "channels",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "api": 2,
   "name": "Channels",
   "desc": "Your own TV channels from your movies and shows",
@@ -12,10 +12,9 @@
   "default": false,
   "experimental": true,
   "changes": {
-    "summary": "Hidden channels and starting up",
+    "summary": "Tidied up inside, works as before",
     "points": [
-      "Hiding channels works as it should",
-      "A server that starts later than the box is asked again soon"
+      "The app looks and works the same; it takes up a little less code"
     ]
   }
 }
