@@ -72,8 +72,43 @@ void gfx_overdraw(double *solid, double *tex, double *grid) {
     *solid = od_area[OD_SOLID] / px; *tex = od_area[OD_TEX] / px; *grid = od_area[OD_9GRID] / px;
     memset(od_area, 0, sizeof od_area);
 }
-#define RGEO(t, v, nv, ...) (st_geom++, bt_note(t), od_geom((t) ? OD_TEX : OD_SOLID, v, nv), SDL_RenderGeometry(R, t, v, nv, __VA_ARGS__))
-#define RTEX(t, src, dst) (bt_note(t), od_rect(OD_TEX, dst), SDL_RenderTexture(R, t, src, dst))
+/* a signature of everything drawn in a frame: two frames with the same one look the same, so with nobody at the box the
+   next ones need not be drawn as often (idle_skip_frame in main.c). Only made while it is asked for */
+static bool sig_on;
+static uint64_t sig;
+static void sig_mix(const void *p, size_t n) { /* n: whole 32-bit words */
+    const uint32_t *w = p;
+    for (size_t i = 0; i < n / 4; i++) sig = (sig ^ w[i]) * 0x9E3779B97F4A7C15u, sig ^= sig >> 32;
+}
+static void sig_tex(SDL_Texture *t) {
+    float m[4] = {1, 1, 1, 1};
+    if (t) { SDL_GetTextureColorModFloat(t, &m[0], &m[1], &m[2]); SDL_GetTextureAlphaModFloat(t, &m[3]); }
+    sig_mix(&t, sizeof t);
+    sig_mix(m, sizeof m);
+}
+static void sig_geom(SDL_Texture *t, const SDL_Vertex *v, int nv) {
+    if (!sig_on) return;
+    sig_tex(t);
+    sig_mix(v, sizeof *v * (size_t)nv);
+}
+static void sig_copy(SDL_Texture *t, const SDL_FRect *src, const SDL_FRect *dst) {
+    if (!sig_on) return;
+    sig_tex(t);
+    if (src) sig_mix(src, sizeof *src);
+    if (dst) sig_mix(dst, sizeof *dst);
+}
+void gfx_changed(void) { /* new pixels in a texture: never the same as the frame before */
+    static unsigned n;
+    n++;
+    if (sig_on) sig_mix(&n, sizeof n);
+}
+uint64_t gfx_frame_sig(bool on) {
+    uint64_t r = sig_on ? sig : 0;
+    sig_on = on;
+    return r;
+}
+#define RGEO(t, v, nv, ...) (st_geom++, bt_note(t), sig_geom(t, v, nv), od_geom((t) ? OD_TEX : OD_SOLID, v, nv), SDL_RenderGeometry(R, t, v, nv, __VA_ARGS__))
+#define RTEX(t, src, dst) (bt_note(t), sig_copy(t, src, dst), od_rect(OD_TEX, dst), SDL_RenderTexture(R, t, src, dst))
 int gfx_batches(void) { int b = st_batch; st_batch = 0; return b; }
 /* every text atlas has a white 4 x 4 block at (0,0). A solid fill right after text from that atlas is drawn with the
    atlas and the white block instead of no texture - same picture, but SDL can put the fill and the text around it into
@@ -429,6 +464,7 @@ static void tex_frame(SDL_Texture *t, float x, float y, float w, float h, float 
     st_geom++;
     bt_note(t);
     od_area[OD_9GRID] += (double)w * h - (middle ? 0 : (double)(w - 2 * c) * (h - 2 * c));
+    sig_geom(t, v, 16);
     SDL_RenderGeometry(R, t, v, 16, idx, n);
 }
 
@@ -471,6 +507,7 @@ void clip_push(float x, float y, float w, float h) {
         rc = out;
     }
     if (clip_n < 16) clip_stack[clip_n++] = rc;
+    if (sig_on) sig_mix(&rc, sizeof rc);
     bt_break(), SDL_SetRenderClipRect(R, &rc);
 }
 void clip_pop(void) {
@@ -732,6 +769,7 @@ static void atlas_flush_all(void) {
 #define IMG_UP_BUDGET (2L << 20) /* image bytes uploaded per frame (more only for the first one) */
 static long g_up_bytes;
 void gfx_frame_begin(void) {
+    sig = 1;
     bt_white_tex = NULL; /* nothing from the last frame: the batches start over */
     bt_break();
     atlas_flush_all();
@@ -1732,6 +1770,7 @@ static SDL_Texture *img_tex(Image *im) {
     SDL_Rect r = {0, im->up_row, im->w, rows};
     SDL_UpdateTexture(im->up_tex, &r, src + (size_t)im->up_row * row, (int)row);
     im->up_row += rows;
+    gfx_changed();
     g_up_bytes += rows * row;
     ft_img += SDL_GetTicksNS() - it0; fn_img++;
     if (im->up_row < im->h) return NULL; /* more strips next frame */

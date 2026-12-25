@@ -333,6 +333,7 @@ bool vview_draw(VView *v, float x, float y, float w, float h, float r, float alp
         /* SDL's context samples the texture right after: the picture must be finished in it */
         gl.Finish();
         ctx_leave(prev);
+        gfx_changed(); /* same texture, new picture */
         if (v->playing && !v->drawn) SDL_Log("vview: first picture drawn in %.0f ms", (app_time() - t0) * 1000);
         if (v->playing) v->drawn = true;
     }

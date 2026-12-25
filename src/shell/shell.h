@@ -24,6 +24,8 @@ void gfx_stats(int *geom, int *tex_new, int *imgs);
 void gfx_overdraw(double *solid, double *tex, double *grid); /* painted area / screen since the last call (P3) */
 int gfx_batches(void); /* real GPU draw calls since the last call (P6): texture/clip/target changes */
 void gfx_frame_begin(void); /* start of every drawn frame: uploads the glyphs made last frame */
+uint64_t gfx_frame_sig(bool on); /* of the last frame (0 = not known): the same = it looks the same. on: make it for the next */
+void gfx_changed(void);     /* a texture got new pixels while the frame was drawn (gfx_frame_sig cannot see that) */
 void gfx_idle_tick(void);   /* once per frame: makes the learned text sizes' atlases in idle time */
 void gfx_frame_times(double *glyph_ms, double *img_ms, double *mip_ms, int *n_glyph, int *n_img, int *n_mip); /* this frame's texture work (and reset) */
 /* own display presentation on the Pi (kms_present.c): UI in 1080p, scaled by the display hardware */

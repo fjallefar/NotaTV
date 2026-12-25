@@ -1365,24 +1365,55 @@ static void draw_screensaver(float a) { screensaver_draw(a, app_time() - ss_t); 
 /* ---------- P7: fewer frames while nobody uses the box ----------
    After IDLE_S seconds without a key, and only when nothing on screen is moving because of us (no screen sliding in,
    no toast/notification, no screensaver - it has its own pace), every other frame is skipped: 30 instead of 60
-   frames a second, so the GPU does half the work (heat, power). Animations keep running (at 30 fps); a key press
-   wakes the loop at once - the wait is a poll on the input devices - and the next frame is drawn normally. */
+   frames a second, so the GPU does half the work (heat, power). When STILL_N frames in a row were drawn exactly the
+   same (gfx_frame_sig), only one every STILL_S is drawn, to see whether something changes: the clock, a new picture, an
+   animation. The first frame that differs brings the 30 back, so nothing an app draws can stop, and no app has to say
+   that it moves. A key press wakes the loop at once - the wait is a poll on the input devices - and the next frame is
+   drawn normally. idle_30fps=0 in notatv.conf turns all of it off. */
 #define IDLE_S 20.0
-static bool idle_skip_frame(double now) {
-    static unsigned long n;
-    static bool logged;
-    bool calm = now - fmax(input_last_activity(), 0) > IDLE_S && now - redraw_req_t > 1.0 && now - toast_t > 3.6 &&
-                !notify_active() && !screensaver && ss_fade < 0.003f && close_t < 0.01f && ui_dim < 0.003f &&
-                depth && stack[depth - 1]->anim >= 0.995f && !show_fps() && cfg_int("idle_30fps", 1);
-    if (!calm) { if (logged) { SDL_Log("idle: 60 fps igen"); logged = false; } return false; }
-    if (!logged) { SDL_Log("idle: ingen taster i %.0f s - 30 fps", IDLE_S); logged = true; }
-    if (++n % 2 == 0) return false; /* this one is drawn */
+#define STILL_N 15
+#define STILL_S 0.25
+static void idle_wait(int ms) {
     struct pollfd p[38];
     int fds[38];
     int nf = input_fds(fds, 38);
     for (int i = 0; i < nf; i++) p[i] = (struct pollfd){fds[i], POLLIN, 0};
-    poll(p, (nfds_t)nf, 16); /* about one frame, shorter when a key comes */
-    return true;
+    poll(p, (nfds_t)nf, ms); /* shorter when a key comes */
+}
+static bool idle_skip_frame(double now) {
+    static unsigned long n;
+    static bool logged, drew;
+    static uint64_t last;
+    static int same;
+    static double drawn_t;
+    bool calm = now - fmax(input_last_activity(), 0) > IDLE_S && now - redraw_req_t > 1.0 && now - toast_t > 3.6 &&
+                !notify_active() && !screensaver && ss_fade < 0.003f && close_t < 0.01f && ui_dim < 0.003f &&
+                depth && stack[depth - 1]->anim >= 0.995f && !show_fps() && cfg_int("idle_30fps", 1);
+    if (!calm) {
+        if (logged) SDL_Log("idle: 60 fps again");
+        logged = drew = false;
+        same = 0;
+        gfx_frame_sig(false);
+        return false;
+    }
+    if (!logged) SDL_Log("idle: no keys for %.0f s - 30 fps, less while nothing moves", IDLE_S);
+    logged = true;
+    if (drew) { /* the frame drawn last time against the one before it */
+        uint64_t s = gfx_frame_sig(true);
+        same = s && s == last ? same + 1 : 0;
+        if (same == STILL_N) SDL_LogDebug(SDL_LOG_CATEGORY_APPLICATION, "idle: nothing moves");
+        last = s;
+        drew = false;
+    }
+    gfx_frame_sig(true);
+    bool still = same >= STILL_N;
+    if (still ? now - drawn_t < STILL_S : ++n % 2) {
+        idle_wait(still ? 33 : 16); /* about one frame */
+        return true;
+    }
+    drawn_t = now;
+    drew = true;
+    return false;
 }
 
 /* ---------- FPS display (Settings → Advanced → Show FPS) ---------- */
